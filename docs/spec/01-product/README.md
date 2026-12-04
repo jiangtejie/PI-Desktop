@@ -6,3 +6,4 @@
 | [01-product-scope.md](01-product-scope.md) | In/out of scope |
 | [02-non-goals.md](02-non-goals.md) | Explicit non-goals |
 | [03-lan-webui-mvp.md](03-lan-webui-mvp.md) | LAN browser companion (MVP): projects, sessions, chat, pairing and release gates |
+| [04-wechat-private-domain-assistant.md](04-wechat-private-domain-assistant.md) | Fork product P0: native private-domain shell, PI AI reuse, and a dedicated WeChat data service |

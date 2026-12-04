@@ -1,0 +1,326 @@
+# 04. WeChat Private-Domain Assistant (P0 Specification)
+
+- Status: Draft for approval
+- Date: 2026-12-04
+- Product line: standalone WeChat private-domain assistant, delivered as a thin fork of PI-Desktop
+- Base: PI-Desktop `0.25.0-beta.2` (host protocol v11, storage schema v36)
+- Source domain project: `syd` (`wechat-cs-desktop`), a separate local-first WeChat operations assistant
+- Scope: P0 decisions, product UX and architecture boundaries, data-service contract draft, spike checklist. This document does not implement production code.
+
+> This is a fork product specification. It is not part of the upstream
+> PI-Desktop baseline and does not change the frozen decisions in
+> [00-baseline.md](../00-baseline.md). Any conflict with the frozen process,
+> data-ownership, or security model is resolved by an ADR before code lands.
+
+## 1. Decision summary
+
+1. The product is a **native thin fork**. The first screen, primary
+   navigation, onboarding, settings, and branding present a WeChat
+   private-domain assistant. A plugin page inside PI-Desktop does not
+   satisfy this requirement.
+2. **AI remains PI-Desktop's agent stack**: `pi-ai` / `pi-agent-core`,
+   provider and model settings, sessions, tools, permissions, approvals,
+   notifications, and context compaction. No second AI SDK, provider
+   store, or agent loop is introduced.
+3. **WeChat data is provided by one dedicated WeChat Data Service**. It
+   owns WeChat database discovery, key handling, decryption, read-only
+   access, parsing, media decode, full-text indexing, and its local
+   metadata/index database. It exposes one typed contract to the native
+   UI and to the agent tool layer.
+4. **P0 is read-only.** Sending, issue workflows, reply suggestions, and
+   other AI business features are later phases built on PI capabilities.
+5. **Core data and primary UI are not delivered as a plugin.** The plugin
+   system remains available for optional extensions only.
+
+## 2. Goals
+
+- First-run experience: connect a local WeChat account, see conversations
+  and messages, and ask the built-in assistant about them.
+- Native product identity: sidebar, home, settings, empty states,
+  onboarding, installer, and app metadata all present the private-domain
+  product.
+- Reuse PI's AI/runtime: one agent, one provider system, one
+  permission/approval model.
+- Deterministic data foundation: text, images, video, voice, emoji,
+  files, quotes, transfers, and system messages parse and render
+  consistently; history is searchable.
+- Clear security boundary: user-consented WeChat data access, read-only
+  in P0, redacted logs, and no background network egress to
+  non-configured providers.
+
+## 3. Non-goals (P0)
+
+- Sending messages, UI Automation injection, or reply automation.
+- Issue extraction/settlement engine, team workflows, KPI, or dashboards.
+- Feishu notifications, exports, or a Moments UI. A read-only Moments
+  query may arrive in P1 as a data method.
+- Marketplace distribution of the WeChat data service.
+- WeChat capabilities on macOS or Linux. The shell may build, but WeChat
+  features are Windows-gated.
+- Migration of existing `syd` user data. Default is a fresh store; an
+  import path is an open question.
+
+## 4. Target UX and IA
+
+### 4.1 First screen
+
+The app opens to the **Conversations** workbench, not a generic task
+composer:
+
+- Left: conversation list (groups, direct chats, official accounts) with
+  pending and unread signals.
+- Center: message panel for the selected conversation.
+- Right: assistant panel (reply context, ask assistant), or a docked
+  assistant overlay.
+- The assistant uses the existing PI agent surface; no new chat runtime.
+
+### 4.2 Primary navigation
+
+`Conversations / Monitor / Customers / Data / Settings`
+
+| Destination | P0/P1 behavior |
+|---|---|
+| Conversations | WeChat conversations, message panel, assistant |
+| Monitor | Issue/triage surface; an explicit empty state until the business layer exists |
+| Customers | Read-only customer profile, notes, and history projection |
+| Data | Export and archive surface; placeholder in P0 |
+| Settings | WeChat / Agent / Sending / General / Logs; Sending disabled or hidden in P0 |
+
+A global assistant overlay opens the PI agent as "Assistant". Its
+history, approvals, and tools remain PI-owned.
+
+### 4.3 Keep and prune
+
+Keep:
+
+- PI agent runtime, provider/model settings, sessions, streaming
+  transcript, tool permissions, and approvals.
+- Notifications, scheduled tasks, auto-update, and packaging.
+- The i18n framework, design tokens, and shared renderer primitives.
+- The plugin system internally, without a marketplace entry in the
+  product IA.
+
+Prune from the product IA:
+
+- Projects, worktrees, code review, file manager, and the browser/work
+  panel unless the WeChat workflow uses them.
+- Coding onboarding, the "new task" home, and coding tool suggestions.
+- Plugin market and plugin sidebar entries. The update feed stays on
+  PI's fixed feed until the fork rebrands it.
+
+Do not maintain two product IAs. Pruned surfaces are removed from the
+product build once the new IA is stable; the fork does not ship a hidden
+coding mode.
+
+## 5. Architecture
+
+```text
+Native Renderer (private-domain shell)
+  |-- Conversations / Monitor / Customers / Data / Settings
+  |-- Assistant (existing PI chat/agent UI)
+  `-- Approvals / notifications
+        |
+        | typed preload IPC (`pi-desktop/wechat/*`)
+Electron Main (thin orchestrator and supervision)
+  |-- Rust host-core (PI app data, permissions, audit, secrets)
+  |-- Node pi agent sidecar (AI, unchanged)
+  `-- WeChat Data Service (Node utilityProcess)
+        |-- WeChat DB discovery, decryption, read-only access
+        |-- message / contact / media parsing
+        |-- FTS index and media cache
+        `-- `wechat.db` (service-owned metadata and index)
+```
+
+Ownership:
+
+| Component | Owns | Must not own |
+|---|---|---|
+| Renderer | UI, view state, assistant surface | DB, files, WeChat access |
+| Electron Main | Windows, supervision, IPC routing | WeChat parsing, AI loop, host DB |
+| Rust host-core | PI app DB, permissions, audit, secrets | WeChat content |
+| Node pi sidecar | Agent loop, providers, tools | WeChat DB/files, final permission |
+| WeChat Data Service | WeChat read-only access, parsing, media, `wechat.db`, FTS | PI sessions/settings, AI, sending |
+
+The frozen process model is described in
+[01-architecture.md](../02-architecture/01-architecture.md) and
+[07-process-model.md](../03-runtime/07-process-model.md). This fork adds
+one supervised utility process and one service-owned database. That is a
+data-ownership change and requires ADR-0002 before implementation.
+
+### 5.1 Why the data service is not a plugin
+
+- The native UI needs a first-class typed data API. Plugin views are
+  isolated HTML, and plugin calls are not a host data API.
+- The data service feeds both native pages and agent tools through one
+  contract.
+- A plugin's private path is namespacing, not an OS sandbox. A
+  first-class service has explicit supervision and permission
+  boundaries.
+- The plugin system remains the optional extension surface, not the
+  core data path.
+
+### 5.2 Agent tool exposure
+
+- Read-only tools are exposed to the PI agent through a host-owned
+  `wechat` tool provider: `wechat_list_sessions`,
+  `wechat_get_messages`, `wechat_search_messages`, `wechat_get_media`,
+  `wechat_list_contacts`, and optional `wechat_query_moments`.
+- Risk is `low` for list/search/read and `medium` for media reads.
+  Plan/Goal safe actions are declared only for read-only actions.
+- The provider dispatches to the data service through Main. Host-core
+  remains the policy and approval authority.
+- The exact provider wiring is an ADR output of P0/P1; it must not create
+  a second permission or persistence implementation.
+
+## 6. WeChat Data Service contract (draft)
+
+### 6.1 Package and process
+
+- Service package: `packages/wechat-data`.
+- Shared contracts: `packages/shared/src/wechat/` with exported types,
+  RPC schemas, and error codes.
+- Runtime: Electron `utilityProcess`, so native modules can be built for
+  the Electron ABI. Main supervises it with restart backoff and a
+  process-generation fence, following the existing sidecar supervision
+  model.
+- Transport: typed request/response over `MessagePort` or NDJSON
+  JSON-RPC. The renderer never talks to the service directly.
+- Persistence: a service-owned `wechat.db` for metadata, contact cache,
+  FTS, and media index, plus a media cache under the service data
+  directory. WeChat databases are opened read-only; P0 never writes to
+  them.
+
+### 6.2 RPC surface (draft)
+
+```ts
+wechat.health(): Promise<WechatHealth>
+wechat.accounts.discover(): Promise<WechatAccountCandidate[]>
+wechat.keys.import(input: WechatKeyImport): Promise<WechatKeyStatus>
+wechat.keys.verify(input: { accountId: string }): Promise<WechatKeyStatus>
+wechat.connect(input: { accountId: string }): Promise<WechatConnection>
+wechat.disconnect(): Promise<void>
+wechat.sessions.list(input: WechatPageQuery): Promise<WechatSessionPage>
+wechat.messages.list(input: WechatMessageQuery): Promise<WechatMessagePage>
+wechat.messages.watch(input: { sessionId?: string }): AsyncIterable<WechatMessageEvent>
+wechat.contacts.list(input: WechatContactQuery): Promise<WechatContactPage>
+wechat.media.get(input: WechatMediaQuery): Promise<WechatMediaResult>
+wechat.search(input: WechatSearchQuery): Promise<WechatSearchPage>
+wechat.moments.list(input: WechatPageQuery): Promise<WechatMomentPage> // optional P1
+```
+
+Error codes: `WECHAT_NOT_CONNECTED`, `WECHAT_KEY_INVALID`,
+`WECHAT_DB_UNSUPPORTED`, `WECHAT_DB_BUSY`, `WECHAT_MEDIA_UNAVAILABLE`,
+`WECHAT_INDEX_NOT_READY`, `WECHAT_PERMISSION_DENIED`.
+
+Renderer channels use the existing IPC convention:
+`pi-desktop/wechat/<action>`. Main maps each channel to the service RPC
+and returns the common `Result<T>` envelope.
+
+## 7. Security and privacy
+
+- Explicit opt-in: the user selects the WeChat data directory. The
+  service receives only that scope.
+- Read-only P0: no writes to WeChat databases or media caches.
+- Key material lives in the OS secret store through the host secrets
+  adapter. It is never returned to the renderer or written to logs.
+- No telemetry. Logs are redacted, and message bodies are not logged.
+- AI egress happens only through the user's configured PI provider. The
+  data service never calls an LLM.
+- WeChat features are Windows-gated. Non-Windows builds show an explicit
+  unsupported state, not a silent failure.
+- If sending is added later: host-core approval, audit, and rate limits;
+  never a direct renderer-to-UIA path.
+
+## 8. P0 spike checklist
+
+1. Thin fork builds and runs on Electron 43 with the new IA shell stub.
+2. The utility-process data service loads `better-sqlite3-multiple-ciphers`
+   built for Electron 43's ABI. Document a fallback if packaging fails.
+3. Open a real WeChat database, decrypt one shard, and read sessions and
+   messages. Verify multi-shard behavior on a test account.
+4. Parse one text, one image, and one voice message. Render a thumbnail
+   and play one voice sample in the native renderer.
+5. End-to-end: `pi-desktop/wechat/sessions.list` -> Main -> service ->
+   renderer.
+6. End-to-end: the PI agent calls one read-only `wechat_*` tool and
+   returns a result.
+7. Measure large-database latency for session list, message page, and
+   search; record memory and startup impact.
+8. Verify consent and path scope: the service opens only the
+   user-selected directory, and logs contain no message bodies or keys.
+9. Package the service and native module in the fork installer.
+
+Exit: a spike report with go/no-go and a documented fallback for any
+failed item.
+
+## 9. P0 deliverables and acceptance
+
+Deliverables:
+
+- This specification, approved.
+- IA wireframe and keep/prune inventory.
+- Data-service contract draft refined after the spike.
+- Five ADR drafts:
+  1. Thin-fork product boundary and upstream sync policy.
+  2. WeChat Data Service ownership and process model.
+  3. Native UI identity and primary IA.
+  4. AI reuse and `wechat_*` tool-provider boundary.
+  5. Windows-only capability gating and release scope.
+- Spike report with measurements.
+
+Acceptance:
+
+- All spike items pass or have a documented fallback.
+- No production code outside the spike branch.
+- P1 can be planned without unresolved architecture questions.
+
+## 10. Later phases (outline)
+
+| Phase | Scope |
+|---|---|
+| P1 | Native shell, IA, branding, onboarding, assistant surface |
+| P2 | Data service foundation: connect, read, parse, media, FTS, agent tools |
+| P3 | Native data pages: conversations, message rendering, media preview, search |
+| P4 | Productization: installer, signing, updates, permissions, beta |
+| Later | AI business layer (issues, suggestions) on PI skills/tools; sending as an approved high-risk tool |
+
+## 11. Reuse inventory (from `syd`)
+
+Reuse:
+
+- WeChat database discovery, decryption, key handling, multi-shard
+  reads, and WAL watch.
+- Message, contact, and group parsing; media decode (image `.dat`,
+  video cache, SILK voice, emoji); image tier selection.
+- FTS and search text rules.
+- Display logic for message types, virtual lists, and media previews,
+  adapted to the PI theme and IA.
+- Issue similarity, reply attribution, and text filters when the
+  business layer is added.
+
+Do not reuse:
+
+- The Electron main-process service layout.
+- The AI SDK, agent loop, or workbench.
+- `cs:*` IPC and `window.api.cs`.
+- The hand-written CSS shell and four-page app shell.
+- Any second model, key, or session store.
+
+## 12. Open questions
+
+1. Product name and brand. Working title: WeChat Private-Domain Assistant.
+2. Whether existing `syd` users need a `cs.db` migration in P1. Default
+   is a fresh store.
+3. Whether P1 ships Monitor and Customers as placeholders or only
+   Conversations and Settings.
+4. Supported Windows versions and WeChat client versions, plus the
+   response policy for WeChat upgrades.
+5. Whether macOS and Linux shell builds ship at all.
+6. LGPL-3.0-or-later distribution and relinking obligations for the fork
+   (see [LICENSE](../../../LICENSE)).
+7. Long-term home for issue and reply business logic: PI skills/tools or
+   a later domain module.
+
+## 13. Change log
+
+- 2026-12-04: Initial P0 specification.
