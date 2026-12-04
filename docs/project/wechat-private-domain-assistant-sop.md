@@ -183,8 +183,8 @@ Key-ring alignment with `replication-prompt.md`:
   coverage; an empty message page with partial message coverage returns
   `WECHAT_KEY_PARTIAL`.
 - Remaining improvements: move the spike key-file path into host secrets
-  with explicit consent; real-mode packaging; and the separate image-key
-  chain for S4.
+  with explicit consent; real-mode packaging; and move the S4 image-key
+  file into host secrets. The image-key chain itself is implemented.
 
 Real-account verification (S3, external MIT `wdecode` CLI):
 
@@ -197,6 +197,42 @@ node bin/wdecode.js --keys <local-keyring.json> decrypt-db <message_0.db> <temp-
 Read only the schema and counts from the decrypted copies. Never print
 message content, titles, wxids, or key values. Version 1 and version 2
 key rings are supported; WAL frames are applied by the tool.
+
+Real media acceptance (S4):
+
+```bash
+PI_S4_ACCOUNT_DIR=<account-dir> \
+PI_S4_KEYS_FILE=<key-ring.json> \
+PI_S4_IMAGE_KEYS_FILE=<image-keys.json> \
+node spikes/wechat-data-service/accept-s4.mjs
+```
+
+Expected:
+`PASS S4-media {"sessions":52,"imageCandidates":49,"voiceCandidates":5,"image":{"mime":"image/jpeg","bytes":60762,"version":2,"tiers":4,"sourceBytes":60793,"saved":"..."},"voice":{"mime":"audio/wav","bytes":287084,"saved":"..."}}`.
+
+Image keys come from the MIT `wdecode keys <account> --json` output
+(`image.xorKey` and `image.aesKey`), stored in a local JSON file outside
+the repository. Do not print, commit, or paste the values. The file
+shape is `{"xorKey": <number>, "aesKey": "<16 chars>"}`.
+
+S4 behavior:
+
+- `messages.list` attaches `mediaId`/`mediaKind` and caches the
+  descriptor in the service process; `media.get` needs a prior
+  `messages.list` in the same service session.
+- Image: the packed-info hint selects cached `.dat` candidates; the
+  largest quality tier is decrypted (DAT V1/V2) and checked for an image
+  magic; delivery is capped at 8 MiB.
+- Voice: `VoiceInfo` is read from `media_*.db` by `svr_id`, or by
+  `local_id` + `create_time`; SILK is decoded to 24 kHz PCM and wrapped
+  as WAV; delivery is capped at 10 MiB.
+- Video maps to `mediaKind: "video"` and returns
+  `WECHAT_MEDIA_UNSUPPORTED`.
+- The acceptance saves one image and one WAV under
+  `%LOCALAPPDATA%/pi-wechat-test` (override `PI_S4_OUT_DIR`); both are
+  outside the repository. It does not render or play them in the app.
+- In-app rendering/playback remains pending a conversation UI; the
+  data-service decode and renderer delivery are proven.
 
 Optional manual launch:
 
@@ -250,8 +286,9 @@ Next:
 | S3 data-service integration | Real sessions/messages via vendored `wdecode` | PASS |
 | S3 UI comparison | 17-message private sample vs WeChat UI | PASS (user-confirmed) |
 | Key-ring preflight and coverage status | Page-1 HMAC for all DBs; fail closed on required DBs | PASS (20/20, v2) |
-| S4 parse and media | Media path | Next |
-| S7 performance | Reference data | Next |
+| S4 media decode and delivery | Image `.dat` + SILK voice through `media.get` | PASS (image + voice; renderer data URLs) |
+| S4 in-app render/play | Conversation UI | Next (P1) |
+| S7 performance | Reference profile | Next |
 | S9 real-mode packaging + clean VM | Reader deps + release installer + clean VM | Pending |
 
 ## 9. Troubleshooting
@@ -274,13 +311,19 @@ Next:
 | Vendor dist fails with `Cannot find module './fsUtils'` | Keep the vendored `package.json` with `"type": "commonjs"` so the dist is not treated as ESM |
 | `node:sqlite` ExperimentalWarning | Expected on this Node runtime; the reader works |
 | Real mode fails in the packaged app | Stage `fzstd`/`exceljs`/`silk-wasm` with the service; real-mode packaging is still pending |
+| `WECHAT_IMAGE_KEY_REQUIRED` | Set `PI_S4_IMAGE_KEYS_FILE` / `PI_WECHAT_IMAGE_KEYS_FILE` to the local image key JSON from `wdecode keys --json` |
+| `media.get` returns `NOT_FOUND` | Call `messages.list` first in the same service process so the descriptor cache is populated |
+| `WECHAT_MEDIA_UNAVAILABLE` for an image | The `.dat` is not cached locally; open the image in WeChat once, then retry |
+| `WECHAT_MEDIA_UNAVAILABLE` for voice | Check `media_*.db` coverage and that `VoiceInfo` has the `svr_id` or `local_id` + `create_time` row |
+| `WECHAT_MEDIA_UNSUPPORTED` for video | Expected; video rendering is out of P0 scope |
 
 ## 10. Security rules
 
 - Fixture data only until an authorized test account is provided.
 - Do not commit keys, real contacts, message bodies, or media.
-- Key rings and decrypted database copies stay outside the repository;
-  delete decrypted copies after the step that needed them.
+- Key rings, image-key files, decrypted database copies, and decoded
+  media samples stay outside the repository; delete decrypted copies
+  after the step that needed them.
 - Read-only in P0; no sending.
 - No background network egress; AI calls remain PI providers only.
 - Windows-only WeChat capability; other platforms show an explicit
@@ -306,5 +349,9 @@ Next:
   aligned; acquisition remains external and hook-free.
 - 2026-12-04: Key preflight implemented: `keys.status` verifies every
   DB's page-1 HMAC (20/20, v2), reports coverage, and fails closed for
-  session/contact/message. Host-secret storage, real-mode packaging,
-  and image keys remain.
+  session/contact/message. Host-secret storage and real-mode packaging
+  remain.
+- 2026-12-04: S4 image/voice media decode and renderer delivery pass:
+  49 image candidates and 5 voice candidates; JPEG 60,762 bytes with
+  four tiers; WAV 287,084 bytes. In-app render/play remains pending a
+  conversation UI.

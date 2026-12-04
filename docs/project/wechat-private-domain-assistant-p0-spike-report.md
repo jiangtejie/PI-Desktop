@@ -1,16 +1,17 @@
 # WeChat Private-Domain Assistant — P0 Spike Report
 
-- Status: Partial (S1-S6, S8, local S9, and S3 complete; S4/S7 and real-mode/clean-VM S9 pending)
+- Status: Partial (S1-S6, S8, local S9, S3, and S4 media decode/delivery complete; S4 in-app playback, S7, and real-mode/clean-VM S9 pending)
 - Date: 2026-12-04
 - Spec: [P0 specification](../spec/01-product/04-wechat-private-domain-assistant.md)
 - ADR: [ADR 0348](../adr/0348-wechat-data-service-ownership.md)
-- Spike branch: `spike/wechat-assistant-p0`, docs base `95e700ba9`, S5/S6 harness `bacb63b1d`, S8 harness `7e25ac311`, S9 harness `d56b92fcb`
+- Spike branch: `spike/wechat-assistant-p0`, docs base `95e700ba9`, S5/S6 harness `bacb63b1d`, S8 harness `7e25ac311`, S9 harness `d56b92fcb`, S4 media `170f31705`
 - Environment: Windows 10.0.26300 x64, Electron `43.6.0`, Electron Node `24.20.0`, ABI modules `148`
 
 ## 1. Summary
 
-S1, S2, S3 (data-service integration), S5, S6, S8, and the local S9 package pass. The fixture path is proven end to end
-between the renderer, Main, and a data-service utility process; the
+S1, S2, S3 (data-service integration), S4 media decode/delivery, S5,
+S6, S8, and the local S9 package pass. The fixture path is proven end to
+end between the renderer, Main, and a data-service utility process; the
 fixture agent tool is registered and executable; and the data service
 enforces a read-only, realpath-contained root scope.
 
@@ -43,9 +44,18 @@ a 17-message private sample (name withheld) matched the WeChat UI by
 time, sender, and type and was confirmed by the user. S3 is complete,
 and the fixture path still passes.
 
-S4, S7, and real-mode/clean-VM S9 remain pending on media handling,
-performance measurement, and a clean-VM package run. No message
-content, session titles, wxids, or keys are included in this report.
+S4: image and voice messages now carry stable media ids and decode
+through `media.get`. Images resolve their cached `.dat` file from the
+message packed-info hint, decrypt with the local image keys, and prefer
+the largest quality tier; voice reads `VoiceInfo` from `media_*.db` and
+decodes SILK to WAV. The acceptance decoded a real JPEG (60,762 bytes,
+four tiers) and a real WAV (287,084 bytes) and delivered both to the
+renderer as bounded data URLs. In-app image rendering and audio playback
+remain pending on a conversation UI. S7 and real-mode/clean-VM S9 also
+remain pending.
+
+No message content, session titles, wxids, or keys are included in this
+report.
 
 ## 2. S1 — Fork baseline boots on Electron 43
 
@@ -143,8 +153,8 @@ Key-reading alignment with `replication-prompt.md`:
   the coverage; an empty message page with partial message coverage
   returns `WECHAT_KEY_PARTIAL`.
 - Remaining gaps: moving the spike key-file path into host secrets with
-  explicit consent; real-mode packaging; and the separate image-key
-  chain for S4.
+  explicit consent; real-mode packaging; and moving the image-key file
+  used by S4 into host secrets.
 
 Limitations:
 
@@ -153,7 +163,55 @@ Limitations:
 - The key ring and decrypted copies live outside the repository; no
   titles, content, or keys are included here.
 
-## 5. S5 — IPC vertical slice
+## 5. S4 — Media decode and delivery
+
+Result: **pass for image and voice decode/delivery; in-app playback
+pending a conversation UI**.
+
+The service maps image and voice rows to `mediaId`/`mediaKind` on
+`messages.list`, then serves `media.get`:
+
+```text
+messages.list -> mediaId "srv:<serverId>" or "<sessionId>:<localId>"
+media.get    -> media descriptor cache
+             -> image: packed-info .dat hint -> media index -> DAT decode
+             -> voice: media_*.db VoiceInfo -> SILK -> WAV
+             -> bounded data URL to the renderer
+```
+
+Evidence:
+
+```text
+PASS S4-media {"sessions":52,"imageCandidates":49,"voiceCandidates":5,
+"image":{"mime":"image/jpeg","bytes":60762,"version":2,"tiers":4,
+"sourceBytes":60793,"saved":"<LOCALAPPDATA>/pi-wechat-test/s4-service-image.jpg"},
+"voice":{"mime":"audio/wav","bytes":287084,
+"saved":"<LOCALAPPDATA>/pi-wechat-test/s4-service-voice.wav"}}
+```
+
+- Image: the packed-info hint selected the cached `.dat`; four quality
+  tiers were present and the largest was decoded (DAT version 2). The
+  decoded bytes pass the image magic check; the delivery cap is 8 MiB.
+- Voice: `VoiceInfo` was read by `svr_id` or `local_id`/`create_time`;
+  SILK decoded to 24 kHz PCM and was wrapped as WAV; the delivery cap is
+  10 MiB.
+- Media descriptors live in the service process and require a prior
+  `messages.list`; nothing is persisted.
+- Video messages map to `mediaKind: "video"` but return
+  `WECHAT_MEDIA_UNSUPPORTED`.
+- Image keys are read from a local file outside the repository; a
+  missing or incomplete file fails with `WECHAT_IMAGE_KEY_REQUIRED`.
+
+Limitations:
+
+- The renderer receives and can save the data URL, but no app UI renders
+  the image or plays the audio yet. The S4 checklist render/play item
+  remains P1 work.
+- Data URLs are bounded but not streamed; large video is out of scope.
+- The acceptance saves one image and one voice sample outside the
+  repository; no content, titles, or keys are printed.
+
+## 6. S5 — IPC vertical slice
 
 Result: **pass with fixture data**.
 
@@ -193,7 +251,7 @@ Limitations:
 - The IPC channels are spike-only and are removed when P1 introduces
   the host-owned `wechat` contract.
 
-## 6. S6 — Agent tool vertical slice
+## 7. S6 — Agent tool vertical slice
 
 Result: **pass with scope limit**.
 
@@ -242,7 +300,7 @@ exercise host-core `tools.execute` dispatch. The host-core `plugin_*`
 dispatch is existing PI behavior; a model-initiated call and the final
 host-owned `wechat` provider remain P1.
 
-## 7. S8 — Consent and path scope
+## 8. S8 — Consent and path scope
 
 Result: **pass, with one skipped host case**.
 
@@ -280,7 +338,7 @@ Limitation: the root is supplied by a spike environment variable, not
 the final consent UI. The path behavior is covered; the user-facing
 consent flow and the real WeChat root remain S3/P1 work.
 
-## 8. S9 — Packaged fixture service
+## 9. S9 — Packaged fixture service
 
 Result: **local unpacked pass; clean-VM validation pending**.
 
@@ -317,25 +375,28 @@ Limitations:
 - The native module is under `vendor/` because `extraResources` filtered
   a nested `node_modules` directory.
 
-## 9. Not run
+## 10. Not run
 
 | Item | Blocker |
 |---|---|
-| S4 parse and media rendering | S3 service integration plus a media path |
-| S7 performance baseline | S3 service integration and reference data |
+| S4 in-app render/play | Conversation UI; decode and renderer delivery are proven |
+| S7 performance baseline | Reference profile and measurement harness |
 | S9 real-mode packaging and clean VM | Stage real-reader deps, build the release installer, and run on a clean VM |
 
-## 10. Go/no-go
+## 11. Go/no-go
 
-- S1/S2/S3/S5/S6/S8/local S9: **go**, with the S3, S6, S8, and S9
-  scope notes above.
-- S4, S7, and real-mode/clean-VM S9: pending media handling,
-  performance measurement, and a clean-VM release package.
+- S1/S2/S3/S4/S5/S6/S8/local S9: **go**, with the S3, S4, S6, S8, and
+  S9 scope notes above. S4 covers decode and renderer delivery; in-app
+  playback depends on the P1 conversation UI.
+- S4 in-app playback, S7, and real-mode/clean-VM S9: pending a
+  conversation UI, performance measurement, and a clean-VM release
+  package.
 - ADR 0348 remains **Proposed** until real-mode/clean-VM S9 completes.
 
-## 11. Next steps
+## 12. Next steps
 
-1. Run S4 media and S7 performance on the integrated service.
+1. Render images and play audio in the conversation UI when it lands,
+   and run S7 performance on the integrated service.
 2. Stage the real-reader dependencies and build the release installer;
    run it on a clean VM with signing and update metadata.
 3. Rerun the symlink-escape case on a host with symlink creation
