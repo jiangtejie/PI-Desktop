@@ -12,6 +12,14 @@ const scope = require("./scope.cjs");
 const MAX_DATA_ROOT_LENGTH = 32 * 1024;
 const IMAGE_AES_KEY_LENGTH = 16;
 
+const TOOL_TEXT_CAP_BYTES = 64 * 1024;
+const TOOL_SESSION_LIMIT_DEFAULT = 50;
+const TOOL_SESSION_LIMIT_MAX = 100;
+const TOOL_MESSAGE_LIMIT_DEFAULT = 20;
+const TOOL_MESSAGE_LIMIT_MAX = 50;
+const TOOL_TITLE_MAX = 200;
+const TOOL_MESSAGE_TEXT_MAX = 2000;
+
 const FIXTURE_SESSIONS = [
   ["group-product", "产品交流群", "group", 3, 1_796_000_300_000],
   ["direct-customer-a", "客户 A", "direct", 1, 1_796_000_200_000],
@@ -142,6 +150,42 @@ function isOptionalImageKeys(value) {
 function clampLimit(value, fallback, max) {
   const numeric = Number(value ?? fallback) || fallback;
   return Math.max(1, Math.min(max, numeric));
+}
+
+/** Tool limits use their own range: an explicit 0 clamps to 1, not the default. */
+function clampToolLimit(value, fallback, max) {
+  const numeric = Number(value ?? fallback);
+  if (!Number.isFinite(numeric)) return fallback;
+  return Math.max(1, Math.min(max, Math.floor(numeric)));
+}
+
+function truncateText(value, max) {
+  const text = String(value ?? "");
+  return text.length > max ? text.slice(0, max) : text;
+}
+
+/**
+ * Serialize a tool payload under the 64 KiB text cap, shrinking the delivered
+ * items first. `build(count, capped)` must grow monotonically with `count`; it
+ * includes the final `truncated` flag so the cap reflects the delivered text.
+ */
+function boundToolText(build, itemCount) {
+  const fullText = JSON.stringify(build(itemCount, false));
+  if (Buffer.byteLength(fullText, "utf8") <= TOOL_TEXT_CAP_BYTES) return fullText;
+  let low = 0;
+  let high = itemCount - 1;
+  let best = null;
+  while (low <= high) {
+    const mid = Math.floor((low + high) / 2);
+    const text = JSON.stringify(build(mid, true));
+    if (Buffer.byteLength(text, "utf8") <= TOOL_TEXT_CAP_BYTES) {
+      best = text;
+      low = mid + 1;
+    } else {
+      high = mid - 1;
+    }
+  }
+  return best ?? JSON.stringify(build(0, true));
 }
 
 function createHandler({ realFactory = () => require("./real.cjs") } = {}) {
@@ -333,6 +377,175 @@ function createHandler({ realFactory = () => require("./real.cjs") } = {}) {
     return fail("WECHAT_MEDIA_UNSUPPORTED", "media type is not supported yet");
   }
 
+  /** Stable tool errors: known service codes pass through, details never do. */
+  function toolError(error, message = "WeChat data could not be read") {
+    const code =
+      typeof error?.code === "string" && /^WECHAT_[A-Z0-9_]+$/.test(error.code)
+        ? error.code
+        : "WECHAT_SERVICE_FAILED";
+    return fail(code, message);
+  }
+
+  function toolCoverage() {
+    if (!coverage || typeof coverage !== "object") return null;
+    return {
+      layer: typeof coverage.layer === "string" ? coverage.layer : null,
+      matched: Number(coverage.matched ?? 0),
+      total: Number(coverage.total ?? 0),
+    };
+  }
+
+  function toolMessage(row) {
+    const text = String(row.text ?? "");
+    return {
+      message: {
+        id: String(row.id ?? ""),
+        sender: String(row.sender ?? ""),
+        kind: String(row.kind ?? "other"),
+        text: truncateText(text, TOOL_MESSAGE_TEXT_MAX),
+        createdAt: Number(row.createdAt ?? 0),
+        mediaId: row.mediaId ?? null,
+        mediaKind: row.mediaKind ?? null,
+      },
+      truncated: text.length > TOOL_MESSAGE_TEXT_MAX,
+    };
+  }
+
+  async function toolListSessions(params) {
+    const limit = clampToolLimit(
+      params.limit,
+      TOOL_SESSION_LIMIT_DEFAULT,
+      TOOL_SESSION_LIMIT_MAX,
+    );
+    let rows;
+    try {
+      rows = real
+        ? (await real.listSessions(limit)).slice(0, limit).map(mapSession)
+        : ensureFixtureStore().listSessions(limit);
+    } catch (error) {
+      return toolError(error);
+    }
+    let titleTruncated = false;
+    const sessions = rows.map((row) => {
+      const title = String(row.title ?? "");
+      if (title.length > TOOL_TITLE_MAX) titleTruncated = true;
+      return {
+        id: String(row.id ?? ""),
+        title: truncateText(title, TOOL_TITLE_MAX),
+        kind: String(row.kind ?? "official"),
+        unread: Number(row.unread ?? 0),
+        lastMessageAt: Number(row.lastMessageAt ?? 0),
+      };
+    });
+    const coveragePayload = toolCoverage();
+    const text = boundToolText((count, capped) => {
+      const truncated = titleTruncated || capped;
+      const payload = { sessions: sessions.slice(0, count) };
+      if (coveragePayload) payload.coverage = coveragePayload;
+      payload.truncated = truncated;
+      if (truncated) payload.deliveredCount = count;
+      return payload;
+    }, sessions.length);
+    return { ok: true, data: { text } };
+  }
+
+  async function toolGetMessages(params) {
+    const sessionId = String(params.sessionId ?? "").trim();
+    if (!sessionId) {
+      return fail("INVALID_ARGUMENT", "sessionId required");
+    }
+    const limit = clampToolLimit(
+      params.limit,
+      TOOL_MESSAGE_LIMIT_DEFAULT,
+      TOOL_MESSAGE_LIMIT_MAX,
+    );
+    let rows;
+    try {
+      rows = real
+        ? (await real.listMessages(sessionId, limit))
+            .slice(0, limit)
+            .map((row, index) => mapMessage(sessionId, row, index))
+        : ensureFixtureStore().listMessages(sessionId, limit);
+    } catch (error) {
+      return toolError(error);
+    }
+    let textTruncated = false;
+    const messages = rows.map((row) => {
+      const mapped = toolMessage(row);
+      if (mapped.truncated) textTruncated = true;
+      return mapped.message;
+    });
+    const coveragePayload = toolCoverage();
+    const text = boundToolText((count, capped) => {
+      const payload = {
+        sessionId: truncateText(sessionId, TOOL_TITLE_MAX),
+        // Keep the newest messages when the cap forces a smaller window.
+        messages: messages.slice(messages.length - count),
+      };
+      if (coveragePayload) payload.coverage = coveragePayload;
+      payload.deliveredCount = count;
+      payload.truncated = textTruncated || capped;
+      return payload;
+    }, messages.length);
+    return { ok: true, data: { text } };
+  }
+
+  async function toolGetMedia(params) {
+    const mediaId = String(params.mediaId ?? "").trim();
+    if (!mediaId) {
+      return fail("INVALID_ARGUMENT", "mediaId required");
+    }
+    const descriptor = mediaDescriptors.get(mediaId);
+    if (!descriptor) {
+      return fail("WECHAT_MEDIA_UNAVAILABLE", "media descriptor is not available");
+    }
+    if (!real) {
+      return fail("WECHAT_NOT_CONNECTED", "WeChat is not connected");
+    }
+    const boundedId = truncateText(mediaId, TOOL_TITLE_MAX);
+    if (descriptor.mediaKind === "image") {
+      let result;
+      try {
+        result = await real.mediaImage(descriptor, { delivery: "tool" });
+      } catch (error) {
+        return toolError(error, "media could not be delivered");
+      }
+      const image =
+        typeof result?.image?.data === "string" &&
+        result.image.data.length > 0 &&
+        typeof result.image.mimeType === "string"
+          ? { data: result.image.data, mimeType: result.image.mimeType }
+          : null;
+      const payload = { mediaId: boundedId, kind: "image" };
+      if (typeof result?.mime === "string") payload.mime = result.mime;
+      if (Number.isFinite(result?.bytes)) payload.bytes = result.bytes;
+      payload.delivered = image ? "thumbnail" : "metadata-only";
+      const data = { text: JSON.stringify(payload) };
+      if (image) data.image = image;
+      return { ok: true, data };
+    }
+    if (descriptor.mediaKind === "voice") {
+      let result;
+      try {
+        result = await real.mediaVoice(descriptor, { delivery: "tool" });
+      } catch (error) {
+        return toolError(error, "media could not be delivered");
+      }
+      return {
+        ok: true,
+        data: {
+          text: JSON.stringify({
+            mediaId: boundedId,
+            kind: "voice",
+            available: result?.available === true,
+            delivered: "metadata-only",
+          }),
+        },
+      };
+    }
+    return fail("WECHAT_MEDIA_UNSUPPORTED", "media type is not supported");
+  }
+
   async function handle(request) {
     const method = request?.method;
     const params = request?.params ?? {};
@@ -381,6 +594,12 @@ function createHandler({ realFactory = () => require("./real.cjs") } = {}) {
         return listMessages(limit, params);
       case "media.get":
         return getMedia(params);
+      case "tools.list_sessions":
+        return toolListSessions(params);
+      case "tools.get_messages":
+        return toolGetMessages(params);
+      case "tools.get_media":
+        return toolGetMedia(params);
       case "scope.status": {
         try {
           return {

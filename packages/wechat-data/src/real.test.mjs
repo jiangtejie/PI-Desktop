@@ -121,6 +121,20 @@ test("configure applies the key ring in memory and replaces it on reconfigure", 
   assert.equal(JSON.stringify(secondStatus).includes(KEY_C), false);
 });
 
+test("pickThumbnailCandidate rejects tiers over the 256 KiB cap", () => {
+  const real = freshReal();
+  const cap = real.THUMBNAIL_MAX_BYTES;
+  assert.equal(cap, 256 * 1024);
+  const acceptable = { file: "thumb.dat", size: 200 * 1024 };
+  const tooLarge = { file: "original.dat", size: 300 * 1024 };
+  const tiny = { file: "tiny.dat", size: 8 * 1024 };
+  assert.equal(real.pickThumbnailCandidate([tooLarge, acceptable, tiny], cap), acceptable);
+  assert.equal(real.pickThumbnailCandidate([tooLarge], cap), null);
+  assert.equal(real.pickThumbnailCandidate([], cap), null);
+  assert.equal(real.pickThumbnailCandidate(undefined, cap), null);
+  assert.equal(real.pickThumbnailCandidate([{ file: "bad.dat", size: "300" }], cap), null);
+});
+
 test("configure and init write nothing under the data root or a key file", (t) => {
   const root = makeRoot(t);
   dbKeys.resetKeyMap();

@@ -235,7 +235,87 @@ function datHint(descriptor) {
   return contentMatch?.[1]?.toLowerCase() ?? null;
 }
 
-function mediaImage(descriptor) {
+const THUMBNAIL_MAX_BYTES = 256 * 1024;
+const FULL_IMAGE_MAX_BYTES = 8 * 1024 * 1024;
+
+/** Largest candidate whose cached size fits the tool thumbnail cap, or null. */
+function pickThumbnailCandidate(candidates, capBytes) {
+  if (!Array.isArray(candidates) || !Number.isFinite(capBytes)) return null;
+  let best = null;
+  for (const candidate of candidates) {
+    if (!candidate || !Number.isFinite(candidate.size)) continue;
+    if (candidate.size < 0 || candidate.size > capBytes) continue;
+    if (!best || candidate.size > best.size) best = candidate;
+  }
+  return best;
+}
+
+function imageMimeFor(data) {
+  const extension = String(dat.detectImageExtension(data) ?? "").replace(/^\./, "").toLowerCase();
+  if (extension === "jpg" || extension === "jpeg") return "image/jpeg";
+  if (extension === "gif") return "image/gif";
+  if (extension === "webp") return "image/webp";
+  return "image/png";
+}
+
+/** Decode one cached DAT tier; callers decide which tier to trust. */
+function decodeImageCandidate(candidate, keys) {
+  let raw;
+  let result;
+  try {
+    raw = fs.readFileSync(candidate.file);
+    result = dat.decryptDatBuffer(raw, {
+      xorKey: Number(keys.xorKey),
+      aesKey: keys.aesKey,
+    });
+  } catch {
+    throw realError("WECHAT_MEDIA_UNAVAILABLE", "image could not be decoded");
+  }
+  if (!result?.data || !dat.looksLikeImage(result.data)) {
+    throw realError("WECHAT_MEDIA_UNAVAILABLE", "image decode did not produce an image");
+  }
+  return { raw, data: result.data };
+}
+
+/**
+ * Bounded tool delivery: try the highest-quality tier at or under the cap and
+ * fall back to smaller tiers, so one corrupt tier cannot hide the others.
+ */
+function mediaImageThumbnail(keys, candidates) {
+  const eligible = candidates.filter((candidate) => candidate.size <= THUMBNAIL_MAX_BYTES);
+  let remaining = candidates;
+  let candidate = pickThumbnailCandidate(remaining, THUMBNAIL_MAX_BYTES);
+  let decodedOversize = false;
+  while (candidate) {
+    remaining = remaining.filter((entry) => entry !== candidate);
+    try {
+      const decoded = decodeImageCandidate(candidate, keys);
+      if (decoded.data.length <= THUMBNAIL_MAX_BYTES) {
+        const mime = imageMimeFor(decoded.data);
+        return {
+          kind: "image",
+          mime,
+          bytes: decoded.data.length,
+          version: dat.getDatVersion(decoded.raw),
+          tierCount: candidates.length,
+          delivered: "thumbnail",
+          image: { data: Buffer.from(decoded.data).toString("base64"), mimeType: mime },
+        };
+      }
+      decodedOversize = true;
+    } catch {
+      // A corrupt or oversized tier must not hide smaller tiers.
+    }
+    candidate = pickThumbnailCandidate(remaining, THUMBNAIL_MAX_BYTES);
+  }
+  if (!eligible.length || decodedOversize) {
+    return { kind: "image", tierCount: candidates.length, delivered: "metadata-only" };
+  }
+  throw realError("WECHAT_MEDIA_UNAVAILABLE", "image could not be decoded");
+}
+
+function mediaImage(descriptor, deliveryOptions) {
+  const delivery = deliveryOptions?.delivery === "tool" ? "tool" : "full";
   const keys = imageKeys;
   if (!keys) {
     throw realError("WECHAT_IMAGE_KEY_REQUIRED", "image keys are not configured");
@@ -259,43 +339,25 @@ function mediaImage(descriptor) {
   } catch {
     throw realError("WECHAT_MEDIA_UNAVAILABLE", "image files could not be inspected");
   }
-  const source = candidates[0];
+  if (delivery === "tool") {
+    return mediaImageThumbnail(keys, candidates);
+  }
 
-  let raw;
-  let result;
-  try {
-    raw = fs.readFileSync(source.file);
-    result = dat.decryptDatBuffer(raw, {
-      xorKey: Number(keys.xorKey),
-      aesKey: keys.aesKey,
-    });
-  } catch {
-    throw realError("WECHAT_MEDIA_UNAVAILABLE", "image could not be decoded");
-  }
-  if (!result?.data || !dat.looksLikeImage(result.data)) {
-    throw realError("WECHAT_MEDIA_UNAVAILABLE", "image decode did not produce an image");
-  }
-  const bytes = result.data.length;
-  if (bytes > 8 * 1024 * 1024) {
+  const source = candidates[0];
+  const decoded = decodeImageCandidate(source, keys);
+  const bytes = decoded.data.length;
+  if (bytes > FULL_IMAGE_MAX_BYTES) {
     throw realError("WECHAT_MEDIA_UNAVAILABLE", "image exceeds the delivery limit");
   }
-  const extension = String(dat.detectImageExtension(result.data) ?? "").replace(/^\./, "").toLowerCase();
-  const mime =
-    extension === "jpg" || extension === "jpeg"
-      ? "image/jpeg"
-      : extension === "gif"
-        ? "image/gif"
-        : extension === "webp"
-          ? "image/webp"
-          : "image/png";
+  const mime = imageMimeFor(decoded.data);
   return {
     kind: "image",
     mime,
     bytes,
-    version: dat.getDatVersion(raw),
+    version: dat.getDatVersion(decoded.raw),
     tierCount: candidates.length,
     sourceBytes: source.size,
-    dataUrl: `data:${mime};base64,${Buffer.from(result.data).toString("base64")}`,
+    dataUrl: `data:${mime};base64,${Buffer.from(decoded.data).toString("base64")}`,
   };
 }
 
@@ -361,9 +423,13 @@ async function readVoiceData(options, descriptor) {
   return found;
 }
 
-async function mediaVoice(descriptor) {
+async function mediaVoice(descriptor, deliveryOptions) {
+  const delivery = deliveryOptions?.delivery === "tool" ? "tool" : "full";
   const options = init();
   const raw = await readVoiceData(options, descriptor);
+  if (delivery === "tool") {
+    return { kind: "voice", available: true, delivered: "metadata-only" };
+  }
   let silkWasm;
   try {
     silkWasm = require("silk-wasm");
@@ -400,4 +466,6 @@ module.exports = {
   listMessages,
   mediaImage,
   mediaVoice,
+  pickThumbnailCandidate,
+  THUMBNAIL_MAX_BYTES,
 };
