@@ -2,6 +2,7 @@ mod background_continuations;
 mod background_jobs;
 mod computer_rpc;
 mod config_sync_rpc;
+mod desktop_bridge;
 mod file_batches;
 mod gen_ui;
 mod market_browse_rpc;
@@ -19,6 +20,7 @@ mod session_restore;
 mod session_turn_admission;
 mod todos;
 mod wechat_connection;
+mod wechat_tools;
 mod window_corner_rpc;
 mod window_owner;
 mod window_snap_rpc;
@@ -1752,125 +1754,6 @@ fn tool_aborted_result(p: &ToolsExecuteParams, started: Instant) -> tools::Tools
     }
 }
 
-/// Which desktop-side executor answers one desktop-dispatched tool execution.
-#[derive(Debug, Clone, Copy)]
-enum DesktopProvider {
-    /// `plugin_*` / `mcp_*` tools run by Electron main's plugin runtime.
-    Plugin,
-    /// Native `wechat_*` tools run by the WeChat data service through main.
-    /// The native WeChat tool family constructs it; the shared bridge lands
-    /// first so that family never needs a second dispatch path (ADR 0349).
-    #[allow(dead_code)]
-    Wechat,
-}
-
-impl DesktopProvider {
-    /// JSON-RPC notification method host-core emits for this provider.
-    fn event(self) -> &'static str {
-        match self {
-            Self::Plugin => "plugins.execute",
-            Self::Wechat => "wechat.execute",
-        }
-    }
-
-    /// Label used in the timeout / absent-runner error message.
-    fn label(self) -> &'static str {
-        match self {
-            Self::Plugin => "plugin",
-            Self::Wechat => "wechat",
-        }
-    }
-}
-
-/// Shared desktop-dispatch bridge for host-gated tools (ADR 0349).
-///
-/// Plugin, MCP, and native WeChat tools are not executed in host-core: the
-/// desktop runner (Electron main) owns them. Host-core hands one approved
-/// execution to the runner as a notification, parks a one-shot responder under
-/// an execution id, and applies one deadline and one result mapping whatever
-/// the provider is. Only the notification method and the timeout label differ.
-async fn execute_desktop_tool(
-    state: &Arc<Mutex<AppState>>,
-    tx: &mpsc::UnboundedSender<String>,
-    p: &ToolsExecuteParams,
-    timeout_ms: u64,
-    session_mode: &str,
-    provider: DesktopProvider,
-) -> tools::ToolsExecuteResult {
-    let started = std::time::Instant::now();
-    let execution_id = uuid::Uuid::new_v4().to_string();
-    let (otx, orx) = tokio::sync::oneshot::channel::<Value>();
-    {
-        let mut st = state.lock().await;
-        st.desktop_execs.insert(execution_id.clone(), otx);
-    }
-    emit_notification(
-        tx,
-        provider.event(),
-        json!({
-            "executionId": execution_id,
-            "sessionId": p.session_id,
-            "turnId": p.turn_id,
-            "toolCallId": p.tool_call_id,
-            "toolName": p.tool_name,
-            "args": p.args,
-            // Durable session mode, not the sidecar-supplied field: ADR 0052
-            // forbids a conflicting sidecar mode from authorizing a tool
-            // (ADR 0211).
-            "mode": session_mode,
-            "planSafeActions": p.plan_safe_actions,
-        }),
-    )
-    .await;
-
-    let outcome = tokio::time::timeout(std::time::Duration::from_millis(timeout_ms), orx).await;
-    let duration_ms = started.elapsed().as_millis() as u64;
-    match outcome {
-        Ok(Ok(resp)) => {
-            let ok = resp.get("ok").and_then(|v| v.as_bool()).unwrap_or(false);
-            let content = resp.get("content").cloned().unwrap_or(Value::Null);
-            let error_code = resp
-                .get("errorCode")
-                .and_then(|v| v.as_str())
-                .map(|s| s.to_string());
-            tools::ToolsExecuteResult {
-                tool_call_id: p.tool_call_id.clone(),
-                ok,
-                is_error: if ok { None } else { Some(true) },
-                content,
-                duration_ms,
-                denied: None,
-                error_code: if ok {
-                    None
-                } else {
-                    Some(error_code.unwrap_or_else(|| "TOOL_FAILED".into()))
-                },
-                command_shell_id: None,
-            }
-        }
-        _ => {
-            let mut st = state.lock().await;
-            st.desktop_execs.remove(&execution_id);
-            tools::ToolsExecuteResult {
-                tool_call_id: p.tool_call_id.clone(),
-                ok: false,
-                is_error: Some(true),
-                content: json!({
-                    "error": format!(
-                        "{} tool dispatch timed out or no desktop runner is attached",
-                        provider.label()
-                    ),
-                    "code": "TOOL_TIMEOUT"
-                }),
-                duration_ms,
-                denied: None,
-                error_code: Some("TOOL_TIMEOUT".into()),
-                command_shell_id: None,
-            }
-        }
-    }
-}
-
 /// Dispatch a `plugin_*` / `mcp_*` tool to the desktop runner (Electron main),
 /// which executes it and answers via `plugins.resolveExecution`. The native
 /// WeChat tools share the same bridge under their own provider.
@@ -1881,33 +1764,15 @@ async fn execute_plugin_tool(
     timeout_ms: u64,
     session_mode: &str,
 ) -> tools::ToolsExecuteResult {
-    execute_desktop_tool(
+    desktop_bridge::execute_desktop_tool(
         state,
         tx,
         p,
         timeout_ms,
         session_mode,
-        DesktopProvider::Plugin,
+        desktop_bridge::DesktopProvider::Plugin,
     )
     .await
-}
-
-/// Answer one desktop-dispatch execution: remove its responder and hand it the
-/// resolver payload. Plugin and WeChat executions share the pending map, so one
-/// helper keeps their resolver contract (`INVALID_PARAMS` / `NOT_FOUND`) from
-/// drifting.
-fn resolve_desktop_execution(st: &mut AppState, params: &Value) -> Result<Value, JsonRpcError> {
-    let execution_id = params
-        .get("executionId")
-        .and_then(|v| v.as_str())
-        .ok_or_else(|| rpc_err(1002, "executionId required", "INVALID_PARAMS"))?;
-    match st.desktop_execs.remove(execution_id) {
-        Some(sender) => {
-            let _ = sender.send(params.clone());
-            Ok(json!({ "ok": true }))
-        }
-        None => Err(rpc_err(1003, "unknown executionId", "NOT_FOUND")),
-    }
 }
 
 fn plugin_err(err: impl ToString) -> JsonRpcError {
@@ -4231,6 +4096,11 @@ async fn handle_request(
 
         "tools.list" => {
             let mut definitions = tools::builtin_tool_defs();
+            // The WeChat family is declared regardless of connection state;
+            // calls fail closed until an account is connected (ADR 0349).
+            if let Some(items) = definitions.as_array_mut() {
+                items.extend(wechat_tools::definitions());
+            }
             let st = state.lock().await;
             if scheduled_settings::enabled(&st)? {
                 if let Some(items) = definitions.as_array_mut() {
@@ -5033,6 +4903,18 @@ async fn handle_request(
                 } else if scheduled_tools::recognizes(&p.tool_name) {
                     let st = state.lock().await;
                     scheduled_tools::execute(&st, &p)
+                } else if wechat_tools::recognizes(&p.tool_name) {
+                    // Native read tools over local WeChat data: they use the
+                    // desktop bridge under the WeChat provider, with the same
+                    // dispatch budget and result mapping as plugin/MCP calls.
+                    wechat_tools::execute(
+                        &state,
+                        &tx,
+                        &p,
+                        tools::desktop_dispatch_timeout_ms(p.timeout_ms),
+                        authorization.plugin_mode(),
+                    )
+                    .await
                 } else if let Some(remote) = remote_workspace.clone() {
                     remote_tools::execute_remote_tool(
                         &state,
@@ -5377,8 +5259,7 @@ async fn handle_request(
         "plugins.resolveExecution" | "wechat.resolveExecution" => {
             // Plugin/MCP and WeChat executions share one pending map and one
             // resolver contract; the notification method names the executor.
-            let mut st = state.lock().await;
-            resolve_desktop_execution(&mut st, &params)
+            desktop_bridge::resolve_desktop_execution(&state, &params).await
         }
         "plugins.loadDev" => {
             let path = params

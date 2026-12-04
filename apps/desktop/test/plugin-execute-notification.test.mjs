@@ -20,21 +20,29 @@ const { createSessionCoordination } = await import(
 // every other check — the receiver throws on the first missing name, the tool
 // never runs, and host-core waits out its RPC timeout. So read the field list
 // from the Rust source and drive the real receiver with it.
+//
+// The payload is built once in the shared desktop bridge for every provider, so
+// the fixture anchors on the dispatch function and its emit call rather than on
+// the method name: the method now lives in the provider enum above it.
 const rustSource = readFileSync(
-  join(here, "..", "..", "..", "crates", "host-core", "src", "rpc", "mod.rs"),
+  join(here, "..", "..", "..", "crates", "host-core", "src", "rpc", "desktop_bridge.rs"),
   "utf8",
 );
 
 /**
  * Field names of the `plugins.execute` notification payload, taken from the
- * `json!({ ... })` literal in host-core. Brace matching ignores nesting; the
- * payload holds no braces inside strings or comments, so a simple depth count is
- * enough and any future nesting still keeps the top-level names correct.
+ * `json!({ ... })` literal in the shared desktop dispatch. Brace matching
+ * ignores nesting; the payload holds no braces inside strings or comments, so a
+ * simple depth count is enough and any future nesting still keeps the top-level
+ * names correct.
  */
 function pluginExecutePayloadFields(source) {
-  const notification = source.indexOf('"plugins.execute"');
-  assert.ok(notification >= 0, "the plugins.execute notification is gone");
-  const literal = source.indexOf("json!({", notification);
+  const dispatch = source.indexOf("async fn execute_desktop_tool");
+  assert.ok(dispatch >= 0, "the shared desktop dispatch bridge is gone");
+  assert.ok(source.includes('"plugins.execute"'), "the plugins.execute method is gone");
+  const emit = source.indexOf("emit_notification(", dispatch);
+  assert.ok(emit >= 0, "the dispatch no longer emits its notification");
+  const literal = source.indexOf("json!({", emit);
   assert.ok(literal >= 0, "the plugins.execute payload literal is gone");
   const open = source.indexOf("{", literal);
   let depth = 0;

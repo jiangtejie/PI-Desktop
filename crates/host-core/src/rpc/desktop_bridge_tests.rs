@@ -10,7 +10,8 @@ use std::sync::Arc;
 use serde_json::{json, Value};
 use tokio::sync::{mpsc, Mutex};
 
-use super::{handle_request, DesktopProvider};
+use super::desktop_bridge::{self, DesktopProvider};
+use super::handle_request;
 use crate::state::AppState;
 use crate::tools::ToolsExecuteParams;
 
@@ -50,7 +51,7 @@ async fn wechat_desktop_dispatch_resolves_through_the_shared_bridge() {
     let dispatch_state = state.clone();
     let dispatch_tx = tx.clone();
     let task = tokio::spawn(async move {
-        super::execute_desktop_tool(
+        desktop_bridge::execute_desktop_tool(
             &dispatch_state,
             &dispatch_tx,
             &params,
@@ -108,7 +109,7 @@ async fn plugin_desktop_dispatch_keeps_its_execute_contract() {
     let dispatch_state = state.clone();
     let dispatch_tx = tx.clone();
     let task = tokio::spawn(async move {
-        super::execute_desktop_tool(
+        desktop_bridge::execute_desktop_tool(
             &dispatch_state,
             &dispatch_tx,
             &params,
@@ -177,14 +178,70 @@ async fn wechat_desktop_dispatch_times_out_with_the_wechat_label() {
         "args": {"sessionId": "session-1"},
         "mode": "agent"
     }));
-    let result =
-        super::execute_desktop_tool(&state, &tx, &params, 1, "agent", DesktopProvider::Wechat)
-            .await;
+    let result = desktop_bridge::execute_desktop_tool(
+        &state,
+        &tx,
+        &params,
+        1,
+        "agent",
+        DesktopProvider::Wechat,
+    )
+    .await;
     assert!(!result.ok);
     assert_eq!(result.error_code.as_deref(), Some("TOOL_TIMEOUT"));
     assert_eq!(
         result.content["error"],
         "wechat tool dispatch timed out or no desktop runner is attached"
     );
+    assert!(state.lock().await.desktop_execs.is_empty());
+}
+
+/// Both resolver methods share one pending map and one error contract. A
+/// payload without an execution id is the caller's mistake, and an id no
+/// dispatch is waiting on is a state the caller must see, not a silent ok.
+#[tokio::test]
+async fn desktop_resolver_rejects_a_missing_execution_id() {
+    let (_dir, state) = open_state();
+    for method in ["plugins.resolveExecution", "wechat.resolveExecution"] {
+        let error = handle_request(
+            state.clone(),
+            method,
+            json!({ "ok": true }),
+            mpsc::unbounded_channel().0,
+        )
+        .await
+        .expect_err("a payload without executionId must be rejected");
+        assert_eq!(error.code, 1002);
+        assert_eq!(
+            error
+                .data
+                .as_ref()
+                .and_then(|data| data["errorCode"].as_str()),
+            Some("INVALID_PARAMS")
+        );
+    }
+}
+
+#[tokio::test]
+async fn desktop_resolver_reports_an_unknown_execution_id() {
+    let (_dir, state) = open_state();
+    for method in ["plugins.resolveExecution", "wechat.resolveExecution"] {
+        let error = handle_request(
+            state.clone(),
+            method,
+            json!({ "executionId": "exec-missing", "ok": true }),
+            mpsc::unbounded_channel().0,
+        )
+        .await
+        .expect_err("an unknown executionId must be reported");
+        assert_eq!(error.code, 1003);
+        assert_eq!(
+            error
+                .data
+                .as_ref()
+                .and_then(|data| data["errorCode"].as_str()),
+            Some("NOT_FOUND")
+        );
+    }
     assert!(state.lock().await.desktop_execs.is_empty());
 }
