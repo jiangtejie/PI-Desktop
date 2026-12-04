@@ -4332,6 +4332,10 @@ describe("DesktopAgentRuntime deferred tool catalog", () => {
       "Write",
       "Glob",
       "Grep",
+      // Fixed, not ToolSearch-deferred: the native WeChat read family (ADR 0349).
+      "wechat_list_sessions",
+      "wechat_get_messages",
+      "wechat_get_media",
       "asktool",
       "Skill",
       // Goal runs as a staged mode the user selects; EnterGoalMode is gone.
@@ -4747,6 +4751,51 @@ describe("DesktopAgentRuntime mode and tool composition", () => {
       .rejects.toThrow("not allowed in goal mode");
 
     await runtime.dispose();
+  });
+
+  it("declares the two WeChat reads in Plan/Goal and all three in Agent", async () => {
+    // Host-core lists the native WeChat family regardless of connection state
+    // (ADR 0349). The declarations are fixed, so presence here without any
+    // ToolSearch activation is what makes them non-deferred; the contract
+    // modes keep only the low-risk reads and deny get_media.
+    type WireTool = {
+      name: string;
+      parameters?: { required?: unknown; properties?: Record<string, unknown> };
+    };
+    const wireTools = (runtime: DesktopAgentRuntime): WireTool[] => {
+      const internal = runtime as unknown as { agent: { state: { tools: AgentTool[] } } };
+      return internal.agent.state.tools.map(
+        (tool) => toToolDeclaration(tool as never) as unknown as WireTool,
+      );
+    };
+    const wechatNames = (runtime: DesktopAgentRuntime) =>
+      wireTools(runtime).map((tool) => tool.name).filter((name) => name.startsWith("wechat_"));
+
+    const agentRuntime = createRuntime();
+    expect(wechatNames(agentRuntime)).toEqual([
+      "wechat_list_sessions",
+      "wechat_get_messages",
+      "wechat_get_media",
+    ]);
+    const declared = new Map(wireTools(agentRuntime).map((tool) => [tool.name, tool]));
+    expect(declared.get("wechat_list_sessions")?.parameters?.properties).toHaveProperty("limit");
+    expect(declared.get("wechat_get_messages")?.parameters).toMatchObject({
+      required: ["sessionId"],
+    });
+    expect(declared.get("wechat_get_media")?.parameters).toMatchObject({
+      required: ["mediaId"],
+      properties: { mediaId: expect.objectContaining({ minLength: 1 }) },
+    });
+    await agentRuntime.dispose();
+
+    for (const mode of ["plan", "goal"] as const) {
+      const contractRuntime = createRuntime({ mode });
+      expect(wechatNames(contractRuntime)).toEqual([
+        "wechat_list_sessions",
+        "wechat_get_messages",
+      ]);
+      await contractRuntime.dispose();
+    }
   });
 });
 

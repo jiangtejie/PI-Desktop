@@ -30,6 +30,7 @@ import { createJevClassifierTool } from "./jev-classifier-tool.js";
 import { CODEMODE_TOOL_NAME } from "./codemode/limits.js";
 import { createSessionCodemodeTool } from "./codemode/session.js";
 import { scheduledToolParameters, scheduledToolDescriptions } from "./scheduled-tools.js";
+import { WECHAT_PLAN_SAFE_TOOL_NAMES, WECHAT_TOOL_NAMES, wechatToolDescription, wechatToolParameters } from "./wechat-tools.js";
 import { withPiFileOpToolNames } from "./pi-file-ops.js";
 import { remoteMutationIdentity } from "./remote-workspace.js";
 import { createHash, randomUUID } from "node:crypto";
@@ -863,7 +864,7 @@ const PATH_SCOPED_INSTRUCTION_TOOLS = new Set([
  * concurrently against the same file (see `PathMutex`). */
 const PATH_MUTATING_TOOLS = new Set(["Write", "Edit"]);
 /** Declared up front at the contract level (Plan and read-only modes). */
-const CONTRACT_CORE_TOOL_NAMES = new Set(["Read", "Glob", "Grep", "Bash", "BrowserPreview", ASK_TOOL_NAME]);
+const CONTRACT_CORE_TOOL_NAMES = new Set(["Read", "Glob", "Grep", "Bash", "BrowserPreview", ASK_TOOL_NAME, ...WECHAT_PLAN_SAFE_TOOL_NAMES]);
 const AGENT_CORE_TOOL_NAMES = new Set([
   "Read",
   "Glob",
@@ -877,6 +878,8 @@ const AGENT_CORE_TOOL_NAMES = new Set([
   // model has to go looking for is one it will not use. Registration keeps its
   // own gate: the tool only exists when the catalog is non-empty.
   SKILL_TOOL_NAME,
+  // Native WeChat reads (ADR 0349) are fixed, never ToolSearch-deferred.
+  ...WECHAT_TOOL_NAMES,
 ]);
 const MAX_ON_DEMAND_TOOL_PROMPT_ENTRIES = 64;
 const MAX_TOOL_SEARCH_RESULT_NAMES = 24;
@@ -3601,6 +3604,8 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
       if (toolName === "GenerateImages") return imageGenerationDescription;
       if (toolName === "Computer") return computerUseDescription;
       if (scheduledToolDescriptions[toolName]) return scheduledToolDescriptions[toolName];
+      const wechatDescription = wechatToolDescription(toolName);
+      if (wechatDescription) return wechatDescription;
       switch (toolName) {
         case "BrowserPreview":
           return "Open an HTML file in PI-Desktop's built-in browser panel. `path` may be relative to a project folder or this session's scratch directory, or an absolute path inside those roots. No project is required for scratch previews. The preview live-reloads on later edits to the file or its sibling assets, so call once per page.";
@@ -3657,6 +3662,7 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
       GenerateImages: imageGenerationParameters,
       Computer: computerUseParameters,
       TodoWrite: todoWriteParameters,
+      ...wechatToolParameters,
       Read: {
         path: pathParam(
           "Existing regular file only, never a directory; workspace-relative or explicitly approved.",
@@ -4361,8 +4367,9 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
             "BrowserPreview",
             "PluginCheck",
             "TodoWrite",
+            ...WECHAT_TOOL_NAMES,
           ]
-        : ["Read", "Glob", "Grep", "BrowserPreview", "Bash", "Write", "Edit"];
+        : ["Read", "Glob", "Grep", "BrowserPreview", "Bash", "Write", "Edit", ...WECHAT_PLAN_SAFE_TOOL_NAMES];
     if (agentLevel) tools.push("PluginScaffold", "PluginPack", "GenerateImages");
     // Scheduled tasks and computer use belong to the builtin Agent mode
     // itself; the Host refuses them in every other mode.
