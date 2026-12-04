@@ -10,3 +10,4 @@ Retired records remain available in git history.
 - [Pi coding agent design review](pi-coding-agent-design-review.md)
 - [Hosted search contract verification](hosted-search-contract-verification.md)
 - [Windows native snap replay](windows-native-snap-replay.md) and its evidence under `windows-native-snap-evidence/`
+- [WeChat private-domain assistant P0 spike checklist](wechat-private-domain-assistant-p0-spike.md)

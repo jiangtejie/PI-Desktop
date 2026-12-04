@@ -441,3 +441,4 @@ git history.
 | plugin-turn-observation-model-context-and-suggestion-targets | [Publish turn observations, scoped model context, and Composer suggestion targets](plugin-turn-observation-model-context-and-suggestion-targets.md) | Accepted (#2470) |
 
 | bounded-session-context-restoration | [Bounded session context restoration](bounded-session-context-restoration.md) | Accepted |
+| 0348 | [A dedicated read-only WeChat Data Service owns WeChat domain data](0348-wechat-data-service-ownership.md) | Proposed (P0; implementation gated by the P0 spike) |

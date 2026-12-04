@@ -233,6 +233,9 @@ and returns the common `Result<T>` envelope.
 
 ## 8. P0 spike checklist
 
+Detailed execution checklist:
+[P0 spike checklist](../../project/wechat-private-domain-assistant-p0-spike.md).
+
 1. Thin fork builds and runs on Electron 43 with the new IA shell stub.
 2. The utility-process data service loads `better-sqlite3-multiple-ciphers`
    built for Electron 43's ABI. Document a fallback if packaging fails.
@@ -262,7 +265,7 @@ Deliverables:
 - Data-service contract draft refined after the spike.
 - Five ADR drafts:
   1. Thin-fork product boundary and upstream sync policy.
-  2. WeChat Data Service ownership and process model.
+  2. WeChat Data Service ownership and process model ([ADR 0348](../../adr/0348-wechat-data-service-ownership.md)).
   3. Native UI identity and primary IA.
   4. AI reuse and `wechat_*` tool-provider boundary.
   5. Windows-only capability gating and release scope.
