@@ -1,0 +1,10 @@
+{
+  "name": "wechat-data-service-spike",
+  "private": true,
+  "version": "0.0.0",
+  "description": "P0 S2 spike: Electron 43 utilityProcess + better-sqlite3-multiple-ciphers",
+  "main": "main.cjs",
+  "dependencies": {
+    "better-sqlite3-multiple-ciphers": "13.0.3"
+  }
+}
