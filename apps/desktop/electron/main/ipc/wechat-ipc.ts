@@ -1,6 +1,11 @@
 import { IPC } from "@pi-desktop/shared";
 import type { IpcRegistrar } from "./types";
-import { wechatMessagesList, wechatSessionsList } from "../wechat-service";
+import {
+  wechatMessagesList,
+  wechatReadFile,
+  wechatScopeStatus,
+  wechatSessionsList,
+} from "../wechat-service";
 
 type PluginTool = {
   fullName: string;
@@ -44,6 +49,10 @@ export function registerWechatIpc({
   );
   registrar.handle(IPC.invoke.wechatMessagesList, async (params: unknown) =>
     wechatMessagesList(params),
+  );
+  registrar.handle(IPC.invoke.wechatScopeStatus, async () => wechatScopeStatus());
+  registrar.handle(IPC.invoke.wechatReadFile, async (params: unknown) =>
+    wechatReadFile(params),
   );
   registrar.handle(IPC.invoke.wechatPluginToolProbe, async (params: unknown) => {
     const input = (params ?? {}) as { limit?: unknown };

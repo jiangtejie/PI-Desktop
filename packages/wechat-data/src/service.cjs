@@ -6,7 +6,9 @@
  * WeChat databases read-only and own a rebuildable metadata/index store.
  */
 const Database = require("better-sqlite3-multiple-ciphers");
+const scope = require("./scope.cjs");
 
+const dataRoot = process.env.PI_WECHAT_DATA_ROOT || "";
 const db = new Database(":memory:");
 db.exec(`
   CREATE TABLE sessions (
@@ -84,6 +86,23 @@ function handle(request) {
         data: { messages: listMessages.all(sessionId, limit), nextCursor: null },
       };
     }
+    case "scope.status": {
+      try {
+        return {
+          ok: true,
+          data: { configured: true, root: scope.resolveRoot(dataRoot), readOnly: true },
+        };
+      } catch {
+        return { ok: true, data: { configured: false, root: null, readOnly: true } };
+      }
+    }
+    case "files.read": {
+      const result = scope.readFileInRoot(dataRoot, String(request.params?.path ?? ""));
+      return {
+        ok: true,
+        data: { path: result.path, size: result.size, content: result.content },
+      };
+    }
     default:
       return { ok: false, error: { code: "NOT_FOUND", message: `unknown method ${request.method}` } };
   }
@@ -98,7 +117,7 @@ process.parentPort.on("message", (event) => {
     respond(request, {
       ok: false,
       error: {
-        code: "SPIKE_FAILED",
+        code: typeof error?.code === "string" ? error.code : "SPIKE_FAILED",
         message: String((error && error.message) || error),
       },
     });

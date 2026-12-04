@@ -1,6 +1,17 @@
 import { spawn, spawnSync } from "node:child_process";
 import { createRequire } from "node:module";
-import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync } from "node:fs";
+import {
+  closeSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  openSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -58,6 +69,24 @@ const logPath = path.join(profile, "app.log");
 mkdirSync(dataDir, { recursive: true });
 mkdirSync(userDataDir, { recursive: true });
 
+const fixtureRoot = path.join(profile, "wechat-root");
+const outsideDir = path.join(profile, "outside");
+mkdirSync(path.join(fixtureRoot, "sub"), { recursive: true });
+mkdirSync(outsideDir, { recursive: true });
+writeFileSync(path.join(fixtureRoot, "fixture.txt"), "fixture");
+writeFileSync(path.join(fixtureRoot, "sub", "nested.txt"), "nested");
+writeFileSync(path.join(fixtureRoot, "large.txt"), "x".repeat(64 * 1024 + 1));
+const outsideFile = path.join(outsideDir, "outside.txt");
+writeFileSync(outsideFile, "outside");
+let symlinkCreated = false;
+try {
+  symlinkSync(outsideFile, path.join(fixtureRoot, "link-outside.txt"), "file");
+  symlinkCreated = true;
+} catch {
+  // Windows without Developer Mode cannot create symlinks.
+}
+const fixtureRootReal = realpathSync(fixtureRoot);
+
 const logFd = openSync(logPath, "a");
 const child = spawn(
   electron,
@@ -68,6 +97,7 @@ const child = spawn(
       ...process.env,
       PI_DESKTOP_DATA_DIR: dataDir,
       PI_DESKTOP_HOST_BIN: hostBin,
+      PI_SPIKE_WECHAT_ROOT: fixtureRoot,
     },
     stdio: ["ignore", logFd, logFd],
   },
@@ -167,7 +197,15 @@ try {
     if (probe && probe.ok && probe.data && Array.isArray(probe.data.tools) && probe.data.tools.length > 0) break;
     await new Promise((resolve) => setTimeout(resolve, 250));
   }
-  return { sessions, messages, probe };
+  const scope = await window.piDesktop.invoke("pi-desktop/wechat/scope.status");
+  const okFile = await window.piDesktop.invoke("pi-desktop/wechat/files.read", { path: "fixture.txt" });
+  const nested = await window.piDesktop.invoke("pi-desktop/wechat/files.read", { path: "sub/nested.txt" });
+  const traversal = await window.piDesktop.invoke("pi-desktop/wechat/files.read", { path: "../outside/outside.txt" });
+  const absolute = await window.piDesktop.invoke("pi-desktop/wechat/files.read", { path: ${JSON.stringify(outsideFile)} });
+  const missing = await window.piDesktop.invoke("pi-desktop/wechat/files.read", { path: "missing.txt" });
+  const large = await window.piDesktop.invoke("pi-desktop/wechat/files.read", { path: "large.txt" });
+  const symlink = ${symlinkCreated ? 'await window.piDesktop.invoke("pi-desktop/wechat/files.read", { path: "link-outside.txt" })' : "null"};
+  return { sessions, messages, probe, s8: { scope, okFile, nested, traversal, absolute, missing, large, symlink } };
 })()
 `);
 
@@ -198,18 +236,59 @@ try {
     "S6 expected 3 fixture sessions from the plugin tool",
   );
 
+  const s8 = value.s8;
+  assert(s8?.scope?.ok === true, "S8 scope status failed");
+  assert(s8.scope.data?.configured === true, "S8 root is not configured");
+  assert(s8.scope.data?.readOnly === true, "S8 scope must be read-only");
+  assert(
+    realpathSync(s8.scope.data.root) === fixtureRootReal,
+    "S8 scope root mismatch",
+  );
+  assert(
+    s8.okFile?.ok === true && s8.okFile.data?.content === "fixture",
+    "S8 fixture read failed",
+  );
+  assert(
+    s8.nested?.ok === true && s8.nested.data?.content === "nested",
+    "S8 nested read failed",
+  );
+  assert(
+    s8.traversal?.ok === false && s8.traversal.error?.code === "WECHAT_PERMISSION_DENIED",
+    "S8 traversal was not denied",
+  );
+  assert(
+    s8.absolute?.ok === false && s8.absolute.error?.code === "WECHAT_PERMISSION_DENIED",
+    "S8 absolute path was not denied",
+  );
+  assert(
+    s8.missing?.ok === false && s8.missing.error?.code === "WECHAT_FILE_NOT_FOUND",
+    "S8 missing file was not reported",
+  );
+  assert(
+    s8.large?.ok === false && s8.large.error?.code === "WECHAT_FILE_TOO_LARGE",
+    "S8 large file was not rejected",
+  );
+  if (symlinkCreated) {
+    assert(
+      s8.symlink?.ok === false && s8.symlink.error?.code === "WECHAT_PERMISSION_DENIED",
+      "S8 symlink escape was not denied",
+    );
+  }
+
   passed = true;
   console.log(
-    "PASS S5/S6",
+    "PASS S5/S6/S8",
     JSON.stringify({
       sessions: sessionRows.length,
       messages: messageRows.length,
       tool: tool.fullName,
       toolSessions: value.probe.data.executed.sessions.length,
+      scope: "read-only",
+      symlink: symlinkCreated ? "denied" : "skipped",
     }),
   );
 } catch (error) {
-  console.error("FAIL S5/S6", error instanceof Error ? error.message : String(error));
+  console.error("FAIL S5/S6/S8", error instanceof Error ? error.message : String(error));
   console.error("Profile kept for diagnosis:", profile);
 } finally {
   try {

@@ -43,6 +43,10 @@ function ensureService(): ReturnType<typeof utilityProcess.fork> {
   if (child) return child;
   const spawned = utilityProcess.fork(resolveServiceEntry(), [], {
     serviceName: "wechat-data-spike",
+    env: {
+      ...process.env,
+      PI_WECHAT_DATA_ROOT: process.env.PI_SPIKE_WECHAT_ROOT ?? "",
+    },
   });
   spawned.on("message", (message: unknown) => {
     const response = message as ServiceResponse;
@@ -56,7 +60,8 @@ function ensureService(): ReturnType<typeof utilityProcess.fork> {
       return;
     }
     const error = new Error(response.error?.message ?? "wechat data service failed");
-    entry.reject(Object.assign(error, { code: response.error?.code }));
+    const code = response.error?.code;
+    entry.reject(Object.assign(error, { code, errorCode: code }));
   });
   spawned.on("exit", (code: number) => {
     child = null;
@@ -103,6 +108,14 @@ export function wechatSessionsList(params?: unknown): Promise<unknown> {
 
 export function wechatMessagesList(params?: unknown): Promise<unknown> {
   return callWechatService("messages.list", params);
+}
+
+export function wechatScopeStatus(): Promise<unknown> {
+  return callWechatService("scope.status");
+}
+
+export function wechatReadFile(params?: unknown): Promise<unknown> {
+  return callWechatService("files.read", params);
 }
 
 export function wechatServiceHealth(): Promise<unknown> {

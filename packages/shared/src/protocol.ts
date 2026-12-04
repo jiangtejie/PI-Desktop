@@ -91,6 +91,8 @@ export const IPC = {
     /** P0 spike: fixture WeChat data through the dedicated data service. */
     wechatSessionsList: "pi-desktop/wechat/sessions.list",
     wechatMessagesList: "pi-desktop/wechat/messages.list",
+    wechatScopeStatus: "pi-desktop/wechat/scope.status",
+    wechatReadFile: "pi-desktop/wechat/files.read",
     /** P0 spike: inspect and execute the built-in fixture plugin tool. */
     wechatPluginToolProbe: "pi-desktop/wechat/pluginToolProbe",
     updatesGetState: "pi-desktop/updates/getState",
