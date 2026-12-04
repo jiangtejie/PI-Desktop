@@ -158,6 +158,10 @@ content are printed. `pnpm install --ignore-scripts` installs the
 reader dependencies (`fzstd`, `exceljs`, `silk-wasm`). The fixture gate
 above remains the default regression.
 
+S3 UI comparison: a 17-message private sample (the readable set for
+that session) matched the WeChat UI by time, sender, and type and was
+confirmed by the user. The contact name and content are withheld.
+
 Real-account verification (S3, external MIT `wdecode` CLI):
 
 ```bash
@@ -220,9 +224,9 @@ Next:
 | S9 unpacked packaging | Service + native module | PASS (local) |
 | S3 external real-account verification | Authorized test account + key ring | PASS (`wdecode`) |
 | S3 data-service integration | Real sessions/messages via vendored `wdecode` | PASS |
-| S3 UI comparison | Compare the 20-message sample with the WeChat UI | Next |
-| S4 parse and media | S3 integration + media path | Blocked on S3 |
-| S7 performance | S3 integration + reference data | Blocked on S3 |
+| S3 UI comparison | 17-message private sample vs WeChat UI | PASS (user-confirmed) |
+| S4 parse and media | Media path | Next |
+| S7 performance | Reference data | Next |
 | S9 real-mode packaging + clean VM | Reader deps + release installer + clean VM | Pending |
 
 ## 9. Troubleshooting
@@ -268,5 +272,7 @@ Next:
   key ring, session/message counts, and recent-session time verified.
 - 2026-12-04: S3 data-service integration: real `sessions.list` and
   `messages.list` through the vendored MIT `wdecode` reader; 20-session
-  and 20-message acceptance passed, fixture regression passed. UI
-  comparison and real-mode packaging remain pending.
+  and 20-message acceptance passed, fixture regression passed.
+- 2026-12-04: S3 closed. A 17-message private sample matched the WeChat
+  UI by time, sender, and type and was confirmed by the user. S4/S7 and
+  real-mode packaging remain pending.

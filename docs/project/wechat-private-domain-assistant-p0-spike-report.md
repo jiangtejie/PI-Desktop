@@ -1,6 +1,6 @@
 # WeChat Private-Domain Assistant — P0 Spike Report
 
-- Status: Partial (S1-S6, S8, local S9, and S3 data-service integration complete; S3 UI comparison, S4/S7, and clean-VM S9 pending)
+- Status: Partial (S1-S6, S8, local S9, and S3 complete; S4/S7 and real-mode/clean-VM S9 pending)
 - Date: 2026-12-04
 - Spec: [P0 specification](../spec/01-product/04-wechat-private-domain-assistant.md)
 - ADR: [ADR 0348](../adr/0348-wechat-data-service-ownership.md)
@@ -38,12 +38,14 @@ clean-VM validation remains pending.
 S3: the authorized test account's local key ring unlocked `session.db`
 and `message_0.db`. The data service now serves real
 `sessions.list`/`messages.list` through the vendored MIT `wdecode`
-reader. The acceptance returned 20 sessions and a 20-message sample,
+reader. The acceptance returned 20 sessions and a 20-message sample;
+a 17-message private sample (name withheld) matched the WeChat UI by
+time, sender, and type and was confirmed by the user. S3 is complete,
 and the fixture path still passes.
 
-The S3 UI comparison, S4, S7, and clean-VM S9 remain pending on media
-handling and a clean-VM package run. No message content, session
-titles, wxids, or keys are included in this report.
+S4, S7, and real-mode/clean-VM S9 remain pending on media handling,
+performance measurement, and a clean-VM package run. No message
+content, session titles, wxids, or keys are included in this report.
 
 ## 2. S1 — Fork baseline boots on Electron 43
 
@@ -88,9 +90,9 @@ WeChat database opens (S3).
 
 ## 4. S3 — Real-account integration
 
-Result: **pass: key verification, session/message reads, and the
-data-service integration work with the authorized test account; the
-20-message UI comparison is pending**.
+Result: **pass: key verification, session/message reads, data-service
+integration, and the UI sample comparison work with the authorized
+test account**.
 
 The test account runs on WeChat 4.2.0.53. The user's MIT `wdecode` CLI
 (`jiangtejie/wx-decode`) was used read-only; no message content, titles,
@@ -114,11 +116,14 @@ Evidence:
   `serverId` to `getMessagesData`.
 - Service acceptance:
   `PASS S3-real {"sessions":20,"messages":20,"textMessages":18,"kinds":["text","other"]}`.
+- UI comparison: a 17-message private-chat sample (the readable set for
+  that session) matched the WeChat UI by time, sender, and type
+  (9 text plus emoji/image/system; first 09:47:37, last 17:56:09). The
+  user confirmed the match; the contact name and content are withheld.
 - Fixture regression: `PASS S5/S6/S8 ...` still passes.
 
 Limitations:
 
-- The 20-message sample has not yet been compared with the WeChat UI.
 - Real-mode packaging (`fzstd`/`exceljs`/`silk-wasm` in the staged
   service) is pending; the packaged fixture path is unchanged.
 - The key ring and decrypted copies live outside the repository; no
@@ -292,28 +297,25 @@ Limitations:
 
 | Item | Blocker |
 |---|---|
-| S3 UI comparison | Compare the 20-message data-service sample with the WeChat UI |
 | S4 parse and media rendering | S3 service integration plus a media path |
 | S7 performance baseline | S3 service integration and reference data |
 | S9 real-mode packaging and clean VM | Stage real-reader deps, build the release installer, and run on a clean VM |
 
 ## 10. Go/no-go
 
-- S1/S2/S3 data-service integration/S5/S6/S8/local S9: **go**, with the
-  S3, S6, S8, and S9 scope notes above.
-- S3 UI comparison, S4, S7, and real-mode/clean-VM S9: pending media
-  handling and a clean-VM release package.
-- ADR 0348 remains **Proposed** until the S3 UI comparison and
-  clean-VM S9 complete.
+- S1/S2/S3/S5/S6/S8/local S9: **go**, with the S3, S6, S8, and S9
+  scope notes above.
+- S4, S7, and real-mode/clean-VM S9: pending media handling,
+  performance measurement, and a clean-VM release package.
+- ADR 0348 remains **Proposed** until real-mode/clean-VM S9 completes.
 
 ## 11. Next steps
 
-1. Compare the 20-message data-service sample with the WeChat UI.
-2. Run S4 media and S7 performance on the integrated service.
-3. Build the release host and run the installer on a clean VM; exercise
-   signing and update metadata.
-4. Rerun the symlink-escape case on a host with symlink creation
+1. Run S4 media and S7 performance on the integrated service.
+2. Stage the real-reader dependencies and build the release installer;
+   run it on a clean VM with signing and update metadata.
+3. Rerun the symlink-escape case on a host with symlink creation
    available.
-5. In P1, replace the spike IPC channels and plugin tool with the
+4. In P1, replace the spike IPC channels and plugin tool with the
    host-owned `wechat` provider, and add a model-initiated tool-call
    test using the existing mock-provider harness.
