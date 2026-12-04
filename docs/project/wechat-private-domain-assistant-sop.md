@@ -143,6 +143,21 @@ Expected: `PASS S5/S6/S8 {... "packaged":true}`. `PI_SPIKE_APP_EXE`
 launches the unpacked executable and uses its bundled host, sidecar,
 service, and plugin; no host environment override is set.
 
+Real service acceptance (S3):
+
+```bash
+PI_S3_ACCOUNT_DIR=<account-dir> \
+PI_S3_KEYS_FILE=<key-ring.json> \
+node spikes/wechat-data-service/accept-s3.mjs
+```
+
+Expected: `PASS S3-real {"sessions":20,"messages":20,...}`. The
+service uses the vendored MIT `wdecode` reader; the key-ring and
+account paths stay outside the repository and no titles or message
+content are printed. `pnpm install --ignore-scripts` installs the
+reader dependencies (`fzstd`, `exceljs`, `silk-wasm`). The fixture gate
+above remains the default regression.
+
 Real-account verification (S3, external MIT `wdecode` CLI):
 
 ```bash
@@ -204,10 +219,11 @@ Next:
 | S8 consent and path scope | Service root implementation | PASS (symlink case skipped on this host) |
 | S9 unpacked packaging | Service + native module | PASS (local) |
 | S3 external real-account verification | Authorized test account + key ring | PASS (`wdecode`) |
-| S3 data-service integration | Wire verified reads into `packages/wechat-data` | Next |
-| S4 parse and media | S3 service integration | Blocked on S3 integration |
-| S7 performance | S3 service integration + reference data | Blocked on S3 integration |
-| S9 clean-VM packaging | Release installer + clean VM | Pending |
+| S3 data-service integration | Real sessions/messages via vendored `wdecode` | PASS |
+| S3 UI comparison | Compare the 20-message sample with the WeChat UI | Next |
+| S4 parse and media | S3 integration + media path | Blocked on S3 |
+| S7 performance | S3 integration + reference data | Blocked on S3 |
+| S9 real-mode packaging + clean VM | Reader deps + release installer + clean VM | Pending |
 
 ## 9. Troubleshooting
 
@@ -226,6 +242,9 @@ Next:
 | Packaging downloads Electron | Set `ELECTRON_MIRROR=https://cdn.npmmirror.com/binaries/electron/` |
 | Key ring is version 1 | Supported; labels such as `session/session.db` resolve by suffix |
 | WAL frames are reported as applied | Expected for a live WeChat database; the tool merges them before SQLite reads |
+| Vendor dist fails with `Cannot find module './fsUtils'` | Keep the vendored `package.json` with `"type": "commonjs"` so the dist is not treated as ESM |
+| `node:sqlite` ExperimentalWarning | Expected on this Node runtime; the reader works |
+| Real mode fails in the packaged app | Stage `fzstd`/`exceljs`/`silk-wasm` with the service; real-mode packaging is still pending |
 
 ## 10. Security rules
 
@@ -247,4 +266,7 @@ Next:
   clean-VM and release-host validation remain pending.
 - 2026-12-04: S3 real-account verification with the MIT `wdecode` CLI;
   key ring, session/message counts, and recent-session time verified.
-  Data-service integration remains pending.
+- 2026-12-04: S3 data-service integration: real `sessions.list` and
+  `messages.list` through the vendored MIT `wdecode` reader; 20-session
+  and 20-message acceptance passed, fixture regression passed. UI
+  comparison and real-mode packaging remain pending.
