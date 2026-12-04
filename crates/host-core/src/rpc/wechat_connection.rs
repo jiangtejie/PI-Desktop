@@ -114,12 +114,113 @@ mod tests {
             "secretBackend": "file_fallback"
         });
         super::set(&st, config.clone()).unwrap();
-        assert_eq!(super::get(&st).unwrap(), Some(config.clone()));
-        let serialized = serde_json::to_string(&super::get(&st).unwrap()).unwrap();
-        assert!(!serialized.contains("version 2"));
+        let stored = super::get(&st)
+            .unwrap()
+            .expect("record is stored after set");
+        assert_eq!(stored, config);
+
+        // The record must carry exactly the six reference-only fields. An
+        // exact key set leaves no room for key material to be persisted and
+        // fails if a field is ever added without updating this contract.
+        let object = stored.as_object().expect("record is a JSON object");
+        let mut keys: Vec<&str> = object.keys().map(String::as_str).collect();
+        keys.sort_unstable();
+        assert_eq!(
+            keys,
+            [
+                "consentedAt",
+                "dataRoot",
+                "imageKeysSecretRef",
+                "keyRingSecretRef",
+                "secretBackend",
+                "version"
+            ]
+        );
+        let serialized = serde_json::to_string(&stored).unwrap();
         assert!(!serialized.contains("passphrase"));
+
         super::clear(&st).unwrap();
         assert_eq!(super::get(&st).unwrap(), None);
+    }
+
+    #[test]
+    fn set_rejects_each_invalid_connection_field_independently() {
+        let dir = tempfile::tempdir().unwrap();
+        let st = AppState::open(dir.path()).unwrap();
+        let base = serde_json::json!({
+            "version": 1,
+            "dataRoot": "C:\\wechat",
+            "consentedAt": "2026-12-04T00:00:00Z",
+            "keyRingSecretRef": "secret:app:wechat-key-ring-abc",
+            "imageKeysSecretRef": null,
+            "secretBackend": "file_fallback"
+        });
+        let with = |field: &str, value: serde_json::Value| {
+            let mut config = base.clone();
+            config[field] = value;
+            config
+        };
+        super::set(&st, base.clone()).expect("valid base record is accepted");
+
+        let cases: Vec<(&str, serde_json::Value)> = vec![
+            (
+                "version other than 1",
+                with("version", serde_json::json!(2)),
+            ),
+            ("empty dataRoot", with("dataRoot", serde_json::json!(""))),
+            (
+                "dataRoot over the size limit",
+                with(
+                    "dataRoot",
+                    serde_json::json!("x".repeat(MAX_DATA_ROOT_LEN + 1)),
+                ),
+            ),
+            (
+                "empty consentedAt",
+                with("consentedAt", serde_json::json!("")),
+            ),
+            (
+                "empty keyRingSecretRef",
+                with("keyRingSecretRef", serde_json::json!("")),
+            ),
+            (
+                "imageKeysSecretRef without the image-keys prefix",
+                with(
+                    "imageKeysSecretRef",
+                    serde_json::json!("secret:app:wechat-image-key-abc"),
+                ),
+            ),
+            (
+                "empty secretBackend",
+                with("secretBackend", serde_json::json!("")),
+            ),
+            ("unknown field", with("keys", serde_json::json!({}))),
+        ];
+
+        for (name, config) in &cases {
+            let error = super::set(&st, config.clone())
+                .expect_err("invalid connection record must be rejected");
+            assert_eq!(
+                error.code, 1002,
+                "case `{name}` must be rejected as an invalid parameter"
+            );
+            assert_eq!(
+                error.data,
+                Some(serde_json::json!({ "errorCode": "INVALID_PARAMS" })),
+                "case `{name}` must map to INVALID_PARAMS"
+            );
+            assert_eq!(
+                super::get(&st).unwrap(),
+                Some(base.clone()),
+                "case `{name}` must not overwrite the stored record"
+            );
+        }
+
+        // The size limit rejects only records strictly over the cap.
+        let mut at_limit = base.clone();
+        at_limit["dataRoot"] = serde_json::json!("x".repeat(MAX_DATA_ROOT_LEN));
+        super::set(&st, at_limit.clone()).expect("dataRoot at the size limit is accepted");
+        assert_eq!(super::get(&st).unwrap(), Some(at_limit));
     }
 
     #[test]
