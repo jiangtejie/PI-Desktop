@@ -1,17 +1,18 @@
 # WeChat Private-Domain Assistant — P0 Spike Report
 
-- Status: Partial (S1-S6 complete; S3/S4/S7/S8/S9 pending)
+- Status: Partial (S1-S6 and S8 complete; S3/S4/S7/S9 pending)
 - Date: 2026-12-04
 - Spec: [P0 specification](../spec/01-product/04-wechat-private-domain-assistant.md)
 - ADR: [ADR 0348](../adr/0348-wechat-data-service-ownership.md)
-- Spike branch: `spike/wechat-assistant-p0`, docs base `95e700ba9`, S5/S6 harness `bacb63b1d`
+- Spike branch: `spike/wechat-assistant-p0`, docs base `95e700ba9`, S5/S6 harness `bacb63b1d`, S8 harness `7e25ac311`
 - Environment: Windows 10.0.26300 x64, Electron `43.6.0`, Electron Node `24.20.0`, ABI modules `148`
 
 ## 1. Summary
 
-S1, S2, S5, and S6 pass. The fixture path is now proven end to end
-between the renderer, Main, and a data-service utility process, and the
-fixture agent tool is registered and executable.
+S1, S2, S5, S6, and S8 pass. The fixture path is proven end to end
+between the renderer, Main, and a data-service utility process; the
+fixture agent tool is registered and executable; and the data service
+enforces a read-only, realpath-contained root scope.
 
 S5: `pi-desktop/wechat/sessions.list` and `messages.list` reached the
 utility-process fixture service through Main and returned SQLite rows to
@@ -23,7 +24,13 @@ This proves the declaration list used by the agent launch and the
 plugin execution path. It does **not** prove a model-initiated tool call
 or the host-core `tools.execute` dispatch; those remain P1 work.
 
-S3, S4, S7, S8, and S9 remain pending on an authorized test account and
+S8: the fixture service receives a user-selected root, refuses
+absolute paths, traversal, missing files, oversized files, and symlink
+escapes, and reports `readOnly: true`. The symlink case is skipped on
+this Windows host because symlink creation is unavailable; the other
+negative cases pass.
+
+S3, S4, S7, and S9 remain pending on an authorized test account and
 data directory, media handling, and packaging. No WeChat data was read
 for this report.
 
@@ -156,31 +163,69 @@ exercise host-core `tools.execute` dispatch. The host-core `plugin_*`
 dispatch is existing PI behavior; a model-initiated call and the final
 host-owned `wechat` provider remain P1.
 
-## 6. Not run
+## 6. S8 — Consent and path scope
+
+Result: **pass, with one skipped host case**.
+
+The fixture service receives a selected root through
+`PI_WECHAT_DATA_ROOT`. The acceptance script sets
+`PI_SPIKE_WECHAT_ROOT`; the production consent UI replaces this in P1.
+Reads go through `packages/wechat-data/src/scope.cjs`.
+
+Policy:
+
+- The root is canonicalized with realpath.
+- Requests must be relative; absolute paths are refused.
+- Lexical `..` escapes are refused before filesystem access.
+- The resolved realpath must remain inside the root, so a symlink that
+  points outside is refused.
+- Only regular files are readable; reads are capped at 64 KiB.
+- `scope.status` reports `configured` and `readOnly: true`.
+- Error messages are generic; file content is never logged.
+
+Evidence:
+
+- Unit tests: `pnpm --filter @pi-desktop/wechat-data test` -> 8 tests,
+  7 pass, 1 skipped (symlink creation is unavailable on this Windows
+  host).
+- Acceptance: `node spikes/wechat-data-service/accept-s5s6.mjs` ->
+  `PASS S5/S6/S8 {"sessions":3,"messages":3,"tool":"plugin_spike_wechat_list_sessions","toolSessions":3,"scope":"read-only","symlink":"skipped"}`.
+- Covered negatives: traversal, absolute path, missing file, oversized
+  file (`WECHAT_PERMISSION_DENIED`, `WECHAT_FILE_NOT_FOUND`,
+  `WECHAT_FILE_TOO_LARGE`).
+- The symlink-escape test exists in both the unit and acceptance paths
+  but is skipped on this host; rerun it where symlink creation is
+  available.
+
+Limitation: the root is supplied by a spike environment variable, not
+the final consent UI. The path behavior is covered; the user-facing
+consent flow and the real WeChat root remain S3/P1 work.
+
+## 7. Not run
 
 | Item | Blocker |
 |---|---|
 | S3 discovery/key/decrypt/read | Authorized test account and data directory |
 | S4 parse and media rendering | S3 data plus a native media path |
 | S7 performance baseline | S3 reference data |
-| S8 consent/security negatives | Service root and path-scope implementation |
 | S9 clean-VM packaging | Installer with the service and prebuild |
 
-## 7. Go/no-go
+## 8. Go/no-go
 
-- S1/S2/S5/S6: **go**, with the S6 scope limit above.
-- S3/S4/S7/S8/S9: pending the test account/data and the remaining
+- S1/S2/S5/S6/S8: **go**, with the S6 and S8 scope notes above.
+- S3/S4/S7/S9: pending the test account/data and the remaining
   implementation slices.
 - ADR 0348 remains **Proposed** until S3/S4 confirm encrypted WeChat
   access and S9 confirms packaging.
 
-## 8. Next steps
+## 9. Next steps
 
 1. Provide an authorized test WeChat account and data directory, then
    run S3 and S4.
-2. Add consent and path-scope enforcement, then run S8.
-3. Record the S7 measurement table from the reference profile.
-4. Package the service and prebuild, then run S9 on a clean VM.
+2. Record the S7 measurement table from the reference profile.
+3. Package the service and prebuild, then run S9 on a clean VM.
+4. Rerun the symlink-escape case on a host with symlink creation
+   available.
 5. In P1, replace the spike IPC channels and plugin tool with the
    host-owned `wechat` provider, and add a model-initiated tool-call
    test using the existing mock-provider harness.

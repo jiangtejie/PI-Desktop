@@ -64,6 +64,7 @@ PATH="/tmp/pi-pnpm-shim:$PATH" pnpm install --ignore-scripts
 PATH="/tmp/pi-pnpm-shim:$PATH" pnpm --filter "@pi-desktop/desktop^..." build
 PATH="/tmp/pi-pnpm-shim:$PATH" pnpm --filter @pi-desktop/desktop build
 PATH="/tmp/pi-pnpm-shim:$PATH" pnpm --filter @pi-desktop/desktop typecheck
+PATH="/tmp/pi-pnpm-shim:$PATH" pnpm --filter @pi-desktop/wechat-data test
 ```
 
 Record the reason whenever `pnpm install` or a native rebuild is needed:
@@ -71,7 +72,7 @@ the host environment is missing a dependency or is incompatible.
 
 ## 5. Acceptance
 
-Run the automated S5/S6 fixture gate:
+Run the automated S5/S6/S8 fixture gate:
 
 ```bash
 cd <spike-worktree>
@@ -81,23 +82,35 @@ node spikes/wechat-data-service/accept-s5s6.mjs
 Expected:
 
 ```text
-PASS S5/S6 {"sessions":3,"messages":3,"tool":"plugin_spike_wechat_list_sessions","toolSessions":3}
+PASS S5/S6/S8 {"sessions":3,"messages":3,"tool":"plugin_spike_wechat_list_sessions","toolSessions":3,"scope":"read-only","symlink":"skipped"}
 EXIT:0
 ```
 
 The script:
 
-1. Creates an isolated profile and launches the built app with
-   `--remote-debugging-port`.
-2. Waits for the renderer.
-3. Calls `pi-desktop/wechat/sessions.list`,
-   `pi-desktop/wechat/messages.list`, and the plugin-tool probe through
-   `window.piDesktop.invoke`.
-4. Asserts 3 fixture sessions, 3 fixture messages, the registered
-   `plugin_spike_wechat_list_sessions` descriptor, and 3 fixture sessions
-   from the tool execution.
-5. Quits the app, cleans up on success, and keeps the profile and
+1. Creates an isolated profile, a fixture WeChat root, an outside file,
+   and a symlink when the host allows it.
+2. Launches the built app with `--remote-debugging-port` and
+   `PI_SPIKE_WECHAT_ROOT`.
+3. Waits for the renderer.
+4. Calls `pi-desktop/wechat/sessions.list`,
+   `pi-desktop/wechat/messages.list`, the plugin-tool probe,
+   `scope.status`, and `files.read` through `window.piDesktop.invoke`.
+5. Asserts 3 fixture sessions, 3 fixture messages, the registered
+   `plugin_spike_wechat_list_sessions` descriptor, 3 fixture sessions
+   from the tool execution, a read-only configured scope, valid reads,
+   and the S8 negative cases below.
+6. Quits the app, cleans up on success, and keeps the profile and
    `app.log` on failure.
+
+S8 negative cases:
+
+- `../outside/outside.txt` -> `WECHAT_PERMISSION_DENIED`
+- An absolute path outside the root -> `WECHAT_PERMISSION_DENIED`
+- `missing.txt` -> `WECHAT_FILE_NOT_FOUND`
+- A file above the 64 KiB read cap -> `WECHAT_FILE_TOO_LARGE`
+- A symlink that points outside the root -> `WECHAT_PERMISSION_DENIED`
+  when symlink creation is available; otherwise reported as skipped.
 
 Optional manual launch:
 
@@ -143,7 +156,7 @@ Next:
 | S2 utilityProcess + native module | Built app | PASS |
 | S5 fixture IPC | Fixture service | PASS |
 | S6 fixture plugin tool | Fixture plugin | PASS (declaration + execution only) |
-| S8 consent and path scope | Service root implementation | Next, no real data |
+| S8 consent and path scope | Service root implementation | PASS (symlink case skipped on this host) |
 | S3 discovery/key/decrypt/read | Authorized test account and data | Blocked on input |
 | S4 parse and media | S3 data | Blocked on S3 |
 | S7 performance | S3 reference data | Blocked on S3 |
@@ -160,6 +173,7 @@ Next:
 | App exits early | Inspect the kept profile's `app.log` and the user-data logs |
 | Leftover processes | Stop only the processes whose command line contains the spike worktree path |
 | Host binary missing | Build `host-core` or set `PI_SPIKE_HOST_BIN` |
+| Symlink-escape test skipped | Windows without Developer Mode cannot create symlinks; rerun on a host that supports them |
 
 ## 10. Security rules
 
@@ -173,3 +187,5 @@ Next:
 ## 11. Change log
 
 - 2026-12-04: Initial local SOP; S5/S6 acceptance automated.
+- 2026-12-04: S8 path-scope policy, unit tests, and acceptance; the
+  symlink-escape case is skipped on this host.
