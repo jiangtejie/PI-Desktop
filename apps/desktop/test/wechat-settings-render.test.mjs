@@ -1,0 +1,249 @@
+/**
+ * Settings -> WeChat renderer surface.
+ *
+ * The connection card is presentational: it renders one `WechatConnectionStatus`
+ * with optional action callbacks, so these tests drive every state without a
+ * preload bridge. The typed API is loaded through the same Vite SSR graph and
+ * checked against a stubbed `window.piDesktop.invoke`, because that is the only
+ * place the renderer is allowed to cross into Main.
+ */
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import test from "node:test";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { createInstance } from "i18next";
+import { I18nextProvider } from "react-i18next";
+import { catalogs, flattenCatalog } from "@pi-desktop/i18n";
+import { createServer } from "vite";
+import { fileURLToPath } from "node:url";
+
+const ROOT = fileURLToPath(new URL("..", import.meta.url));
+
+async function withWechatRender(run) {
+  const server = await createServer({
+    root: ROOT,
+    configFile: false,
+    server: { middlewareMode: true, hmr: false, ws: false },
+    esbuild: { jsx: "automatic" },
+    appType: "custom",
+    optimizeDeps: { noDiscovery: true, include: [] },
+  });
+  try {
+    const { WechatConnectionCard } = await server.ssrLoadModule(
+      "/src/features/wechat/WechatConnectionCard.tsx",
+    );
+    const i18n = createInstance();
+    await i18n.init({
+      lng: "en",
+      resources: { en: { translation: catalogs.en } },
+      interpolation: { escapeValue: false },
+    });
+    return await run((status, props = {}) =>
+      renderToStaticMarkup(
+        createElement(
+          I18nextProvider,
+          { i18n },
+          createElement(WechatConnectionCard, { status, ...props }),
+        ),
+      ),
+    );
+  } finally {
+    await server.close();
+  }
+}
+
+test("renders disconnected, connected, and error states", async () => {
+  await withWechatRender((render) => {
+    assert.match(
+      render({ state: "disconnected", configured: false, platformSupported: true }),
+      /Connect WeChat/,
+    );
+    assert.match(
+      render({
+        state: "connected",
+        configured: true,
+        platformSupported: true,
+        coverage: { matched: 20, total: 20 },
+      }),
+      /20 \/ 20/,
+    );
+    assert.match(
+      render({
+        state: "error",
+        configured: false,
+        platformSupported: true,
+        errorCode: "WECHAT_KEY_INVALID",
+      }),
+      /WECHAT_KEY_INVALID/,
+    );
+  });
+});
+
+test("staged picks render counts and the shared consent copy, never key material", async () => {
+  await withWechatRender((render) => {
+    const html = render(
+      { state: "disconnected", configured: false, platformSupported: true },
+      {
+        staged: {
+          root: "D:\\WeChat\\account",
+          keyRing: { version: 2, keyCount: 20 },
+          imageKeys: true,
+        },
+        consentChecked: true,
+      },
+    );
+    assert.match(html, /Imported \(20 keys, v2\)/);
+    assert.match(html, /D:\\WeChat\\account/);
+    // The page review is the native consent detail, from the same key.
+    assert.match(html, /local and read-only/);
+    assert.match(html, /sent to the AI provider you configured/);
+    assert.match(html, /<button[^>]*>Connect WeChat/, "a complete, consented selection enables Connect");
+    assert.doesNotMatch(html, /[0-9a-f]{32,}/i, "no key material may be rendered");
+  });
+});
+
+test("verifying keeps cancel and unsupported keeps actions disabled", async () => {
+  await withWechatRender((render) => {
+    const verifying = render({ state: "verifying", configured: true, platformSupported: true });
+    assert.match(verifying, /Verifying/);
+    assert.match(verifying, /Cancel/);
+
+    const unsupported = render({
+      state: "disconnected",
+      configured: false,
+      platformSupported: false,
+    });
+    assert.match(unsupported, /only available on Windows/);
+    assert.match(unsupported, /<button[^>]*disabled[^>]*>Connect WeChat/);
+  });
+});
+
+test("a connected file_fallback connection warns and offers the connected actions", async () => {
+  await withWechatRender((render) => {
+    const html = render({
+      state: "connected",
+      configured: true,
+      platformSupported: true,
+      dataRoot: "D:\\WeChat\\account",
+      secretBackend: "file_fallback",
+      hasImageKeys: true,
+      keyRingVersion: 2,
+      coverage: {
+        layer: "db-keys",
+        matched: 18,
+        total: 20,
+        missing: ["message/message_1.db"],
+        invalid: [],
+        skipped: [],
+        required: { session: true, contact: true, message: true },
+        ok: false,
+        partial: true,
+      },
+    });
+    assert.match(html, /local encrypted file/);
+    assert.match(html, /18 \/ 20/);
+    assert.match(html, /Refresh/);
+    assert.match(html, /Replace keys/);
+    assert.match(html, /Disconnect/);
+    assert.doesNotMatch(html, /[0-9a-f]{32,}/i, "no key material may be rendered");
+  });
+});
+
+test("the typed api unwraps Result and preserves code and errorCode", async () => {
+  const server = await createServer({
+    root: ROOT,
+    configFile: false,
+    server: { middlewareMode: true, hmr: false, ws: false },
+    esbuild: { jsx: "automatic" },
+    appType: "custom",
+    optimizeDeps: { noDiscovery: true, include: [] },
+  });
+  const calls = [];
+  const reply = { type: "ok" };
+  globalThis.window = {
+    piDesktop: {
+      invoke: async (channel) => {
+        calls.push(channel);
+        if (reply.type === "ok") {
+          return { ok: true, data: { state: "connected", configured: true, platformSupported: true } };
+        }
+        return { ok: false, error: { code: "WECHAT_KEY_INVALID", message: "invalid keys" } };
+      },
+    },
+  };
+  try {
+    const { wechatApi } = await server.ssrLoadModule("/src/features/wechat/wechat-api.ts");
+    const status = await wechatApi.status();
+    assert.equal(status.state, "connected");
+    assert.equal(calls.at(-1), "pi-desktop/wechat/connection.status");
+
+    reply.type = "error";
+    await assert.rejects(wechatApi.connect(), (error) => {
+      assert.equal(error.code, "WECHAT_KEY_INVALID");
+      assert.equal(error.errorCode, "WECHAT_KEY_INVALID");
+      return true;
+    });
+    assert.equal(calls.at(-1), "pi-desktop/wechat/connection.connect");
+  } finally {
+    delete globalThis.window;
+    await server.close();
+  }
+});
+
+test("every WeChat status code has localized copy in every shipped catalog", () => {
+  // The card resolves codes through wechatErrorCopyKey; a missing key would
+  // render the raw key string, so the whole union is checked against English
+  // and against fallback drift in the other locales.
+  const codes = [
+    "WECHAT_NOT_CONNECTED",
+    "WECHAT_KEY_INVALID",
+    "WECHAT_KEY_PARTIAL",
+    "WECHAT_DB_UNSUPPORTED",
+    "WECHAT_DB_BUSY",
+    "WECHAT_MEDIA_UNAVAILABLE",
+    "WECHAT_MEDIA_UNSUPPORTED",
+    "WECHAT_IMAGE_KEY_REQUIRED",
+    "WECHAT_PERMISSION_DENIED",
+    "WECHAT_SECRET_UNAVAILABLE",
+    "WECHAT_RESTARTING",
+    "WECHAT_TIMEOUT",
+    "WECHAT_CONNECTION_INVALID",
+    "WECHAT_UNSUPPORTED",
+  ];
+  const english = flattenCatalog(catalogs.en);
+  for (const code of codes) {
+    assert.equal(typeof english[`wechat.error.${code}`], "string", code);
+  }
+  for (const [locale, catalog] of Object.entries(catalogs)) {
+    const flat = flattenCatalog(catalog);
+    for (const code of codes) {
+      const key = `wechat.error.${code}`;
+      assert.equal(typeof flat[key], "string", `${locale} ${key}`);
+      assert.ok(flat[key].trim(), `${locale} ${key} must not be blank`);
+      if (locale !== "en") {
+        assert.notEqual(flat[key], english[key], `${locale} ${key} must not fall back to English`);
+      }
+    }
+  }
+});
+
+test("the settings destination wires the page and no component calls invoke directly", async () => {
+  const read = (path) => readFile(new URL(`../src/${path}`, import.meta.url), "utf8");
+  const search = await read("lib/settings-search.ts");
+  assert.match(search, /"wechat"/);
+  assert.match(search, /settings\.nav\.wechat/);
+  assert.match(search, /titleKey: "settings\.wechat"/);
+
+  const page = await read("features/settings/SettingsPage.tsx");
+  assert.match(page, /wechat: <IconChat size=\{14\} \/>/);
+
+  const destination = await read("features/settings/SettingsDestinationContent.tsx");
+  assert.match(destination, /tab === "wechat" && <WechatSettingsPage \/>/);
+
+  for (const path of ["features/wechat/WechatSettingsPage.tsx", "features/wechat/WechatConnectionCard.tsx"]) {
+    const source = await read(path);
+    assert.doesNotMatch(source, /window\.piDesktop/, `${path} must go through wechat-api`);
+    assert.doesNotMatch(source, /\.invoke\(/, `${path} must not invoke IPC`);
+  }
+});

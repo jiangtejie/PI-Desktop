@@ -14,15 +14,22 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import ts from "typescript";
 import { IPC } from "@pi-desktop/shared";
+import { catalogs } from "@pi-desktop/i18n";
 
 register(pathToFileURL(join(import.meta.dirname, "helpers/ts-import-hooks.mjs")));
 const {
   createWechatConnectionController,
   wechatConsentApproved,
   wechatConsentDialogOptions,
+  wechatDialogLabels,
   wechatOpenDialogOptions,
-  WECHAT_CONSENT_COPY,
 } = await import("../electron/main/wechat-connection.ts");
+
+/**
+ * The native copy resolves from the shipped catalog, exactly as Main does
+ * through `catalogs[resolveLocale(getLocale())]`. English is the test locale.
+ */
+const DIALOG_LABELS = wechatDialogLabels(catalogs.en);
 
 /** Synthetic values only: these never come from a real account. */
 const KEY_HEX = "a".repeat(64);
@@ -169,6 +176,7 @@ function createHarness({ platform = "win32", host, supervisor, ids, dialogResult
   const reads = [];
   const controller = createWechatConnectionController({
     platform,
+    dialogLabels: () => DIALOG_LABELS,
     showOpenDialog: async (options) => {
       dialogCalls.push(options);
       return results.shift() ?? { canceled: false, filePaths: ["C:\\wechat"] };
@@ -223,6 +231,7 @@ test("verifies before writing secrets and refuses arbitrary paths", async () => 
   const writes = [];
   const controller = createWechatConnectionController({
     platform: "win32",
+    dialogLabels: () => DIALOG_LABELS,
     showOpenDialog: async () => ({ canceled: false, filePaths: ["C:\\wechat"] }),
     showConsent: async () => true,
     readFile: async () => JSON.stringify({ version: 2, keys: { "session/session.db": "a".repeat(64) } }),
@@ -360,9 +369,16 @@ test("importImageKeys rejects oversized and malformed pairs", async () => {
 
 test("consent is default-deny and denial starts nothing", async () => {
   const h = createHarness();
-  // The native adapter maps anything but button 1 to deny.
-  const options = wechatConsentDialogOptions(WECHAT_CONSENT_COPY);
+  // The native adapter maps anything but button 1 to deny; the labels are the
+  // shipped catalog copy, not a test-local string.
+  const options = wechatConsentDialogOptions(DIALOG_LABELS.consent);
+  assert.equal(DIALOG_LABELS.consent.denyLabel, catalogs.en.wechat.consent.deny);
+  assert.equal(DIALOG_LABELS.consent.allowLabel, catalogs.en.wechat.consent.allow);
   assert.deepEqual(options.buttons, ["Cancel", "Allow and connect"]);
+  assert.deepEqual(options.buttons, [
+    catalogs.en.wechat.consent.deny,
+    catalogs.en.wechat.consent.allow,
+  ]);
   assert.equal(options.defaultId, 0);
   assert.equal(options.cancelId, 0);
   assert.equal(options.noLink, true);
@@ -374,6 +390,7 @@ test("consent is default-deny and denial starts nothing", async () => {
   // controller's consent dependency for this test.
   const controlled = createWechatConnectionController({
     platform: "win32",
+    dialogLabels: () => DIALOG_LABELS,
     showOpenDialog: async () => ({ canceled: false, filePaths: ["C:\\wechat"] }),
     showConsent: async () => false,
     readFile: async () => JSON.stringify(KEY_RING),
@@ -397,11 +414,53 @@ test("the consent copy states local read-only access, AI egress, and no sends", 
   await h.controller.importKeyRing();
   await h.controller.connect();
   assert.equal(h.consentCalls.length, 1);
+  assert.equal(h.consentCalls[0], DIALOG_LABELS.consent, "the native dialog uses the catalog copy");
   const { detail } = h.consentCalls[0];
   assert.match(detail, /local and read-only/);
   assert.match(detail, /sent to the AI provider you configured/);
   assert.match(detail, /does not send WeChat messages/);
   assert.match(detail, /does not make network requests/);
+});
+
+test("the native dialog copy follows the app language", async () => {
+  // The same projection Main uses with `catalogs[resolveLocale(getLocale())]`.
+  const chinese = wechatDialogLabels(catalogs["zh-CN"]);
+  assert.notEqual(chinese.consent.title, DIALOG_LABELS.consent.title);
+  assert.equal(chinese.consent.allowLabel, catalogs["zh-CN"].wechat.consent.allow);
+  assert.equal(chinese.chooseRootTitle, catalogs["zh-CN"].wechat.picker.chooseRoot);
+  assert.deepEqual(wechatConsentDialogOptions(chinese.consent).buttons, [
+    catalogs["zh-CN"].wechat.consent.deny,
+    catalogs["zh-CN"].wechat.consent.allow,
+  ]);
+
+  // A controller with a live label source opens the picker in the new language
+  // without being rebuilt.
+  let locale = "en";
+  const titles = [];
+  const options = [];
+  const controller = createWechatConnectionController({
+    platform: "win32",
+    dialogLabels: () => wechatDialogLabels(catalogs[locale]),
+    showOpenDialog: async (dialogOptions) => {
+      titles.push(dialogOptions.title);
+      options.push(dialogOptions);
+      return { canceled: true, filePaths: [] };
+    },
+    showConsent: async () => false,
+    readFile: async () => JSON.stringify(KEY_RING),
+    hostCall: async () => ({ connection: null }),
+    supervisor: createSupervisor(),
+  });
+  await controller.chooseRoot();
+  locale = "zh-CN";
+  await controller.chooseRoot();
+  await controller.importKeyRing();
+  assert.deepEqual(titles, [
+    catalogs.en.wechat.picker.chooseRoot,
+    catalogs["zh-CN"].wechat.picker.chooseRoot,
+    catalogs["zh-CN"].wechat.picker.keyRing,
+  ]);
+  assert.equal(options.at(-1).filterName, catalogs["zh-CN"].wechat.picker.jsonFiles);
 });
 
 test("a verification failure leaves the old connection and secret refs untouched", async () => {
@@ -1023,6 +1082,7 @@ test("cancel while consent is open prevents the candidate from starting", async 
   const supervisor = createSupervisor();
   const controller = createWechatConnectionController({
     platform: "win32",
+    dialogLabels: () => DIALOG_LABELS,
     showOpenDialog: async () => ({ canceled: false, filePaths: ["C:\\wechat"] }),
     showConsent: () => consent,
     readFile: async () => JSON.stringify(KEY_RING),
@@ -1064,11 +1124,26 @@ test("the open-dialog mapper only ever offers a directory or a filtered file", (
     title: "Root",
     properties: ["openDirectory"],
   });
-  assert.deepEqual(wechatOpenDialogOptions({ title: "Keys", mode: "file", extensions: ["json"] }), {
-    title: "Keys",
-    properties: ["openFile"],
-    filters: [{ name: "JSON files", extensions: ["json"] }],
-  });
+  assert.equal(DIALOG_LABELS.jsonFilesFilterName, catalogs.en.wechat.picker.jsonFiles);
+  assert.deepEqual(
+    wechatOpenDialogOptions({
+      title: "Keys",
+      mode: "file",
+      extensions: ["json"],
+      filterName: DIALOG_LABELS.jsonFilesFilterName,
+    }),
+    {
+      title: "Keys",
+      properties: ["openFile"],
+      filters: [{ name: DIALOG_LABELS.jsonFilesFilterName, extensions: ["json"] }],
+    },
+  );
+  // Without a localized filter name the dialog omits the filter instead of
+  // falling back to hard-coded English.
+  assert.deepEqual(
+    wechatOpenDialogOptions({ title: "Keys", mode: "file", extensions: ["json"] }),
+    { title: "Keys", properties: ["openFile"] },
+  );
 });
 
 /**

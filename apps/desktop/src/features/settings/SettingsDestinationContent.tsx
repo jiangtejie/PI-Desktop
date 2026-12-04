@@ -18,6 +18,7 @@ import { AppearanceSettings } from "./pages/AppearanceSettings";
 import { ConversationSettings } from "./pages/ConversationSettings";
 import { SystemSettings } from "./pages/SystemSettings";
 import { ModesSettingsPage } from "../modes/ModesSettingsPage";
+import { WechatSettingsPage } from "../wechat/WechatSettingsPage";
 import { useSettingsPersistence } from "./useSettingsPersistence";
 
 export type SettingsTab = ReturnType<typeof useAppStore.getState>["settingsTab"];
@@ -127,6 +128,8 @@ export function SettingsDestinationContent({
       {tab === "instructions" && <AgentInstructionsSection />}
 
       {tab === "projects" && <ProjectsPage />}
+
+      {tab === "wechat" && <WechatSettingsPage />}
 
       {tab === "sync" && !tabHidden && <ConfigSyncPage />}
 

@@ -17,7 +17,6 @@ import {
   readConnectionConfig,
   readCoverage,
   toolErrorCode,
-  WECHAT_CONSENT_COPY,
   WECHAT_IMAGE_KEYS_MAX_BYTES,
   WECHAT_IMAGE_KEYS_SECRET_REF_PREFIX,
   WECHAT_KEY_RING_MAX_BYTES,
@@ -235,8 +234,12 @@ export function createWechatConnectionController(
     }
   }
 
-  async function pickFile(title: string, extensions: string[]): Promise<string | null> {
-    const result = await deps.showOpenDialog({ title, mode: "file", extensions });
+  async function pickFile(
+    title: string,
+    extensions: string[],
+    filterName: string,
+  ): Promise<string | null> {
+    const result = await deps.showOpenDialog({ title, mode: "file", extensions, filterName });
     if (result.canceled) return null;
     const picked = result.filePaths.find(
       (entry) => typeof entry === "string" && entry.trim().length > 0,
@@ -249,7 +252,7 @@ export function createWechatConnectionController(
       throw controllerError("WECHAT_UNSUPPORTED", "WeChat data access is only available on Windows");
     }
     const result = await deps.showOpenDialog({
-      title: "Select the WeChat account data folder",
+      title: deps.dialogLabels().chooseRootTitle,
       mode: "directory",
     });
     if (result.canceled) return { canceled: true };
@@ -265,7 +268,8 @@ export function createWechatConnectionController(
     if (!supported) {
       throw controllerError("WECHAT_UNSUPPORTED", "WeChat data access is only available on Windows");
     }
-    const picked = await pickFile("Select the WeChat key-ring JSON file", ["json"]);
+    const labels = deps.dialogLabels();
+    const picked = await pickFile(labels.importKeyRingTitle, ["json"], labels.jsonFilesFilterName);
     if (!picked) return { canceled: true };
     let text: string;
     try {
@@ -291,7 +295,8 @@ export function createWechatConnectionController(
     if (!supported) {
       throw controllerError("WECHAT_UNSUPPORTED", "WeChat data access is only available on Windows");
     }
-    const picked = await pickFile("Select the WeChat image-keys JSON file", ["json"]);
+    const labels = deps.dialogLabels();
+    const picked = await pickFile(labels.importImageKeysTitle, ["json"], labels.jsonFilesFilterName);
     if (!picked) return { canceled: true };
     let text: string;
     try {
@@ -468,7 +473,7 @@ export function createWechatConnectionController(
     }
     const epoch = cancelEpoch;
     return shareInFlight(async () => {
-      const consented = await deps.showConsent(WECHAT_CONSENT_COPY);
+      const consented = await deps.showConsent(deps.dialogLabels().consent);
       if (!consented) return snapshot("WECHAT_PERMISSION_DENIED");
       if (cancelEpoch !== epoch || disconnectEpoch !== fence) {
         return snapshot();

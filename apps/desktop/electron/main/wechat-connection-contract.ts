@@ -1,3 +1,4 @@
+import type { EnglishCatalog } from "@pi-desktop/i18n";
 import type {
   WechatConnectionConfig,
   WechatConnectionStatus,
@@ -40,6 +41,8 @@ export type WechatOpenDialogOptions = {
   title: string;
   mode: "directory" | "file";
   extensions?: string[];
+  /** Localized file-type filter name; required whenever `extensions` is set. */
+  filterName?: string;
 };
 
 export type WechatOpenDialogResult = {
@@ -55,18 +58,39 @@ export type WechatConsentRequest = {
   allowLabel: string;
 };
 
-/** The agreed consent copy (spec §4.2). The dialog is always default-deny. */
-export const WECHAT_CONSENT_COPY: WechatConsentRequest = {
-  title: "Connect WeChat data",
-  message: "Allow PI to read this WeChat account's data?",
-  detail: [
-    "Access is local and read-only.",
-    "Related message content may enter PI chat transcripts and be sent to the AI provider you configured.",
-    "The WeChat data service does not send WeChat messages and does not make network requests.",
-  ].join("\n\n"),
-  denyLabel: "Cancel",
-  allowLabel: "Allow and connect",
+/** The native dialog copy, resolved from the shipped catalogs. */
+export type WechatDialogLabels = {
+  chooseRootTitle: string;
+  importKeyRingTitle: string;
+  importImageKeysTitle: string;
+  jsonFilesFilterName: string;
+  consent: WechatConsentRequest;
 };
+
+/**
+ * Projects one shipped catalog onto the native dialog labels.
+ *
+ * Main resolves the current app locale through
+ * `catalogs[resolveLocale(getLocale())]`; the Settings page reads the same
+ * `wechat.*` keys, so the page review, the consent prompt, and the picker
+ * titles cannot drift. Tests pass `catalogs.en` instead of a literal copy.
+ */
+export function wechatDialogLabels(catalog: EnglishCatalog): WechatDialogLabels {
+  const consent = catalog.wechat.consent;
+  return {
+    chooseRootTitle: catalog.wechat.picker.chooseRoot,
+    importKeyRingTitle: catalog.wechat.picker.keyRing,
+    importImageKeysTitle: catalog.wechat.picker.imageKeys,
+    jsonFilesFilterName: catalog.wechat.picker.jsonFiles,
+    consent: {
+      title: consent.title,
+      message: consent.message,
+      detail: consent.detail,
+      denyLabel: consent.deny,
+      allowLabel: consent.allow,
+    },
+  };
+}
 
 export type WechatRootSelection = { path: string } | { canceled: true };
 export type WechatImportResult<T> = T | { canceled: true };
@@ -82,6 +106,11 @@ export type WechatConnectionSupervisor = {
 export type WechatConnectionControllerDeps = {
   /** `process.platform` in production; injected so the gate is testable. */
   platform: string;
+  /**
+   * Resolves the native dialog copy for the current app language at the
+   * moment a dialog opens, so a language switch needs no restart.
+   */
+  dialogLabels: () => WechatDialogLabels;
   showOpenDialog: (options: WechatOpenDialogOptions) => Promise<WechatOpenDialogResult>;
   /** Resolves true only for an explicit allow answer. */
   showConsent: (request: WechatConsentRequest) => Promise<boolean>;
@@ -323,15 +352,16 @@ export function wechatOpenDialogOptions(options: WechatOpenDialogOptions): {
   properties: Array<"openDirectory" | "openFile">;
   filters?: Array<{ name: string; extensions: string[] }>;
 } {
+  const extensions = options.extensions ?? [];
   return {
     title: options.title,
     properties: [options.mode === "directory" ? "openDirectory" : "openFile"],
-    ...(options.extensions && options.extensions.length > 0
+    ...(extensions.length > 0 && options.filterName
       ? {
           filters: [
             {
-              name: `${options.extensions.map((extension) => extension.toUpperCase()).join("/")} files`,
-              extensions: [...options.extensions],
+              name: options.filterName,
+              extensions: [...extensions],
             },
           ],
         }

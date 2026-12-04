@@ -290,6 +290,7 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
   const wechatConnectionController = createElectronWechatConnectionController({
     getMainWindow,
     getHost,
+    getLocale: getUpdaterLocale,
   });
   installWechatConnectionController(wechatConnectionController);
   registerWechatIpc({

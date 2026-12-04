@@ -190,6 +190,7 @@ export function SettingsPage() {
       subagents: <IconSparkles size={14} />,
       modes: <IconWorkflow size={14} />,
       projects: <IconArchive size={14} />,
+      wechat: <IconChat size={14} />,
       system: <IconMonitor size={14} />,
       sync: <IconCloudDown size={14} />,
       remoteHosts: <IconGlobe size={14} />,

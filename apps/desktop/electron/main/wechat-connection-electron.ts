@@ -1,10 +1,12 @@
 import { type BrowserWindow, type MessageBoxOptions, type OpenDialogOptions, dialog } from "electron";
+import { catalogs, resolveLocale } from "@pi-desktop/i18n";
 import { readFile, stat } from "node:fs/promises";
 import type { HostProcess } from "./host-process";
 import {
   createWechatConnectionController,
   wechatConsentApproved,
   wechatConsentDialogOptions,
+  wechatDialogLabels,
   wechatOpenDialogOptions,
   type WechatConnectionController,
 } from "./wechat-connection";
@@ -16,11 +18,14 @@ import { wechatServiceSupervisor } from "./wechat-service";
  * The controller stays dependency-injected and testable; this module owns the
  * three real edges: the native dialogs parented to the main window, the
  * filesystem read of the user-picked file, and the host RPC call. The service
- * supervisor is the exported instance — there is no second singleton.
+ * supervisor is the exported instance — there is no second singleton. Dialog
+ * copy resolves from the shipped catalogs on every open, so the native
+ * consent/picker dialogs follow the app language like the Settings page.
  */
 export function createElectronWechatConnectionController(deps: {
   getMainWindow: () => BrowserWindow | null;
   getHost: () => Pick<HostProcess, "call"> | null;
+  getLocale: () => string;
 }): WechatConnectionController {
   const parentWindow = (): BrowserWindow | null => {
     const window = deps.getMainWindow();
@@ -29,6 +34,7 @@ export function createElectronWechatConnectionController(deps: {
 
   return createWechatConnectionController({
     platform: process.platform,
+    dialogLabels: () => wechatDialogLabels(catalogs[resolveLocale(deps.getLocale())]),
     showOpenDialog: async (options) => {
       const electronOptions: OpenDialogOptions = wechatOpenDialogOptions(options);
       const window = parentWindow();
