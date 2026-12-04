@@ -18,6 +18,7 @@ mod session_display;
 mod session_restore;
 mod session_turn_admission;
 mod todos;
+mod wechat_connection;
 mod window_corner_rpc;
 mod window_owner;
 mod window_snap_rpc;
@@ -4221,6 +4222,11 @@ async fn handle_request(
 
         method if method.starts_with("worktree.") => {
             worktree_rpc::handle(&state, method, params).await
+        }
+
+        method if method.starts_with("wechat.connection.") => {
+            let st = state.lock().await;
+            wechat_connection::handle(&st, method, params)
         }
 
         "tools.list" => {
