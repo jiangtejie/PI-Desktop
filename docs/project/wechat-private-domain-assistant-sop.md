@@ -1,0 +1,191 @@
+# WeChat Private-Domain Assistant — Local SOP
+
+- Status: Active for the P0 spike and P1 slices
+- Date: 2026-12-04
+- Spec: [P0 specification](../spec/01-product/04-wechat-private-domain-assistant.md)
+- ADR: [ADR 0348](../adr/0348-wechat-data-service-ownership.md)
+- Checklist: [P0 spike checklist](wechat-private-domain-assistant-p0-spike.md)
+- Report: [P0 spike report](wechat-private-domain-assistant-p0-spike-report.md)
+
+## 1. Purpose
+
+Run each slice as one small, reviewable step with a repeatable local
+acceptance gate. Keep the spike branch throwaway and the docs branch as
+the retained record. Never use real WeChat data or a real provider
+without explicit authorization.
+
+## 2. Branches and worktrees
+
+| Purpose | Branch | Worktree |
+|---|---|---|
+| Spec, ADR, SOP, report | `docs/wechat-assistant-p0` | `worktrees/p0-wechat-assistant-spec` |
+| Throwaway fixture harness and acceptance scripts | `spike/wechat-assistant-p0` | `worktrees/p0-wechat-assistant-spike` |
+
+The primary checkout and `main` remain coordination surfaces. Do not
+develop in them.
+
+## 3. Environment
+
+Prerequisites:
+
+- Node `>=22.19`.
+- pnpm `12.8.1` from `packageManager`.
+- Electron `43.6.0`.
+- Rust host-core binary.
+
+If the global pnpm shim is stale, use a temporary corepack shim:
+
+```bash
+mkdir -p /tmp/pi-pnpm-shim
+corepack enable --install-directory /tmp/pi-pnpm-shim pnpm
+PATH="/tmp/pi-pnpm-shim:$PATH" pnpm --version
+```
+
+If the Electron binary is missing:
+
+```bash
+cd apps/desktop/node_modules/electron
+ELECTRON_MIRROR=https://cdn.npmmirror.com/binaries/electron/ node install.js
+```
+
+The acceptance script resolves the Electron and host-core binaries from
+the spike worktree first, then from the primary checkout
+(`worktrees/<spike>/../..`). Override with `PI_SPIKE_ELECTRON` and
+`PI_SPIKE_HOST_BIN` when needed.
+
+## 4. Build
+
+Run from the spike worktree. `--ignore-scripts` avoids a second Electron
+download and the app postinstall; the Electron binary comes from the
+primary checkout.
+
+```bash
+PATH="/tmp/pi-pnpm-shim:$PATH" pnpm install --ignore-scripts
+PATH="/tmp/pi-pnpm-shim:$PATH" pnpm --filter "@pi-desktop/desktop^..." build
+PATH="/tmp/pi-pnpm-shim:$PATH" pnpm --filter @pi-desktop/desktop build
+PATH="/tmp/pi-pnpm-shim:$PATH" pnpm --filter @pi-desktop/desktop typecheck
+PATH="/tmp/pi-pnpm-shim:$PATH" pnpm --filter @pi-desktop/wechat-data test
+```
+
+Record the reason whenever `pnpm install` or a native rebuild is needed:
+the host environment is missing a dependency or is incompatible.
+
+## 5. Acceptance
+
+Run the automated S5/S6/S8 fixture gate:
+
+```bash
+cd <spike-worktree>
+node spikes/wechat-data-service/accept-s5s6.mjs
+```
+
+Expected:
+
+```text
+PASS S5/S6/S8 {"sessions":3,"messages":3,"tool":"plugin_spike_wechat_list_sessions","toolSessions":3,"scope":"read-only","symlink":"skipped"}
+EXIT:0
+```
+
+The script:
+
+1. Creates an isolated profile, a fixture WeChat root, an outside file,
+   and a symlink when the host allows it.
+2. Launches the built app with `--remote-debugging-port` and
+   `PI_SPIKE_WECHAT_ROOT`.
+3. Waits for the renderer.
+4. Calls `pi-desktop/wechat/sessions.list`,
+   `pi-desktop/wechat/messages.list`, the plugin-tool probe,
+   `scope.status`, and `files.read` through `window.piDesktop.invoke`.
+5. Asserts 3 fixture sessions, 3 fixture messages, the registered
+   `plugin_spike_wechat_list_sessions` descriptor, 3 fixture sessions
+   from the tool execution, a read-only configured scope, valid reads,
+   and the S8 negative cases below.
+6. Quits the app, cleans up on success, and keeps the profile and
+   `app.log` on failure.
+
+S8 negative cases:
+
+- `../outside/outside.txt` -> `WECHAT_PERMISSION_DENIED`
+- An absolute path outside the root -> `WECHAT_PERMISSION_DENIED`
+- `missing.txt` -> `WECHAT_FILE_NOT_FOUND`
+- A file above the 64 KiB read cap -> `WECHAT_FILE_TOO_LARGE`
+- A symlink that points outside the root -> `WECHAT_PERMISSION_DENIED`
+  when symlink creation is available; otherwise reported as skipped.
+
+Optional manual launch:
+
+```bash
+PROFILE="$LOCALAPPDATA/pi-wechat-spike-profile-$(date +%s)"
+mkdir -p "$PROFILE/data" "$PROFILE/userdata"
+cd apps/desktop
+PI_DESKTOP_DATA_DIR="$PROFILE/data" \
+PI_DESKTOP_HOST_BIN="<host-core>" \
+"<electron>" --remote-debugging-port=9333 --user-data-dir="$PROFILE/userdata" .
+```
+
+## 6. Definition of done for one step
+
+- The slice has an explicit acceptance statement.
+- Build and typecheck pass.
+- The automated acceptance gate passes, or the manual evidence is
+  recorded with the exact commands.
+- The result is added to the P0 spike report with:
+  step id, branch and commit, commands, result, limitations, next step.
+- No leftover Electron or host-core processes remain.
+- No real WeChat data, keys, contacts, or message bodies are committed or
+  written to logs.
+- Patches stay inside the slice; no unrelated cleanup.
+
+## 7. Evidence template
+
+```text
+Step:
+Branch/commit:
+Commands:
+Result: PASS | FAIL
+Evidence:
+Limitations:
+Next:
+```
+
+## 8. Current queue
+
+| Item | Requires | Status |
+|---|---|---|
+| S1 baseline boot | Built app | PASS |
+| S2 utilityProcess + native module | Built app | PASS |
+| S5 fixture IPC | Fixture service | PASS |
+| S6 fixture plugin tool | Fixture plugin | PASS (declaration + execution only) |
+| S8 consent and path scope | Service root implementation | PASS (symlink case skipped on this host) |
+| S3 discovery/key/decrypt/read | Authorized test account and data | Blocked on input |
+| S4 parse and media | S3 data | Blocked on S3 |
+| S7 performance | S3 reference data | Blocked on S3 |
+| S9 clean-VM packaging | Installer | Pending |
+
+## 9. Troubleshooting
+
+| Symptom | Action |
+|---|---|
+| `pnpm` version mismatch | Use the temporary corepack shim above |
+| Electron binary missing | Run `node install.js` with the CDN mirror |
+| `PLUGIN_LOAD_FAILED` with `module is not defined` | Rename the plugin entry to `.cjs` and update `manifest.main` |
+| CDP port occupied | Set `PI_SPIKE_CDP_PORT` to another port |
+| App exits early | Inspect the kept profile's `app.log` and the user-data logs |
+| Leftover processes | Stop only the processes whose command line contains the spike worktree path |
+| Host binary missing | Build `host-core` or set `PI_SPIKE_HOST_BIN` |
+| Symlink-escape test skipped | Windows without Developer Mode cannot create symlinks; rerun on a host that supports them |
+
+## 10. Security rules
+
+- Fixture data only until an authorized test account is provided.
+- Do not commit keys, real contacts, message bodies, or media.
+- Read-only in P0; no sending.
+- No background network egress; AI calls remain PI providers only.
+- Windows-only WeChat capability; other platforms show an explicit
+  unsupported state.
+
+## 11. Change log
+
+- 2026-12-04: Initial local SOP; S5/S6 acceptance automated.
+- 2026-12-04: S8 path-scope policy, unit tests, and acceptance; the
+  symlink-escape case is skipped on this host.
