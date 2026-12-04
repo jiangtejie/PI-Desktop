@@ -1,0 +1,29 @@
+{
+  "schemaVersion": 1,
+  "id": "spike.wechat",
+  "name": "WeChat Spike",
+  "version": "0.0.0",
+  "description": "P0 spike: fixture WeChat data tool.",
+  "author": "PI-Desktop",
+  "main": "main.cjs",
+  "contributes": {
+    "agentTools": [
+      {
+        "name": "list_sessions",
+        "description": "List fixture WeChat sessions for the P0 spike.",
+        "risk": "low",
+        "schema": {
+          "type": "object",
+          "properties": {
+            "limit": { "type": "number" }
+          }
+        }
+      }
+    ]
+  },
+  "permissions": ["agent.tool.register"],
+  "engines": {
+    "piDesktop": ">=0.1.0"
+  },
+  "activationEvents": ["onStartup"]
+}
