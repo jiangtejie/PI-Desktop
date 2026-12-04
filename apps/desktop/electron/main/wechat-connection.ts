@@ -1,0 +1,574 @@
+import { randomUUID as createRandomUUID } from "node:crypto";
+import type {
+  WechatConnectionConfig,
+  WechatConnectionState,
+  WechatConnectionStatus,
+  WechatKeyCoverage,
+  WechatKeyImportMeta,
+  WechatToolErrorCode,
+} from "@pi-desktop/shared";
+import {
+  candidateErrorCode,
+  controllerError,
+  coverageRequired,
+  isRecord,
+  parseImageKeys,
+  parseKeyRing,
+  readConnectionConfig,
+  readCoverage,
+  toolErrorCode,
+  WECHAT_CONSENT_COPY,
+  WECHAT_IMAGE_KEYS_MAX_BYTES,
+  WECHAT_IMAGE_KEYS_SECRET_REF_PREFIX,
+  WECHAT_KEY_RING_MAX_BYTES,
+  WECHAT_KEY_RING_SECRET_REF_PREFIX,
+  WECHAT_SECRET_BACKEND,
+  type WechatConnectionController,
+  type WechatConnectionControllerDeps,
+  type WechatImageKeys,
+  type WechatKeyRing,
+  type WechatRootSelection,
+  type WechatImportResult,
+} from "./wechat-connection-contract";
+
+export * from "./wechat-connection-contract";
+
+/**
+ * Main-owned WeChat connection controller.
+ *
+ * The renderer never supplies a filesystem path or key value: roots and keys
+ * are picked and read inside Main and staged in memory until `connect`. The
+ * controller is dependency-injected on purpose — dialogs, filesystem reads,
+ * host RPC, the service supervisor, and the generation id are all seams, so
+ * every branch below runs in `node --test` without Electron or real keys.
+ *
+ * Invariants:
+ * - verification runs in a non-live candidate before any secret or config
+ *   write; a failed verification touches neither the old connection nor the
+ *   old secret refs.
+ * - secret refs are per-generation, so a failed switch can never overwrite
+ *   the live connection's secrets.
+ * - no key value or file content is returned to the renderer or logged; the
+ *   status surface carries metadata only.
+ * - `status()`/`ensureConnected()` lazily start a stored, already-consented
+ *   connection and never show the consent dialog again.
+ */
+
+type StagedConnection = {
+  dataRoot: string | null;
+  keyRing: WechatKeyRing | null;
+  imageKeys: WechatImageKeys | null;
+};
+
+type CandidateInput = {
+  dataRoot: string;
+  keyRing: WechatKeyRing;
+  imageKeys: WechatImageKeys | null;
+};
+
+export function createWechatConnectionController(
+  deps: WechatConnectionControllerDeps,
+): WechatConnectionController {
+  const supported = deps.platform === "win32";
+  const generateId = deps.randomUUID ?? (() => createRandomUUID());
+  const now = deps.now ?? (() => new Date());
+
+  let staged: StagedConnection = { dataRoot: null, keyRing: null, imageKeys: null };
+  let lastCoverage: WechatKeyCoverage | null = null;
+  let keyRingVersion: number | undefined;
+  let inFlight: Promise<WechatConnectionStatus> | null = null;
+  /** Incremented by `cancel`; an older connect must not persist or promote. */
+  let cancelEpoch = 0;
+
+  function clearStaged(): void {
+    staged = { dataRoot: null, keyRing: null, imageKeys: null };
+  }
+
+  function makeStatus(
+    config: WechatConnectionConfig | null,
+    state: WechatConnectionState,
+    extra: { errorCode?: WechatToolErrorCode; coverage?: WechatKeyCoverage | null } = {},
+  ): WechatConnectionStatus {
+    const status: WechatConnectionStatus = {
+      state,
+      configured: config !== null,
+      platformSupported: supported,
+    };
+    if (config) {
+      status.dataRoot = config.dataRoot;
+      status.consentedAt = config.consentedAt;
+      status.secretBackend = config.secretBackend;
+      status.hasImageKeys = config.imageKeysSecretRef !== null;
+    }
+    if (keyRingVersion !== undefined) status.keyRingVersion = keyRingVersion;
+    const coverage = extra.coverage !== undefined ? extra.coverage : lastCoverage;
+    if (coverage) status.coverage = coverage;
+    if (extra.errorCode) status.errorCode = extra.errorCode;
+    return status;
+  }
+
+  function unsupportedStatus(): WechatConnectionStatus {
+    return {
+      state: "disconnected",
+      configured: false,
+      platformSupported: false,
+      errorCode: "WECHAT_UNSUPPORTED",
+    };
+  }
+
+  async function hostCall<T>(method: string, params?: unknown): Promise<T> {
+    return (await deps.hostCall(method, params)) as T;
+  }
+
+  async function readConfigOnce(): Promise<WechatConnectionConfig | null> {
+    const response = await hostCall<unknown>("wechat.connection.get", {});
+    if (!isRecord(response)) {
+      throw controllerError("WECHAT_CONNECTION_INVALID", "invalid connection record response");
+    }
+    if (response.connection === null || response.connection === undefined) return null;
+    const config = readConnectionConfig(response.connection);
+    if (!config) {
+      throw controllerError("WECHAT_CONNECTION_INVALID", "stored WeChat connection is invalid");
+    }
+    return config;
+  }
+
+  /** A failed or undecryptable secret read is indistinguishable from missing. */
+  async function readSecret(secretRef: string): Promise<string | null> {
+    try {
+      const response = await hostCall<unknown>("secrets.getForRuntime", { secretRef });
+      if (!isRecord(response)) return null;
+      return typeof response.value === "string" && response.value.length > 0
+        ? response.value
+        : null;
+    } catch {
+      return null;
+    }
+  }
+
+  async function writeSecret(secretRef: string, value: string): Promise<void> {
+    const response = await deps.hostCall("secrets.set", { secretRef, value });
+    if (
+      !isRecord(response) ||
+      response.ok !== true ||
+      response.backend !== WECHAT_SECRET_BACKEND
+    ) {
+      throw controllerError("WECHAT_SECRET_UNAVAILABLE", "secret storage is unavailable");
+    }
+  }
+
+  /** Best-effort ref cleanup; orphaned encrypted values are never read. */
+  async function deleteRefs(secretRefs: readonly string[]): Promise<void> {
+    for (const secretRef of secretRefs) {
+      try {
+        await deps.hostCall("secrets.delete", { secretRef });
+      } catch {
+        // The next successful connection retries refs it still knows about.
+      }
+    }
+  }
+
+  async function snapshot(errorCode?: WechatToolErrorCode): Promise<WechatConnectionStatus> {
+    if (!supported) return unsupportedStatus();
+    let config: WechatConnectionConfig | null = null;
+    let readError: WechatToolErrorCode | undefined;
+    try {
+      config = await readConfigOnce();
+    } catch (error) {
+      readError = toolErrorCode(error, "WECHAT_CONNECTION_INVALID");
+    }
+    const service = deps.supervisor.status();
+    const state: WechatConnectionState =
+      service.state === "connected"
+        ? "connected"
+        : service.state === "error" || errorCode || readError
+          ? "error"
+          : "disconnected";
+    return makeStatus(config, state, { errorCode: errorCode ?? readError });
+  }
+
+  function shareInFlight(
+    run: () => Promise<WechatConnectionStatus>,
+  ): Promise<WechatConnectionStatus> {
+    if (inFlight) return inFlight;
+    const promise = run();
+    inFlight = promise;
+    const settle = () => {
+      if (inFlight === promise) inFlight = null;
+    };
+    void promise.then(settle, settle);
+    return promise;
+  }
+
+  async function pickFile(title: string, extensions: string[]): Promise<string | null> {
+    const result = await deps.showOpenDialog({ title, mode: "file", extensions });
+    if (result.canceled) return null;
+    const picked = result.filePaths.find(
+      (entry) => typeof entry === "string" && entry.trim().length > 0,
+    );
+    return picked ?? null;
+  }
+
+  async function chooseRoot(): Promise<WechatRootSelection> {
+    if (!supported) {
+      throw controllerError("WECHAT_UNSUPPORTED", "WeChat data access is only available on Windows");
+    }
+    const result = await deps.showOpenDialog({
+      title: "Select the WeChat account data folder",
+      mode: "directory",
+    });
+    if (result.canceled) return { canceled: true };
+    const path = result.filePaths.find(
+      (entry) => typeof entry === "string" && entry.trim().length > 0,
+    );
+    if (!path) return { canceled: true };
+    staged.dataRoot = path;
+    return { path };
+  }
+
+  async function importKeyRing(): Promise<WechatImportResult<WechatKeyImportMeta>> {
+    if (!supported) {
+      throw controllerError("WECHAT_UNSUPPORTED", "WeChat data access is only available on Windows");
+    }
+    const picked = await pickFile("Select the WeChat key-ring JSON file", ["json"]);
+    if (!picked) return { canceled: true };
+    let text: string;
+    try {
+      text = await deps.readFile(picked, WECHAT_KEY_RING_MAX_BYTES);
+    } catch (error) {
+      throw controllerError(
+        toolErrorCode(error, "WECHAT_PERMISSION_DENIED"),
+        "the selected key-ring file could not be read",
+      );
+    }
+    if (Buffer.byteLength(text, "utf8") > WECHAT_KEY_RING_MAX_BYTES) {
+      throw controllerError("WECHAT_CONNECTION_INVALID", "the key-ring file is too large");
+    }
+    const keyRing = parseKeyRing(text);
+    if (!keyRing) {
+      throw controllerError("WECHAT_CONNECTION_INVALID", "the key-ring file is invalid");
+    }
+    staged.keyRing = keyRing;
+    return { version: keyRing.version, keyCount: Object.keys(keyRing.keys).length };
+  }
+
+  async function importImageKeys(): Promise<WechatImportResult<{ configured: true }>> {
+    if (!supported) {
+      throw controllerError("WECHAT_UNSUPPORTED", "WeChat data access is only available on Windows");
+    }
+    const picked = await pickFile("Select the WeChat image-keys JSON file", ["json"]);
+    if (!picked) return { canceled: true };
+    let text: string;
+    try {
+      text = await deps.readFile(picked, WECHAT_IMAGE_KEYS_MAX_BYTES);
+    } catch (error) {
+      throw controllerError(
+        toolErrorCode(error, "WECHAT_PERMISSION_DENIED"),
+        "the selected image-keys file could not be read",
+      );
+    }
+    if (Buffer.byteLength(text, "utf8") > WECHAT_IMAGE_KEYS_MAX_BYTES) {
+      throw controllerError("WECHAT_CONNECTION_INVALID", "the image-keys file is too large");
+    }
+    const imageKeys = parseImageKeys(text);
+    if (!imageKeys) {
+      throw controllerError("WECHAT_CONNECTION_INVALID", "the image-keys file is invalid");
+    }
+    staged.imageKeys = imageKeys;
+    return { configured: true };
+  }
+
+  async function startCandidate(
+    input: CandidateInput,
+  ): Promise<{ coverage: WechatKeyCoverage } | WechatConnectionStatus> {
+    let verification: unknown;
+    try {
+      verification = await deps.supervisor.startCandidate({
+        dataRoot: input.dataRoot,
+        keyRing: input.keyRing,
+        imageKeys: input.imageKeys ?? undefined,
+      });
+    } catch (error) {
+      deps.supervisor.cancelCandidate();
+      return snapshot(candidateErrorCode(error));
+    }
+    const coverage = readCoverage(isRecord(verification) ? verification.coverage : null);
+    if (!coverageRequired(coverage)) {
+      deps.supervisor.cancelCandidate();
+      return snapshot("WECHAT_KEY_INVALID");
+    }
+    return { coverage };
+  }
+
+  async function startAndPersist(
+    input: CandidateInput,
+    epoch: number,
+  ): Promise<WechatConnectionStatus> {
+    const verified = await startCandidate(input);
+    if ("state" in verified) return verified;
+    if (cancelEpoch !== epoch) {
+      // The user cancelled while verification was running: never persist.
+      deps.supervisor.cancelCandidate();
+      return snapshot();
+    }
+    const coverage = verified.coverage;
+
+    let previous: WechatConnectionConfig | null;
+    try {
+      previous = await readConfigOnce();
+    } catch (error) {
+      deps.supervisor.cancelCandidate();
+      return snapshot(toolErrorCode(error, "WECHAT_CONNECTION_INVALID"));
+    }
+
+    // One generation id per switch: a failed config/promotion never touches
+    // the live connection's refs.
+    const generation = generateId();
+    const keyRingSecretRef = `${WECHAT_KEY_RING_SECRET_REF_PREFIX}${generation}`;
+    const imageKeysSecretRef = input.imageKeys
+      ? `${WECHAT_IMAGE_KEYS_SECRET_REF_PREFIX}${generation}`
+      : null;
+    const newRefs = imageKeysSecretRef
+      ? [keyRingSecretRef, imageKeysSecretRef]
+      : [keyRingSecretRef];
+
+    try {
+      await writeSecret(keyRingSecretRef, JSON.stringify(input.keyRing));
+      if (imageKeysSecretRef && input.imageKeys) {
+        await writeSecret(imageKeysSecretRef, JSON.stringify(input.imageKeys));
+      }
+    } catch (error) {
+      await deleteRefs(newRefs);
+      deps.supervisor.cancelCandidate();
+      return snapshot(toolErrorCode(error, "WECHAT_SECRET_UNAVAILABLE"));
+    }
+
+    const config: WechatConnectionConfig = {
+      version: 1,
+      dataRoot: input.dataRoot,
+      consentedAt: now().toISOString(),
+      keyRingSecretRef,
+      imageKeysSecretRef,
+      secretBackend: WECHAT_SECRET_BACKEND,
+    };
+    try {
+      await deps.hostCall("wechat.connection.set", config);
+    } catch {
+      await deleteRefs(newRefs);
+      deps.supervisor.cancelCandidate();
+      return snapshot("WECHAT_CONNECTION_INVALID");
+    }
+
+    try {
+      deps.supervisor.promoteCandidate();
+    } catch {
+      // The previous generation is still live. Stop the unpromoted candidate,
+      // then restore the previous record before deleting refs the restored
+      // record never referenced; if the restore fails, keep record and refs
+      // consistent.
+      deps.supervisor.cancelCandidate();
+      try {
+        if (previous) {
+          await deps.hostCall("wechat.connection.set", previous);
+        } else {
+          await deps.hostCall("wechat.connection.clear", {});
+        }
+      } catch {
+        return snapshot("WECHAT_CONNECTION_INVALID");
+      }
+      await deleteRefs(newRefs);
+      return snapshot("WECHAT_RESTARTING");
+    }
+
+    keyRingVersion = input.keyRing.version;
+    lastCoverage = coverage;
+    clearStaged();
+
+    if (previous) {
+      const previousRefs = [previous.keyRingSecretRef, previous.imageKeysSecretRef].filter(
+        (ref): ref is string =>
+          typeof ref === "string" && ref !== keyRingSecretRef && ref !== imageKeysSecretRef,
+      );
+      await deleteRefs(previousRefs);
+    }
+
+    return makeStatus(config, "connected");
+  }
+
+  async function connect(): Promise<WechatConnectionStatus> {
+    if (!supported) return unsupportedStatus();
+    const dataRoot = staged.dataRoot?.trim() ?? "";
+    const keyRing = staged.keyRing;
+    const imageKeys = staged.imageKeys;
+    if (!dataRoot || !keyRing) {
+      return snapshot("WECHAT_CONNECTION_INVALID");
+    }
+    // Do not race a lazy start: the explicit user flow owns the next candidate.
+    if (inFlight) await inFlight.catch(() => undefined);
+    const epoch = cancelEpoch;
+    return shareInFlight(async () => {
+      const consented = await deps.showConsent(WECHAT_CONSENT_COPY);
+      if (!consented) return snapshot("WECHAT_PERMISSION_DENIED");
+      if (cancelEpoch !== epoch) {
+        return snapshot();
+      }
+      return startAndPersist({ dataRoot, keyRing, imageKeys }, epoch);
+    });
+  }
+
+  async function cancel(): Promise<WechatConnectionStatus> {
+    // Cancel acts on the candidate immediately rather than waiting for an
+    // older connect to finish, so a verified candidate cannot be promoted
+    // after the user cancelled the settings flow.
+    cancelEpoch += 1;
+    deps.supervisor.cancelCandidate();
+    clearStaged();
+    return snapshot();
+  }
+
+  async function disconnect(): Promise<WechatConnectionStatus> {
+    if (inFlight) await inFlight.catch(() => undefined);
+    let config: WechatConnectionConfig | null = null;
+    try {
+      config = await readConfigOnce();
+    } catch {
+      // Unknown record: still stop the service and clear whatever remains.
+    }
+    deps.supervisor.disconnect();
+    clearStaged();
+    lastCoverage = null;
+    keyRingVersion = undefined;
+    if (config) {
+      const refs = [config.keyRingSecretRef, config.imageKeysSecretRef].filter(
+        (ref): ref is string => typeof ref === "string",
+      );
+      await deleteRefs(refs);
+    }
+    try {
+      await deps.hostCall("wechat.connection.clear", {});
+    } catch {
+      return makeStatus(null, "disconnected", { errorCode: "WECHAT_CONNECTION_INVALID" });
+    }
+    return makeStatus(null, "disconnected");
+  }
+
+  async function get(): Promise<WechatConnectionStatus> {
+    return snapshot();
+  }
+
+  async function startFromStoredConfig(): Promise<WechatConnectionStatus> {
+    const epoch = cancelEpoch;
+    let config: WechatConnectionConfig | null;
+    try {
+      config = await readConfigOnce();
+    } catch (error) {
+      return makeStatus(null, "disconnected", {
+        errorCode: toolErrorCode(error, "WECHAT_CONNECTION_INVALID"),
+      });
+    }
+    if (!config) {
+      // No stored connection: never spawn a process.
+      return makeStatus(null, "disconnected");
+    }
+    const keyRingText = await readSecret(config.keyRingSecretRef);
+    const keyRing = keyRingText ? parseKeyRing(keyRingText) : null;
+    if (!keyRing) {
+      return makeStatus(config, "error", { errorCode: "WECHAT_SECRET_UNAVAILABLE" });
+    }
+    let imageKeys: WechatImageKeys | null = null;
+    if (config.imageKeysSecretRef) {
+      const imageKeysText = await readSecret(config.imageKeysSecretRef);
+      const parsed = imageKeysText ? parseImageKeys(imageKeysText) : null;
+      if (!parsed) {
+        return makeStatus(config, "error", { errorCode: "WECHAT_SECRET_UNAVAILABLE" });
+      }
+      imageKeys = parsed;
+    }
+    const verified = await startCandidate({ dataRoot: config.dataRoot, keyRing, imageKeys });
+    if ("state" in verified) return verified;
+    if (cancelEpoch !== epoch) {
+      deps.supervisor.cancelCandidate();
+      return snapshot();
+    }
+    try {
+      deps.supervisor.promoteCandidate();
+    } catch {
+      deps.supervisor.cancelCandidate();
+      return makeStatus(config, "error", { errorCode: "WECHAT_RESTARTING" });
+    }
+    keyRingVersion = keyRing.version;
+    lastCoverage = verified.coverage;
+    return makeStatus(config, "connected");
+  }
+
+  async function ensureConnected(): Promise<WechatConnectionStatus> {
+    if (!supported) return unsupportedStatus();
+    if (inFlight) return inFlight;
+    if (deps.supervisor.status().state === "connected") {
+      let config: WechatConnectionConfig | null = null;
+      try {
+        config = await readConfigOnce();
+      } catch (error) {
+        return makeStatus(null, "connected", {
+          errorCode: toolErrorCode(error, "WECHAT_CONNECTION_INVALID"),
+        });
+      }
+      return makeStatus(config, "connected");
+    }
+    return shareInFlight(startFromStoredConfig);
+  }
+
+  async function status(): Promise<WechatConnectionStatus> {
+    if (!supported) return unsupportedStatus();
+    let config: WechatConnectionConfig | null;
+    try {
+      config = await readConfigOnce();
+    } catch (error) {
+      return makeStatus(null, "disconnected", {
+        errorCode: toolErrorCode(error, "WECHAT_CONNECTION_INVALID"),
+      });
+    }
+    if (!config) {
+      // No stored connection: Settings shows a disconnected state without
+      // spawning a service.
+      return makeStatus(null, "disconnected");
+    }
+    if (deps.supervisor.status().state === "connected") {
+      return makeStatus(config, "connected");
+    }
+    // Settings is an allowed entry point for the lazy start (§4.4).
+    return ensureConnected();
+  }
+
+  return {
+    chooseRoot,
+    importKeyRing,
+    importImageKeys,
+    connect,
+    cancel,
+    disconnect,
+    get,
+    status,
+    ensureConnected,
+  };
+}
+
+/**
+ * The single controller instance for the Main process. `register.ts` installs
+ * it once; the Task 10 tool executor reads it instead of creating a second
+ * start path or supervisor.
+ */
+let installedController: WechatConnectionController | null = null;
+
+export function installWechatConnectionController(
+  controller: WechatConnectionController,
+): void {
+  installedController = controller;
+}
+
+export function getWechatConnectionController(): WechatConnectionController {
+  if (!installedController) {
+    throw controllerError("WECHAT_NOT_CONNECTED", "WeChat connection controller is not installed");
+  }
+  return installedController;
+}

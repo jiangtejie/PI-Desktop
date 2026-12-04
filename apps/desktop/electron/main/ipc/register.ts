@@ -9,6 +9,8 @@ import { registerAgentExtensionIpc } from "../agent-extensions-ipc";
 import { readNpmPath, writeNpmPath } from "../npm-preferences";
 import { registerAgentIpc } from "./agent-ipc";
 import { registerAppIpc } from "./app-ipc";
+import { installWechatConnectionController } from "../wechat-connection";
+import { createElectronWechatConnectionController } from "../wechat-connection-electron";
 import { registerWechatIpc } from "./wechat-ipc";
 import { registerDiagnosticsIpc } from "./diagnostics-ipc";
 import { registerStartupAnimationIpc } from "./startup-animation-ipc";
@@ -285,7 +287,17 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
     safeOpenExternal,
     updater,
   });
-  registerWechatIpc({ registrar, plugins });
+  const wechatConnectionController = createElectronWechatConnectionController({
+    getMainWindow,
+    getHost,
+  });
+  installWechatConnectionController(wechatConnectionController);
+  registerWechatIpc({
+    registrar,
+    plugins,
+    getMainWindow,
+    controller: wechatConnectionController,
+  });
   registerStorageIpc({ registrar, getMainWindow, restart: dependencies.restartForStorage });
   registerNotificationIpc({
     registrar,
