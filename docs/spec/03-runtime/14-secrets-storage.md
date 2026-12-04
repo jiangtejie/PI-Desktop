@@ -52,6 +52,8 @@ type SecretMeta = {
 secret:provider:<providerId>:api_key
 secret:provider:<providerId>:oauth
 secret:app:typesafe-jev
+secret:app:wechat-key-ring-<generation>
+secret:app:wechat-image-keys-<generation>
 ```
 
 The two refs are independent, so one provider row may hold an API key, a vendor
@@ -189,3 +191,28 @@ Request auth flows one way only:
 The sidecar therefore holds a revocable, roughly hour-long token scoped to the
 one provider its session is bound to — strictly less than the long-lived API
 key it receives for a keyed row.
+
+## 11. WeChat connection secrets (P1-A)
+
+The P1-A WeChat connection stores its imported key material through the same
+generic encrypted Host store:
+
+- `secret:app:wechat-key-ring-<generation>` — the imported `wdecode` key ring
+  (v1 or v2) exactly as selected.
+- `secret:app:wechat-image-keys-<generation>` — `{ "xorKey": <number>,
+  "aesKey": "<16 chars>" }` when the user imports image keys.
+
+`<generation>` is a random id per successful connect, so a failed or replaced
+connection never overwrites the live one. The host record in
+`kv('wechat', 'connection')` stores only the refs plus the device-local
+`dataRoot` and `consentedAt`; it is not part of `AppSettings`, is never
+synchronized, and is cleared together with both refs on disconnect. Electron
+Main alone reads these values for `connection.connect` and passes them to the
+data service in memory; the renderer sees status, versions, and counts only,
+and the values never enter logs, tool results, or portable configuration.
+
+These secrets use the existing backend selection, so a machine without the
+Electron safe-storage path stores them with the `file_fallback` backend. The
+Settings page must show the persistent warning that the keys live in a local
+encrypted file rather than an OS keychain; P1-A does not add OS keychain or
+DPAPI integration.

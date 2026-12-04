@@ -331,6 +331,23 @@ and never reach this protocol — see [14-secrets-storage](14-secrets-storage.md
 §10. An OAuth row's headers are edited after the account exists and apply
 to later refresh and inference; the vendor picker does not collect them.
 
+### WeChat (P1-A, ADR 0349)
+
+- `wechat.connection.get` — returns `{ connection }` from
+  `kv('wechat', 'connection')`; `connection` is `null` while disconnected.
+- `wechat.connection.set` — the params are the record
+  `{ version, dataRoot, consentedAt, keyRingSecretRef, imageKeysSecretRef,
+  secretBackend }`; the host rejects unknown fields and invalid refs.
+  `imageKeysSecretRef` is `null` without image keys. The record is
+  device-local and never synchronized.
+- `wechat.connection.clear` — deletes the record; the referenced secret refs
+  are removed through `secrets.delete`.
+
+These methods carry the connection record and secret refs only. Key values
+travel separately through `secrets.set`, and the data service receives them
+in memory from Electron Main. `wechat.execute` / `wechat.resolveExecution`
+are the native tool bridge described in §5.
+
 ### Settings
 - `settings.get`
 - `settings.set` — optional `networkProxy` (`system` / `direct` / `custom`).
@@ -1108,6 +1125,18 @@ type ToolsExecuteResult = {
 }
 ```
 
+Native WeChat tools (`wechat_list_sessions`, `wechat_get_messages`,
+`wechat_get_media`) are policy-gated by host-core but executed by Electron
+Main. The host emits a `wechat.execute` notification with `executionId`,
+`sessionId`, `turnId`, `toolCallId`, `toolName`, `args`, the durable session
+`mode`, and `planSafeActions`; Main answers with
+`wechat.resolveExecution({ executionId, ok, content, errorCode? })`. Both
+providers share one pending-execution map and resolver contract, so an
+execution id is answered once and an unknown id returns `NOT_FOUND`. The
+shared dispatch deadline is re-labelled to `WECHAT_TIMEOUT` for this family;
+a turn that is no longer dispatchable is refused on the execution id as
+`TOOL_TURN_CANCELLED`, and an explicit in-flight abort stays `TOOL_ABORTED`.
+
 ### 5.1 Plan and Goal submission and approval contracts
 
 `SubmitPlan` and `SubmitGoal` are handled as host transitions before generic
@@ -1393,10 +1422,12 @@ numeric slot; the string is the contract, the number is transport detail.
 | 1002 | LIMIT_EXCEEDED | an NDJSON request line over 64 MiB; Electron rejects the write before it reaches the pipe; if the host still sees it, the remainder of the line is drained, the reply keeps the request id when it can be peeked from the prefix, and the stdin reader keeps running |
 
 
-Tool outcomes (`TOOL_DENIED`, `TOOL_TIMEOUT`, `PATH_OUTSIDE_WORKSPACE`,
-`WORKSPACE_PATH_DENIED`, `WRITE_DISABLED_IN_PLAN`, `SHELL_NOT_FOUND`,
-`COMMAND_SHELL_CHANGED`, …) are not JSON-RPC errors: `tools.execute` returns
-`ok: false` with `errorCode` in the result (§5).
+Tool outcomes (`TOOL_DENIED`, `TOOL_TIMEOUT`, `TOOL_ABORTED`,
+`TOOL_TURN_CANCELLED`, `PATH_OUTSIDE_WORKSPACE`, `WORKSPACE_PATH_DENIED`,
+`WRITE_DISABLED_IN_PLAN`, `SHELL_NOT_FOUND`, `COMMAND_SHELL_CHANGED`,
+`WECHAT_TIMEOUT`, and the stable `WECHAT_*` service codes) are not JSON-RPC
+errors: `tools.execute` returns `ok: false` with `errorCode` in the result
+(§5).
 
 ## 8. Concurrency / ordering
 

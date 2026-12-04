@@ -2878,3 +2878,40 @@ session data is used.
   `codemodeEnabled`, and Electron main forwards it only in Agent mode.
 - Specs: `03-runtime/03-tools-and-permissions.md` §2.2, `04-ux/06-settings-ia.md`.
 - Acceptance: C / E / Security / Quality. Milestone: M6+. Status: automated.
+
+## E2E-WECHAT-model-tool-dispatch
+
+- Entry: `node scripts/e2e-wechat-tools.mjs` after `pnpm build:js` and a
+  candidate Host build (`PI_DESKTOP_HOST_BIN` points at another binary).
+- Preconditions: isolated Host data/workspace and a deterministic localhost
+  provider; the harness stands in for Electron Main's `wechat.execute`
+  runner, so no Electron UI, WeChat data service, or account data is used.
+- Steps: a mock provider calls `wechat_list_sessions`; answer the
+  `wechat.execute` notification with fixture sessions; then answer a second
+  call as a non-dispatchable turn (`TOOL_TURN_CANCELLED`); finally abort a
+  turn while its provider response is held.
+- Expected: the model receives the fixture sessions through a successful tool
+  result, and the host notification carries the session, turn, tool, args, and
+  mode; the refused turn receives the stable cancellation code and never
+  executes the tool; the aborted turn never emits `wechat.execute`; all three
+  fixed declarations are present on every request.
+- Specs: `03-runtime/06-host-rpc-protocol.md` §5,
+  `03-runtime/03-tools-and-permissions.md` §2.3,
+  `01-product/05-wechat-assistant-p1a-data-path.md` §5, §9.
+- Acceptance: C / E / Security. Milestone: P1-A. Status: Automated.
+
+## E2E-WECHAT-real-account-tools
+
+- Entry: `node scripts/wechat/accept-real-tools.mjs` after explicit user
+  authorization, with `PI_WECHAT_TEST_ACCOUNT`, `PI_WECHAT_TEST_KEYS`, and
+  optional `PI_WECHAT_TEST_IMAGE_KEYS`.
+- Preconditions: the MIT `wdecode` key ring and image keys stay outside the
+  repository; no Electron, native dialog, or renderer is opened.
+- Steps: connect the data handler in real mode, call `tools.list_sessions`,
+  `tools.get_messages`, and `tools.get_media` for the newest media message.
+- Expected: positive redacted session/message counts, coverage within its
+  total, thumbnail-or-metadata media delivery under the 256 KiB cap, and no
+  key value or message text in stdout. The harness writes no decrypted copy
+  and does not modify account data.
+- Specs: `01-product/05-wechat-assistant-p1a-data-path.md` §6, §9.
+- Acceptance: E / F / Security. Milestone: P1-A. Status: Manual.

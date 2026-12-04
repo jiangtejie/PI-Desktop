@@ -54,7 +54,8 @@ ELECTRON_MIRROR=https://cdn.npmmirror.com/binaries/electron/ node install.js
 The acceptance script resolves the Electron and host-core binaries from
 the spike worktree first, then from the primary checkout
 (`worktrees/<spike>/../..`). Override with `PI_SPIKE_ELECTRON` and
-`PI_SPIKE_HOST_BIN` when needed.
+`PI_SPIKE_HOST_BIN` when needed. These overrides belonged to the retired P0
+harness scripts; the P1-A E2E uses `PI_DESKTOP_HOST_BIN` only.
 
 ## 4. Build
 
@@ -90,6 +91,14 @@ Record the reason whenever `pnpm install` or a native rebuild is needed:
 the host environment is missing a dependency or is incompatible.
 
 ## 5. Acceptance
+
+> **P1-A retirement note (2026-12-04).** The P0 spike plugin, the plugin-tool
+> probe, `files.read`, and the `PI_SPIKE_*` / `PI_WECHAT_*` environment
+> fallbacks are removed from the product. The harness files
+> `spikes/wechat-data-service/accept-s5s6.mjs`, `accept-s3.mjs`,
+> `accept-s4.mjs`, `main.cjs`, and `service.cjs` were deleted with them.
+> Every command in this section that names those files is historical and must
+> not be run. Use the P1-A commands in §5.1 instead.
 
 Run the automated S5/S6/S8 fixture gate:
 
@@ -131,7 +140,7 @@ S8 negative cases:
 - A symlink that points outside the root -> `WECHAT_PERMISSION_DENIED`
   when symlink creation is available; otherwise reported as skipped.
 
-Packaged acceptance:
+Packaged acceptance (retired with P1-A: the script no longer exists):
 
 ```bash
 PI_SPIKE_APP_EXE="D:/pi-s9-release-2/win-unpacked/PI-Desktop.exe" \
@@ -143,7 +152,8 @@ Expected: `PASS S5/S6/S8 {... "packaged":true}`. `PI_SPIKE_APP_EXE`
 launches the unpacked executable and uses its bundled host, sidecar,
 service, and plugin; no host environment override is set.
 
-Real service acceptance (S3):
+Real service acceptance (S3; retired with P1-A: the script no longer exists,
+use §5.1 instead):
 
 ```bash
 PI_S3_ACCOUNT_DIR=<account-dir> \
@@ -198,7 +208,8 @@ Read only the schema and counts from the decrypted copies. Never print
 message content, titles, wxids, or key values. Version 1 and version 2
 key rings are supported; WAL frames are applied by the tool.
 
-Real media acceptance (S4):
+Real media acceptance (S4; retired with P1-A: the script no longer exists,
+use §5.1 instead):
 
 ```bash
 PI_S4_ACCOUNT_DIR=<account-dir> \
@@ -244,6 +255,47 @@ PI_DESKTOP_DATA_DIR="$PROFILE/data" \
 PI_DESKTOP_HOST_BIN="<host-core>" \
 "<electron>" --remote-debugging-port=9333 --user-data-dir="$PROFILE/userdata" .
 ```
+
+## 5.1 P1-A acceptance commands
+
+Fixture model tool (no Electron, service, or real account data):
+
+```bash
+pnpm build:js
+node scripts/e2e-wechat-tools.mjs
+```
+
+Expected: three `PASS` lines — `wechat.execute` returns fixture sessions, a
+non-dispatchable turn answers `TOOL_TURN_CANCELLED` without executing, a turn
+cancelled before dispatch emits no `wechat.execute`, and all three fixed
+declarations stay on every request.
+
+Service and connection tests:
+
+```bash
+pnpm --filter @pi-desktop/wechat-data test
+node --test apps/desktop/test/wechat-connection.test.mjs apps/desktop/test/wechat-service-env.test.mjs
+```
+
+Real-account acceptance (manual; run only with explicit user authorization):
+
+```bash
+PI_WECHAT_TEST_ACCOUNT=<account-dir-or-db_storage> \
+PI_WECHAT_TEST_KEYS=<key-ring.json> \
+PI_WECHAT_TEST_IMAGE_KEYS=<image-keys.json> \
+node scripts/wechat/accept-real-tools.mjs
+```
+
+Expected: `PASS: {...}` with redacted session/message counts, coverage within
+its total, and thumbnail-or-metadata media delivery. The script connects the
+handler in real mode only; it opens no dialog or renderer, writes no decrypted
+copy, and prints no key value or message text. The account, key-ring, and
+image-key files stay outside the repository.
+
+Real-mode packaging is still pending. `spikes/wechat-data-service/
+stage-packaged-service.mjs` predates P1-A and must be extended with
+`handler.cjs`, `real.cjs`, and the vendored reader dependencies before it is
+used again; see that directory's README.
 
 ## 6. Definition of done for one step
 

@@ -9,6 +9,26 @@
 
 ## 1. Summary
 
+> **P1-A retirement note (2026-12-04).** The P0 product path is gone. The
+> built-in `spike.wechat` plugin, the `pluginToolProbe` / `files.read` IPC
+> channels, the plugin-probe registry type, the `PI_SPIKE_*` / `PI_WECHAT_*`
+> environment fallbacks, and the harness scripts under
+> `spikes/wechat-data-service/` (`accept-s5s6.mjs`, `accept-s3.mjs`,
+> `accept-s4.mjs`, `main.cjs`, `service.cjs`) were removed. The commands and
+> results below are retained as historical evidence and are retired; do not
+> run them. The P1-A path replaces them with:
+>
+> - `node scripts/e2e-wechat-tools.mjs` — fixture model tool call through
+>   host-core, the shared desktop bridge, and a stand-in desktop runner.
+> - `PI_WECHAT_TEST_ACCOUNT=... PI_WECHAT_TEST_KEYS=... node
+>   scripts/wechat/accept-real-tools.mjs` — manual, authorized real-account
+>   acceptance; redacted counts only.
+> - `pnpm --filter @pi-desktop/wechat-data test` and the Settings → WeChat
+>   connection tests.
+>
+> Real-mode packaging is still pending; the remaining staging script and its
+> README under `spikes/wechat-data-service/` were not updated by P1-A.
+
 S1, S2, S3 (data-service integration), S4 media decode/delivery, S5,
 S6, S8, and the local S9 package pass. The fixture path is proven end to
 end between the renderer, Main, and a data-service utility process; the
