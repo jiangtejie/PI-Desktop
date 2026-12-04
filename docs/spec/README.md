@@ -21,6 +21,7 @@ is v16 (see `00-baseline.md`).
 | [08-meta/decisions-log.md](08-meta/decisions-log.md) | Frozen detail decisions |
 | [01-product/00-overview.md](01-product/00-overview.md) | Overview |
 | [01-product/01-product-scope.md](01-product/01-product-scope.md) | Current product scope and operating modes |
+| [01-product/04-wechat-private-domain-assistant.md](01-product/04-wechat-private-domain-assistant.md) | Fork product P0: WeChat private-domain assistant |
 | [02-architecture/01-architecture.md](02-architecture/01-architecture.md) | Architecture |
 | [02-architecture/05-remote-agent-control.md](02-architecture/05-remote-agent-control.md) | Remote Agent Host and Gateway target |
 | [03-runtime/05-host-core-rust.md](03-runtime/05-host-core-rust.md) | Rust host core |
