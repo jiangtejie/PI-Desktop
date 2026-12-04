@@ -336,6 +336,69 @@ test("cancel during verification supersedes the in-flight connect result", async
   assert.equal(state.busy, null);
 });
 
+test("cancel preempts a verifying status read and invalidates its late answer", async () => {
+  const refreshAnswer = deferred();
+  let reads = 0;
+  const api = createFakeApi({
+    status: () => {
+      reads += 1;
+      return reads === 1
+        ? Promise.resolve(status({ state: "verifying", configured: true }))
+        : refreshAnswer.promise;
+    },
+    cancel: async () => status(),
+  });
+  const flow = createWechatConnectionFlow(api);
+  await flow.load();
+  assert.equal(flow.getState().status.state, "verifying");
+
+  const refreshing = flow.refresh();
+  assert.equal(flow.getState().busy, "refresh");
+  const cancelling = flow.cancel();
+  assert.equal(flow.getState().busy, "cancel", "Cancel is not a dead affordance during a read");
+  await cancelling;
+  assert.equal(count(api, "cancel"), 1);
+  assert.equal(flow.getState().status.state, "disconnected");
+
+  // The read was already on its way out; its answer must not resurrect the
+  // verification the user just cancelled.
+  refreshAnswer.resolve(status({ state: "connected", configured: true, dataRoot: "D:\\WeChat" }));
+  await refreshing;
+  const state = flow.getState();
+  assert.equal(state.status.state, "disconnected", "the superseded read never applies");
+  assert.equal(state.busy, null);
+  assert.equal(state.loading, false);
+});
+
+test("cancel preempts a pending load instead of leaving it stuck", async () => {
+  const reload = deferred();
+  let reads = 0;
+  const api = createFakeApi({
+    status: () => {
+      reads += 1;
+      return reads === 1
+        ? Promise.resolve(status({ state: "verifying", configured: true }))
+        : reload.promise;
+    },
+    cancel: async () => status(),
+  });
+  const flow = createWechatConnectionFlow(api);
+  await flow.load();
+
+  const loading = flow.load();
+  assert.equal(flow.getState().busy, "load");
+  assert.equal(flow.getState().loading, true);
+  await flow.cancel();
+  let state = flow.getState();
+  assert.equal(state.busy, null);
+  assert.equal(state.loading, false, "a cancelled load is not stuck loading");
+
+  reload.resolve(status({ state: "connected", configured: true }));
+  await loading;
+  state = flow.getState();
+  assert.equal(state.status.state, "disconnected", "the superseded load never applies");
+});
+
 test("a failed replacement keeps the staged selection and surfaces the error", async () => {
   const api = createFakeApi({
     status: async () => status({ state: "connected", configured: true, dataRoot: "D:\\WeChat" }),

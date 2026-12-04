@@ -234,10 +234,11 @@ export function createWechatConnectionFlow(api: WechatConnectionApi): WechatConn
   };
 
   const cancel = async () => {
-    // Cancel is the escape hatch for a verification in progress: the connect
-    // ahead of it may be waiting on Main's candidate, and the user must be able
-    // to end it. Every other mutation owns the flow until it settles.
-    if (disposed || (state.busy !== null && state.busy !== "connect")) return;
+    // Cancel is the user's escape hatch and must never be a dead affordance:
+    // the connect ahead of it may be waiting on Main's candidate, and a
+    // verifying snapshot may still be on screen while a load/refresh is in
+    // flight. It always wins, because it bumps the generation below.
+    if (disposed) return;
     const token = ++generation;
     publish({ busy: "cancel", actionError: null });
     try {
@@ -255,7 +256,9 @@ export function createWechatConnectionFlow(api: WechatConnectionApi): WechatConn
       if (!current(token)) return;
       publish({ actionError: errorCode(error) });
     } finally {
-      settle(token);
+      // A cancelled initial load must not leave the page stuck loading; the
+      // superseded read's own `finally` no longer runs.
+      if (current(token)) publish({ busy: null, loading: false });
     }
   };
 

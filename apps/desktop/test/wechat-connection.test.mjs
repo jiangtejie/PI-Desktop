@@ -7,7 +7,7 @@
  */
 import assert from "node:assert/strict";
 import test from "node:test";
-import { register } from "node:module";
+import { createRequire, register } from "node:module";
 import { pathToFileURL } from "node:url";
 import { join } from "node:path";
 import * as fs from "node:fs";
@@ -19,11 +19,16 @@ import { catalogs } from "@pi-desktop/i18n";
 register(pathToFileURL(join(import.meta.dirname, "helpers/ts-import-hooks.mjs")));
 const {
   createWechatConnectionController,
+  parseKeyRing,
   wechatConsentApproved,
   wechatConsentDialogOptions,
   wechatDialogLabels,
   wechatOpenDialogOptions,
 } = await import("../electron/main/wechat-connection.ts");
+
+/** The service-side canonical normalizer; the Settings parser must agree. */
+const require = createRequire(import.meta.url);
+const { normalizeKeyRing } = require("../../../packages/wechat-data/src/key-ring.cjs");
 
 /**
  * The native copy resolves from the shipped catalog, exactly as Main does
@@ -313,6 +318,96 @@ test("importKeyRing returns metadata only and rejects oversized or malformed fil
     h.state.readFileText = invalid;
     await assert.rejects(h.controller.importKeyRing(), hasCode("WECHAT_CONNECTION_INVALID"));
   }
+});
+
+test("parseKeyRing accepts the P0 passphrase-only, alias, and flat-map shapes", () => {
+  const passphraseOnly = [
+    { version: 2, passphrase: KEY_HEX },
+    { version: 2, keys: {}, passphrase: KEY_HEX },
+    { version: 2, accountKey: KEY_HEX },
+    { account_key: KEY_HEX },
+    { passphraseHex: KEY_HEX },
+  ];
+  for (const document of passphraseOnly) {
+    assert.deepEqual(
+      parseKeyRing(JSON.stringify(document)),
+      { version: document.version === 2 ? 2 : 1, passphrase: KEY_HEX, keys: {} },
+      JSON.stringify(Object.keys(document)),
+    );
+  }
+
+  assert.deepEqual(parseKeyRing(JSON.stringify({ "session/session.db": KEY_HEX })), {
+    version: 1,
+    keys: { "session/session.db": KEY_HEX },
+  });
+  assert.deepEqual(
+    parseKeyRing(
+      JSON.stringify({ version: 2, "message/message_0.db": KEY_HEX, accountKey: "b".repeat(64) }),
+    ),
+    {
+      version: 2,
+      passphrase: "b".repeat(64),
+      keys: { "message/message_0.db": KEY_HEX },
+    },
+  );
+  assert.deepEqual(
+    parseKeyRing(JSON.stringify({ version: 1, keys: { a: KEY_HEX }, passphraseHex: KEY_HEX })),
+    { version: 1, passphrase: KEY_HEX, keys: { a: KEY_HEX } },
+  );
+});
+
+test("parseKeyRing agrees with the service key-ring normalizer for accepted shapes", () => {
+  const shapes = [
+    { version: 1, keys: { "session/session.db": KEY_HEX } },
+    { version: 2, keys: { "message/message_0.db": KEY_HEX }, passphrase: "c".repeat(64) },
+    { version: 2, keys: {}, passphrase: KEY_HEX },
+    { version: 2, passphrase: KEY_HEX },
+    { version: 2, accountKey: KEY_HEX },
+    { account_key: KEY_HEX },
+    { passphraseHex: KEY_HEX },
+    { version: 2, "contact/contact.db": KEY_HEX },
+    { version: 2, "contact/contact.db": KEY_HEX, accountKey: "d".repeat(64) },
+  ];
+  for (const shape of shapes) {
+    const parsed = parseKeyRing(JSON.stringify(shape));
+    assert.ok(parsed, JSON.stringify(Object.keys(shape)));
+    assert.deepEqual(
+      { version: parsed.version, passphrase: parsed.passphrase ?? null, keys: parsed.keys },
+      normalizeKeyRing(shape),
+      JSON.stringify(Object.keys(shape)),
+    );
+  }
+});
+
+test("parseKeyRing still refuses documents with no usable key layer", () => {
+  for (const invalid of [
+    null,
+    [],
+    "x",
+    {},
+    { version: 2 },
+    { version: 2, keys: null },
+    { version: 2, keys: [] },
+    { version: 3, keys: {}, passphrase: KEY_HEX },
+    { version: 2, keys: {}, passphrase: "nothex" },
+    { passphrase: "nothex" },
+    { accountKey: "nothex" },
+    { version: 2, "message/message_0.db": 5 },
+    { version: 2, keys: { a: "" } },
+  ]) {
+    assert.equal(parseKeyRing(JSON.stringify(invalid)), null, JSON.stringify(invalid));
+  }
+});
+
+test("importKeyRing accepts a P0 passphrase-only ring without inventing db keys", async () => {
+  const h = createHarness();
+  h.state.readFileText = JSON.stringify({ version: 2, accountKey: KEY_HEX });
+  assert.deepEqual(await h.controller.importKeyRing(), { version: 2, keyCount: 0 });
+  await h.controller.chooseRoot();
+  const status = await h.controller.connect();
+  assert.equal(status.state, "connected");
+  const start = h.supervisor.events.find(([name]) => name === "startCandidate");
+  assert.deepEqual(start[1].keyRing, { version: 2, passphrase: KEY_HEX, keys: {} });
 });
 
 test("a cancelled key-ring picker keeps the previous staged key ring", async () => {

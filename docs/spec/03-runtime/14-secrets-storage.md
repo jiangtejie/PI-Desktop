@@ -198,7 +198,8 @@ The P1-A WeChat connection stores its imported key material through the same
 generic encrypted Host store:
 
 - `secret:app:wechat-key-ring-<generation>` — the imported `wdecode` key ring
-  (v1 or v2) exactly as selected.
+  (v1 or v2 envelope, or a P0 passphrase-only or legacy flat map normalized
+  to the same `{ version, passphrase?, keys }` shape).
 - `secret:app:wechat-image-keys-<generation>` — `{ "xorKey": <number>,
   "aesKey": "<16 chars>" }` when the user imports image keys.
 

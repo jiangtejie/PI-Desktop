@@ -46,11 +46,22 @@ function readJsonFile(envName) {
   return parsed;
 }
 
+/** The passphrase aliases the P0 tooling and key-ring normalizer accept. */
+const PASSPHRASE_FIELDS = ["passphrase", "accountKey", "account_key", "passphraseHex"];
+
 /** Every secret string we must never print or echo into a result. */
 function secretValues(keyRing, imageKeys) {
   const values = [];
-  if (typeof keyRing?.passphrase === "string") values.push(keyRing.passphrase);
+  for (const field of PASSPHRASE_FIELDS) {
+    const value = keyRing?.[field];
+    if (typeof value === "string") values.push(value);
+  }
   for (const value of Object.values(keyRing?.keys ?? {})) {
+    if (typeof value === "string") values.push(value);
+  }
+  // A legacy flat map has no `keys` object; every non-metadata entry is a key.
+  for (const [label, value] of Object.entries(keyRing ?? {})) {
+    if (label === "version" || label === "keys" || PASSPHRASE_FIELDS.includes(label)) continue;
     if (typeof value === "string") values.push(value);
   }
   if (typeof imageKeys?.aesKey === "string") values.push(imageKeys.aesKey);

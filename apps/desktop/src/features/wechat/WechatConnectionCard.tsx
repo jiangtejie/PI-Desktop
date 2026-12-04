@@ -288,7 +288,10 @@ export function WechatConnectionCard({
                   staged.root !== null ||
                   staged.keyRing !== null ||
                   staged.imageKeys ? (
-                    <Button variant="ghost" disabled={disabled} onClick={onCancel ?? NOOP}>
+                    // The same escape hatch as the verifying branch: a connect
+                    // in flight may still be showing the previous snapshot, so
+                    // busy must not disable Cancel here either.
+                    <Button variant="ghost" disabled={unsupported} onClick={onCancel ?? NOOP}>
                       {t("wechat.connection.cancel")}
                     </Button>
                   ) : null}

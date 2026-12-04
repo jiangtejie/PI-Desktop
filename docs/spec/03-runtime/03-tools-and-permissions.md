@@ -252,10 +252,11 @@ ToolSearch-deferred:
 - Tools are declared regardless of connection state. Calls fail closed with a
   stable `WECHAT_NOT_CONNECTED` / `WECHAT_*` code and point the user to
   Settings → WeChat. Results never carry key material or a path outside the
-  selected root, and error results never carry a message body.
+  selected root, and error results never carry message text.
   `wechat_get_messages` intentionally returns bounded message text by design
   (§5 in the P1-A data-path spec), so its model-facing result is the one place
-  message content is allowed to cross this boundary.
+  message text is allowed to cross this boundary. Image thumbnails returned by
+  `wechat_get_media` are bounded media payloads, not message text.
 
 ## 3. Common Tool Constraints
 

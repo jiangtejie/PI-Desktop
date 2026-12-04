@@ -238,6 +238,60 @@ test("every WeChat status code has localized copy in every shipped catalog", () 
   }
 });
 
+test("a busy connect never disables the user-visible Cancel", async () => {
+  const staged = {
+    root: "D:\\WeChat\\account",
+    keyRing: { version: 2, keyCount: 20 },
+    imageKeys: false,
+  };
+  await withWechatRender((render) => {
+    // The flow is verifying while the last status snapshot still says
+    // disconnected: Connect is disabled, but Cancel must remain actionable.
+    const busyConnect = render(
+      { state: "disconnected", configured: false, platformSupported: true },
+      { busy: true, staged, consentChecked: true, onCancel: () => undefined },
+    );
+    assert.match(busyConnect, /<button[^>]*>Cancel/, "a busy connect still renders Cancel");
+    assert.doesNotMatch(
+      busyConnect,
+      /<button[^>]*disabled[^>]*>Cancel/,
+      "busy disables the other actions, not the staged Cancel",
+    );
+    assert.match(busyConnect, /<button[^>]*disabled[^>]*>Connect WeChat/);
+
+    const verifyingStaging = render(
+      { state: "verifying", configured: false, platformSupported: true },
+      { busy: true, staged, onCancel: () => undefined },
+    );
+    assert.match(verifyingStaging, /<button[^>]*>Cancel/);
+    assert.doesNotMatch(verifyingStaging, /<button[^>]*disabled[^>]*>Cancel/);
+
+    const verifyingDetails = render(
+      { state: "verifying", configured: true, platformSupported: true },
+      { busy: true, onCancel: () => undefined },
+    );
+    assert.match(verifyingDetails, /<button[^>]*>Cancel/);
+    assert.doesNotMatch(verifyingDetails, /<button[^>]*disabled[^>]*>Cancel/);
+  });
+
+  // Every Cancel render site is wired to the card's callback, and the page
+  // forwards that callback to the flow's cancel.
+  const card = await readFile(
+    new URL("../src/features/wechat/WechatConnectionCard.tsx", import.meta.url),
+    "utf8",
+  );
+  assert.equal(
+    (card.match(/onClick=\{onCancel \?\? NOOP\}/g) ?? []).length,
+    3,
+    "every Cancel button invokes the cancel callback",
+  );
+  const page = await readFile(
+    new URL("../src/features/wechat/WechatSettingsPage.tsx", import.meta.url),
+    "utf8",
+  );
+  assert.match(page, /onCancel=\{\(\) => void flow\.cancel\(\)\}/);
+});
+
 test("cancel stays available for any staged selection and while replacing", async () => {
   await withWechatRender((render) => {
     const disconnected = render({ state: "disconnected", configured: false, platformSupported: true });

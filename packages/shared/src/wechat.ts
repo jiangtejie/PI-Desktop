@@ -3,9 +3,11 @@
  *
  * Shared by host-core's native WeChat tool family, the Electron Main
  * connection controller and tools executor, and the Settings -> WeChat
- * renderer. Key material and message content never cross this surface: the
- * renderer receives connection status and key counts only, while the model
- * receives the bounded tool payloads described in the P1-A data-path spec.
+ * renderer. Key material never crosses this surface: the Settings renderer
+ * receives connection status and metadata only (key counts, versions, and
+ * coverage). Bounded message text is confined to the model-facing tool
+ * payload described in the P1-A data-path spec; no key value is returned to
+ * the renderer or the model.
  */
 
 export type WechatSessionKind = "group" | "direct" | "official";

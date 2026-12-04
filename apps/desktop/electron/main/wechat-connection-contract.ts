@@ -207,14 +207,86 @@ export function candidateErrorCode(error: unknown): WechatToolErrorCode {
   }
 }
 
-function isKeyRingDocument(value: unknown): value is WechatKeyRing {
-  if (!isRecord(value)) return false;
-  if (value.version !== 1 && value.version !== 2) return false;
-  if (value.passphrase !== undefined && typeof value.passphrase !== "string") return false;
-  if (!isRecord(value.keys)) return false;
-  const entries = Object.entries(value.keys);
-  if (entries.length === 0) return false;
-  return entries.every(([, key]) => typeof key === "string" && key.length > 0);
+const KEY_RING_PASSPHRASE_FIELDS = [
+  "passphrase",
+  "accountKey",
+  "account_key",
+  "passphraseHex",
+] as const;
+const KEY_RING_HEX_PATTERN = /^[0-9a-fA-F]{64}$/;
+
+/**
+ * The canonical or aliased account passphrase.
+ *
+ * A canonical `passphrase` of the wrong type makes the document invalid (the
+ * typed import has always rejected it); every other unusable value is simply
+ * not a key layer, matching the service normalizer.
+ */
+function readKeyRingPassphrase(value: Record<string, unknown>): {
+  passphrase?: string;
+  invalid: boolean;
+} {
+  let passphrase: string | undefined;
+  for (const field of KEY_RING_PASSPHRASE_FIELDS) {
+    const candidate = value[field];
+    if (candidate === undefined) continue;
+    if (field === "passphrase" && typeof candidate !== "string") return { invalid: true };
+    if (typeof candidate === "string" && KEY_RING_HEX_PATTERN.test(candidate)) {
+      passphrase ??= candidate;
+    }
+  }
+  return { passphrase, invalid: false };
+}
+
+function keyRingFlatMapVersion(value: Record<string, unknown>): number {
+  return value.version === 2 ? 2 : 1;
+}
+
+/**
+ * Normalizes every key-ring document the P0 tooling wrote into one canonical
+ * `{ version, passphrase?, keys }`:
+ *
+ * - the P1-A typed envelope `{ version: 1|2, keys: {...}, passphrase? }`;
+ * - a passphrase-only ring whose `keys` is empty or absent and whose 64-hex
+ *   account key is stored under `passphrase` or the `accountKey` /
+ *   `account_key` / `passphraseHex` aliases;
+ * - the legacy flat map of `"<db label>": "<key>"` with no `keys` object.
+ *
+ * This mirrors `packages/wechat-data/src/key-ring.cjs`, so Settings accepts the
+ * files the service accepts. The desktop tests pin both parsers to the same
+ * answer for every accepted shape. Unlike the shallow service normalizer, the
+ * typed import still rejects entries that cannot be a key string.
+ */
+function normalizeKeyRingDocument(value: unknown): WechatKeyRing | null {
+  if (!isRecord(value)) return null;
+  const { passphrase, invalid } = readKeyRingPassphrase(value);
+  if (invalid) return null;
+  if (Object.prototype.hasOwnProperty.call(value, "keys")) {
+    if (value.version !== 1 && value.version !== 2) return null;
+    if (!isRecord(value.keys)) return null;
+    const entries = Object.entries(value.keys);
+    if (!entries.every(([, key]) => typeof key === "string" && key.length > 0)) return null;
+    const keys = value.keys as Record<string, string>;
+    if (entries.length > 0) {
+      return passphrase === undefined
+        ? { version: value.version, keys }
+        : { version: value.version, passphrase, keys };
+    }
+    return passphrase === undefined ? null : { version: value.version, passphrase, keys: {} };
+  }
+  const keys: Record<string, string> = {};
+  for (const [label, key] of Object.entries(value)) {
+    if (label === "version" || (KEY_RING_PASSPHRASE_FIELDS as readonly string[]).includes(label)) {
+      continue;
+    }
+    if (typeof key !== "string" || key.length === 0) return null;
+    keys[label] = key;
+  }
+  const version = keyRingFlatMapVersion(value);
+  if (Object.keys(keys).length > 0) {
+    return passphrase === undefined ? { version, keys } : { version, passphrase, keys };
+  }
+  return passphrase === undefined ? null : { version, passphrase, keys };
 }
 
 export function parseKeyRing(text: string): WechatKeyRing | null {
@@ -224,7 +296,7 @@ export function parseKeyRing(text: string): WechatKeyRing | null {
   } catch {
     return null;
   }
-  return isKeyRingDocument(parsed) ? parsed : null;
+  return normalizeKeyRingDocument(parsed);
 }
 
 function isImageKeysDocument(value: unknown): value is WechatImageKeys {

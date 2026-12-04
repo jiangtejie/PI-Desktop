@@ -88,9 +88,9 @@ PATH="/tmp/pi-pnpm-shim:$PATH" pnpm --filter @pi-desktop/desktop exec electron-b
 ```
 
 The debug host copy is a local S9 shortcut. A release package still
-needs the release host build. The staging script requires the S2
-harness `node_modules`; run `npm install` in
-`spikes/wechat-data-service` first if it is missing.
+needs the release host build. The staging script also required the S2
+harness `node_modules`; `npm install` in `spikes/wechat-data-service`
+was needed when it was missing.
 
 Record the reason whenever `pnpm install` or a native rebuild is needed:
 the host environment is missing a dependency or is incompatible.
@@ -172,7 +172,7 @@ The service uses the vendored MIT `wdecode` reader; the key-ring and
 account paths stay outside the repository and no titles or message
 content are printed. `keys.status` runs the page-1 HMAC preflight for
 all databases and fails closed when session/contact/message keys are
-not verified. `pnpm install --ignore-scripts` installs the reader
+not verified. `pnpm install --ignore-scripts` installed the reader
 dependencies (`fzstd`, `exceljs`, `silk-wasm`). The fixture gate above
 remains the default regression.
 
