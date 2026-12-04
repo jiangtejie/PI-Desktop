@@ -100,8 +100,9 @@ wxids, or keys were printed or committed.
 
 Evidence:
 
-- Key ring: version 1, 19 per-database derived keys, including
-  `session/session.db` and `message/message_0.db`.
+- Key ring: version 2, 20 per-database derived keys, 20/20 DB labels
+  covered, no account passphrase (dbkey layer). This matches the
+  `replication-prompt.md` 4.2.0.53 baseline.
 - `session.db`: page-1 HMAC passed; 21 pages; `SessionTable` 52 rows;
   `Name2Id` 38; unread list 19.
 - `message/message_0.db`: 151 pages plus 8 WAL frames applied;
@@ -116,11 +117,29 @@ Evidence:
   `serverId` to `getMessagesData`.
 - Service acceptance:
   `PASS S3-real {"sessions":20,"messages":20,"textMessages":18,"kinds":["text","other"]}`.
+  The acceptance was rerun with the v2 key ring and still passes.
 - UI comparison: a 17-message private-chat sample (the readable set for
   that session) matched the WeChat UI by time, sender, and type
   (9 text plus emoji/image/system; first 09:47:37, last 17:56:09). The
   user confirmed the match; the contact name and content are withheld.
 - Fixture regression: `PASS S5/S6/S8 ...` still passes.
+
+Key-reading alignment with `replication-prompt.md`:
+
+- Aligned at the key-ring and decryption layer: the vendored
+  `dbKeys`/`dbUtils`/`sqlcipher`/`wal` modules implement the page
+  layout, PBKDF2/HMAC constants, per-DB key resolution, WAL validation,
+  and page-1 verification described by Phases 6-8. The current key ring
+  is v2 with 20/20 coverage and no passphrase, matching the 4.2.0.53
+  baseline.
+- The key-acquisition layer (Config.Cipher memory scan, Phases 1-6) is
+  not inside the data service. The external MIT `wdecode` CLI produces
+  the key ring. Use its default Config.Cipher scan; do not use hook or
+  injection, which the replication prompt prohibits.
+- Remaining gaps: automated preflight/re-verification of cached keys;
+  surfacing partial/missing DB coverage instead of silently skipping
+  message DBs; moving the spike key-file path into host secrets with
+  explicit consent; and the separate image-key chain for S4.
 
 Limitations:
 

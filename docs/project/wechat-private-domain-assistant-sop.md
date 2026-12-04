@@ -162,6 +162,23 @@ S3 UI comparison: a 17-message private sample (the readable set for
 that session) matched the WeChat UI by time, sender, and type and was
 confirmed by the user. The contact name and content are withheld.
 
+Key-ring alignment with `replication-prompt.md`:
+
+- Current key ring: version 2, 20 per-database keys, 20/20 `.db`
+  labels, no passphrase (dbkey layer). This matches the prompt's
+  4.2.0.53 baseline.
+- Aligned: the vendored `dbKeys`/`dbUtils`/`sqlcipher`/`wal` modules
+  implement the page layout, PBKDF2/HMAC constants, per-DB resolution,
+  WAL validation, and page-1 verification from Phases 6-8.
+- Key acquisition stays outside the data service. Use the MIT
+  `wdecode` default Config.Cipher scan; do not use hook or injection,
+  which the replication prompt prohibits.
+- Remaining improvements: preflight and re-verify cached keys with
+  `matched/total/missing` status; surface partial message-DB coverage
+  instead of silently skipping; move the spike key-file path into host
+  secrets with explicit consent; and implement the separate image-key
+  chain for S4.
+
 Real-account verification (S3, external MIT `wdecode` CLI):
 
 ```bash
@@ -225,6 +242,7 @@ Next:
 | S3 external real-account verification | Authorized test account + key ring | PASS (`wdecode`) |
 | S3 data-service integration | Real sessions/messages via vendored `wdecode` | PASS |
 | S3 UI comparison | 17-message private sample vs WeChat UI | PASS (user-confirmed) |
+| Key-ring preflight and coverage status | Re-verify labels; report matched/total/missing | Next |
 | S4 parse and media | Media path | Next |
 | S7 performance | Reference data | Next |
 | S9 real-mode packaging + clean VM | Reader deps + release installer + clean VM | Pending |
@@ -244,7 +262,7 @@ Next:
 | `extraResources` drops nested `node_modules` | Stage the native module under `vendor/` and use the service fallback |
 | electron-builder EPERM renaming `win-unpacked.tmp` | Use a short external output path (`-c.directories.output=D:/pi-s9-release-2`) |
 | Packaging downloads Electron | Set `ELECTRON_MIRROR=https://cdn.npmmirror.com/binaries/electron/` |
-| Key ring is version 1 | Supported; labels such as `session/session.db` resolve by suffix |
+| Key ring is version 1 or 2 | Both are supported; the current ring is v2 with 20/20 labels; labels resolve by suffix |
 | WAL frames are reported as applied | Expected for a live WeChat database; the tool merges them before SQLite reads |
 | Vendor dist fails with `Cannot find module './fsUtils'` | Keep the vendored `package.json` with `"type": "commonjs"` so the dist is not treated as ESM |
 | `node:sqlite` ExperimentalWarning | Expected on this Node runtime; the reader works |
@@ -276,3 +294,8 @@ Next:
 - 2026-12-04: S3 closed. A 17-message private sample matched the WeChat
   UI by time, sender, and type and was confirmed by the user. S4/S7 and
   real-mode packaging remain pending.
+- 2026-12-04: Key-ring alignment review against `replication-prompt.md`:
+  current ring v2/20/20, no passphrase; consumption/decryption phase
+  aligned; acquisition remains external and hook-free. Preflight,
+  partial-coverage reporting, and host-secret storage are the next
+  improvements.
