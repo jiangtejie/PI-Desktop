@@ -3,9 +3,10 @@ const path = require("node:path");
 
 /**
  * Adapter around the vendored MIT `wdecode` reader (see ../vendor/wx-decode).
- * It loads a local key ring once, verifies every database's page-1 HMAC, and
- * exposes session/message reads against the user-selected `db_storage`.
- * Read-only; keys never leave this process or enter logs.
+ * It receives the key ring and image keys in memory from `connection.connect`,
+ * verifies every database's page-1 HMAC, and exposes session/message reads
+ * against the user-selected `db_storage`. Read-only; keys never leave this
+ * process, are never written to disk, and never enter logs.
  */
 const vendorDist = path.join(__dirname, "../vendor/wx-decode/dist");
 const dbKeys = require(path.join(vendorDist, "dbKeys.js"));
@@ -15,16 +16,12 @@ const dbExplorer = require(path.join(vendorDist, "dbExplorer.js"));
 const mediaIndex = require(path.join(vendorDist, "mediaIndex.js"));
 const dat = require(path.join(vendorDist, "dat.js"));
 
-let loadedKeysFile = null;
-let loadedKeysSignature = null;
-let loadedKeysVersion = null;
 let cachedOptions = null;
 let cachedPreflight = null;
 let cachedPreflightSignature = null;
 let mediaIndexCache = null;
 let mediaIndexAccount = null;
-let loadedImageKeysFile = null;
-let loadedImageKeysSignature = null;
+let keyRingVersion = null;
 let imageKeys = null;
 
 function realError(code, message) {
@@ -62,54 +59,32 @@ function fileSignature(file) {
   }
 }
 
-function loadKeyFile(keysFile) {
-  const resolvedKeys = keysFile ? path.resolve(keysFile) : "";
-  if (!resolvedKeys || !fs.existsSync(resolvedKeys)) {
-    throw realError("WECHAT_KEY_INVALID", "key ring file was not found");
-  }
-  const stat = fs.statSync(resolvedKeys);
-  const signature = `${stat.size}:${stat.mtimeMs}`;
-  if (loadedKeysFile === resolvedKeys && loadedKeysSignature === signature) {
-    return;
-  }
-
-  let version = 1;
-  try {
-    version = Number(JSON.parse(fs.readFileSync(resolvedKeys, "utf8")).version ?? 1);
-  } catch {
-    throw realError("WECHAT_KEY_INVALID", "key ring could not be read");
-  }
-
+/** Apply the in-memory key ring; never write it to disk. */
+function configure({ dataRoot, keyRing, imageKeys: nextImageKeys } = {}) {
+  const dbStoragePath = resolveDbStorage(dataRoot);
   dbKeys.resetKeyMap();
-  let count = 0;
-  try {
-    count = dbKeys.loadKeyMapFile(resolvedKeys);
-  } catch {
-    throw realError("WECHAT_KEY_INVALID", "key ring could not be loaded");
+  if (keyRing && typeof keyRing.passphrase === "string" && keyRing.passphrase) {
+    dbKeys.setAccountPassphrase(keyRing.passphrase);
   }
+  const count = dbKeys.registerKeyMap(keyRing?.keys ?? {});
   if (!count) {
     throw realError("WECHAT_KEY_INVALID", "key ring is empty");
   }
-
-  loadedKeysFile = resolvedKeys;
-  loadedKeysSignature = signature;
-  loadedKeysVersion = version;
+  cachedOptions = {
+    dbStoragePath,
+    keyHex: "",
+    myWxid: accountWxid(dbStoragePath),
+    useCache: true,
+  };
   cachedPreflight = null;
   cachedPreflightSignature = null;
+  keyRingVersion = Number(keyRing?.version ?? 1);
+  imageKeys = nextImageKeys ?? null;
 }
 
-function init(root, keysFile) {
-  const dbStoragePath = resolveDbStorage(root);
-  loadKeyFile(keysFile);
-  if (!cachedOptions || cachedOptions.dbStoragePath !== dbStoragePath) {
-    cachedOptions = {
-      dbStoragePath,
-      keyHex: "",
-      myWxid: accountWxid(dbStoragePath),
-      useCache: true,
-    };
-    cachedPreflight = null;
-    cachedPreflightSignature = null;
+function init() {
+  if (!cachedOptions) {
+    throw realError("WECHAT_NOT_CONNECTED", "wechat data service is not configured");
   }
   return cachedOptions;
 }
@@ -135,7 +110,8 @@ function preflight(options) {
 
   const files = dbSession.listAllDbFiles(opts.dbStoragePath);
   const dbSignature = files.map(fileSignature).join("|");
-  const signature = `${loadedKeysSignature}|${opts.dbStoragePath}|${dbSignature}`;
+  const keySignature = `${dbKeys.keyLayer()}:${dbKeys.keyMapSize()}`;
+  const signature = `${keySignature}|${opts.dbStoragePath}|${dbSignature}`;
   if (cachedPreflight && cachedPreflightSignature === signature) {
     return cachedPreflight;
   }
@@ -219,43 +195,20 @@ function status() {
   return {
     mode: "real",
     configured: true,
-    keyRingVersion: loadedKeysVersion,
+    keyRingVersion,
     coverage,
   };
 }
 
-async function listSessions(options) {
-  return dbExplorer.getSessionsData(options);
+async function listSessions(limit) {
+  const options = init();
+  const rows = await dbExplorer.getSessionsData(options);
+  return Number.isFinite(limit) ? rows.slice(0, limit) : rows;
 }
 
-async function listMessages(options, sessionId, limit) {
+async function listMessages(sessionId, limit) {
+  const options = init();
   return dbExplorer.getMessagesData(options, sessionId, limit);
-}
-
-function loadImageKeys() {
-  const file = process.env.PI_WECHAT_IMAGE_KEYS_FILE || "";
-  if (!file) return null;
-  const resolved = path.resolve(file);
-  if (!fs.existsSync(resolved)) {
-    throw realError("WECHAT_IMAGE_KEY_REQUIRED", "image key file was not found");
-  }
-  const signature = fileSignature(resolved);
-  if (loadedImageKeysFile === resolved && loadedImageKeysSignature === signature) {
-    return imageKeys;
-  }
-  let parsed;
-  try {
-    parsed = JSON.parse(fs.readFileSync(resolved, "utf8"));
-  } catch {
-    throw realError("WECHAT_IMAGE_KEY_REQUIRED", "image key file could not be read");
-  }
-  if (typeof parsed?.xorKey !== "number" || typeof parsed?.aesKey !== "string") {
-    throw realError("WECHAT_IMAGE_KEY_REQUIRED", "image key file is incomplete");
-  }
-  imageKeys = { xorKey: parsed.xorKey, aesKey: parsed.aesKey };
-  loadedImageKeysFile = resolved;
-  loadedImageKeysSignature = signature;
-  return imageKeys;
 }
 
 function getMediaIndex(options) {
@@ -283,14 +236,11 @@ function datHint(descriptor) {
 }
 
 function mediaImage(descriptor) {
-  const keys = loadImageKeys();
+  const keys = imageKeys;
   if (!keys) {
     throw realError("WECHAT_IMAGE_KEY_REQUIRED", "image keys are not configured");
   }
-  const options = cachedOptions;
-  if (!options) {
-    throw realError("WECHAT_NOT_CONNECTED", "wechat data service is not initialized");
-  }
+  const options = init();
   const hint = datHint(descriptor);
   if (!hint) {
     throw realError("WECHAT_MEDIA_UNAVAILABLE", "image media hint was not found");
@@ -412,10 +362,7 @@ async function readVoiceData(options, descriptor) {
 }
 
 async function mediaVoice(descriptor) {
-  const options = cachedOptions;
-  if (!options) {
-    throw realError("WECHAT_NOT_CONNECTED", "wechat data service is not initialized");
-  }
+  const options = init();
   const raw = await readVoiceData(options, descriptor);
   let silkWasm;
   try {
@@ -445,6 +392,7 @@ async function mediaVoice(descriptor) {
 }
 
 module.exports = {
+  configure,
   init,
   preflight,
   status,
