@@ -116,7 +116,7 @@ Evidence:
   are not included. A local patch adds `createTime`, `localId`, and
   `serverId` to `getMessagesData`.
 - Service acceptance:
-  `PASS S3-real {"sessions":20,"messages":20,"textMessages":18,"kinds":["text","other"]}`.
+  `PASS S3-real {"sessions":20,"messages":20,"textMessages":18,"kinds":["text","other"],"key":{"layer":"db-keys","matched":20,"total":20,"version":2}}`.
   The acceptance was rerun with the v2 key ring and still passes.
 - UI comparison: a 17-message private-chat sample (the readable set for
   that session) matched the WeChat UI by time, sender, and type
@@ -136,10 +136,15 @@ Key-reading alignment with `replication-prompt.md`:
   not inside the data service. The external MIT `wdecode` CLI produces
   the key ring. Use its default Config.Cipher scan; do not use hook or
   injection, which the replication prompt prohibits.
-- Remaining gaps: automated preflight/re-verification of cached keys;
-  surfacing partial/missing DB coverage instead of silently skipping
-  message DBs; moving the spike key-file path into host secrets with
-  explicit consent; and the separate image-key chain for S4.
+- Preflight and coverage status are implemented: `keys.status` verifies
+  every DB's page-1 HMAC, re-verifies when the key ring or DB files
+  change, reports layer/matched/total/missing/invalid/skipped, and
+  fails closed for session/contact/message. Sessions/messages include
+  the coverage; an empty message page with partial message coverage
+  returns `WECHAT_KEY_PARTIAL`.
+- Remaining gaps: moving the spike key-file path into host secrets with
+  explicit consent; real-mode packaging; and the separate image-key
+  chain for S4.
 
 Limitations:
 

@@ -151,12 +151,15 @@ PI_S3_KEYS_FILE=<key-ring.json> \
 node spikes/wechat-data-service/accept-s3.mjs
 ```
 
-Expected: `PASS S3-real {"sessions":20,"messages":20,...}`. The
-service uses the vendored MIT `wdecode` reader; the key-ring and
+Expected:
+`PASS S3-real {"sessions":20,"messages":20,...,"key":{"layer":"db-keys","matched":20,"total":20,"version":2}}`.
+The service uses the vendored MIT `wdecode` reader; the key-ring and
 account paths stay outside the repository and no titles or message
-content are printed. `pnpm install --ignore-scripts` installs the
-reader dependencies (`fzstd`, `exceljs`, `silk-wasm`). The fixture gate
-above remains the default regression.
+content are printed. `keys.status` runs the page-1 HMAC preflight for
+all databases and fails closed when session/contact/message keys are
+not verified. `pnpm install --ignore-scripts` installs the reader
+dependencies (`fzstd`, `exceljs`, `silk-wasm`). The fixture gate above
+remains the default regression.
 
 S3 UI comparison: a 17-message private sample (the readable set for
 that session) matched the WeChat UI by time, sender, and type and was
@@ -173,10 +176,14 @@ Key-ring alignment with `replication-prompt.md`:
 - Key acquisition stays outside the data service. Use the MIT
   `wdecode` default Config.Cipher scan; do not use hook or injection,
   which the replication prompt prohibits.
-- Remaining improvements: preflight and re-verify cached keys with
-  `matched/total/missing` status; surface partial message-DB coverage
-  instead of silently skipping; move the spike key-file path into host
-  secrets with explicit consent; and implement the separate image-key
+- Preflight and coverage status are implemented: `keys.status` verifies
+  every DB's page-1 HMAC, re-verifies when the key ring or DB files
+  change, reports `layer/matched/total/missing/invalid/skipped`, and
+  fails closed for session/contact/message. Sessions/messages include
+  coverage; an empty message page with partial message coverage returns
+  `WECHAT_KEY_PARTIAL`.
+- Remaining improvements: move the spike key-file path into host secrets
+  with explicit consent; real-mode packaging; and the separate image-key
   chain for S4.
 
 Real-account verification (S3, external MIT `wdecode` CLI):
@@ -242,7 +249,7 @@ Next:
 | S3 external real-account verification | Authorized test account + key ring | PASS (`wdecode`) |
 | S3 data-service integration | Real sessions/messages via vendored `wdecode` | PASS |
 | S3 UI comparison | 17-message private sample vs WeChat UI | PASS (user-confirmed) |
-| Key-ring preflight and coverage status | Re-verify labels; report matched/total/missing | Next |
+| Key-ring preflight and coverage status | Page-1 HMAC for all DBs; fail closed on required DBs | PASS (20/20, v2) |
 | S4 parse and media | Media path | Next |
 | S7 performance | Reference data | Next |
 | S9 real-mode packaging + clean VM | Reader deps + release installer + clean VM | Pending |
@@ -296,6 +303,8 @@ Next:
   real-mode packaging remain pending.
 - 2026-12-04: Key-ring alignment review against `replication-prompt.md`:
   current ring v2/20/20, no passphrase; consumption/decryption phase
-  aligned; acquisition remains external and hook-free. Preflight,
-  partial-coverage reporting, and host-secret storage are the next
-  improvements.
+  aligned; acquisition remains external and hook-free.
+- 2026-12-04: Key preflight implemented: `keys.status` verifies every
+  DB's page-1 HMAC (20/20, v2), reports coverage, and fails closed for
+  session/contact/message. Host-secret storage, real-mode packaging,
+  and image keys remain.
