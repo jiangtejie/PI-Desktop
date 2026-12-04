@@ -1,6 +1,6 @@
 # WeChat Private-Domain Assistant — P0 Spike Report
 
-- Status: Partial (S1-S6, S8, and local S9 complete; S3/S4/S7 and clean-VM S9 pending)
+- Status: Partial (S1-S6, S8, local S9, and S3 external verification complete; S3 service integration, S4/S7, and clean-VM S9 pending)
 - Date: 2026-12-04
 - Spec: [P0 specification](../spec/01-product/04-wechat-private-domain-assistant.md)
 - ADR: [ADR 0348](../adr/0348-wechat-data-service-ownership.md)
@@ -9,7 +9,7 @@
 
 ## 1. Summary
 
-S1, S2, S5, S6, S8, and the local S9 package pass. The fixture path is proven end to end
+S1, S2, S3 (external verification), S5, S6, S8, and the local S9 package pass. The fixture path is proven end to end
 between the renderer, Main, and a data-service utility process; the
 fixture agent tool is registered and executable; and the data service
 enforces a read-only, realpath-contained root scope.
@@ -35,9 +35,15 @@ native prebuild, the built-in spike plugin, the host binary, and the
 sidecar bundle. The packaged executable passes the same S5/S6/S8 gate;
 clean-VM validation remains pending.
 
-S3, S4, S7, and clean-VM S9 remain pending on an authorized test
-account and data directory, media handling, and a clean-VM package run.
-No WeChat data was read for this report.
+S3: the authorized test account's local key ring unlocked `session.db`
+and `message_0.db`. The read returned 52 sessions and 584 messages,
+and the latest session time matched the message received during the
+check. This used the user's MIT `wdecode` tool; the data-service
+integration is still pending.
+
+S3 service integration, S4, S7, and clean-VM S9 remain pending on
+media handling, service wiring, and a clean-VM package run. No message
+content, session titles, wxids, or keys are included in this report.
 
 ## 2. S1 — Fork baseline boots on Electron 43
 
@@ -77,9 +83,40 @@ process loaded and queried it without a native rebuild.
 ```
 
 This retires the ABI and rebuild risk for this module. It does not prove
-installer packaging (S9) or encrypted WeChat database opens (S3).
+installer packaging (S9) or the data-service integration of encrypted
+WeChat database opens (S3).
 
-## 4. S5 — IPC vertical slice
+## 4. S3 — Real-account verification
+
+Result: **partial pass: discovery, key verification, and database reads
+work with the authorized test account; data-service integration is
+pending**.
+
+The test account runs on WeChat 4.2.0.53. The user's MIT `wdecode` CLI
+(`jiangtejie/wx-decode`) was used read-only; no message content, titles,
+wxids, or keys were printed or committed.
+
+Evidence:
+
+- Key ring: version 1, 19 per-database derived keys, including
+  `session/session.db` and `message/message_0.db`.
+- `session.db`: page-1 HMAC passed; 21 pages; `SessionTable` 52 rows;
+  `Name2Id` 38; unread list 19.
+- `message/message_0.db`: 151 pages plus 8 WAL frames applied;
+  13 `Msg_*` tables; 584 messages.
+- The most recent session timestamp was `2026-12-04T09:56:09Z`
+  (17:56 local), matching the message received during the check.
+
+Limitations:
+
+- Reads used the external `wdecode` tool plus read-only SQLite queries.
+  `packages/wechat-data` still serves fixture data; real-account service
+  integration and a 20-message UI comparison are pending.
+- The key ring and decrypted copies live outside the repository under
+  the user's local profile. Decrypted copies must be cleaned after the
+  service integration.
+
+## 5. S5 — IPC vertical slice
 
 Result: **pass with fixture data**.
 
@@ -119,7 +156,7 @@ Limitations:
 - The IPC channels are spike-only and are removed when P1 introduces
   the host-owned `wechat` contract.
 
-## 5. S6 — Agent tool vertical slice
+## 6. S6 — Agent tool vertical slice
 
 Result: **pass with scope limit**.
 
@@ -168,7 +205,7 @@ exercise host-core `tools.execute` dispatch. The host-core `plugin_*`
 dispatch is existing PI behavior; a model-initiated call and the final
 host-owned `wechat` provider remain P1.
 
-## 6. S8 — Consent and path scope
+## 7. S8 — Consent and path scope
 
 Result: **pass, with one skipped host case**.
 
@@ -206,7 +243,7 @@ Limitation: the root is supplied by a spike environment variable, not
 the final consent UI. The path behavior is covered; the user-facing
 consent flow and the real WeChat root remain S3/P1 work.
 
-## 7. S9 — Packaged fixture service
+## 8. S9 — Packaged fixture service
 
 Result: **local unpacked pass; clean-VM validation pending**.
 
@@ -243,29 +280,29 @@ Limitations:
 - The native module is under `vendor/` because `extraResources` filtered
   a nested `node_modules` directory.
 
-## 8. Not run
+## 9. Not run
 
 | Item | Blocker |
 |---|---|
-| S3 discovery/key/decrypt/read | Authorized test account and data directory |
-| S4 parse and media rendering | S3 data plus a native media path |
-| S7 performance baseline | S3 reference data |
-| S9 clean-VM packaging | Installer with the service and prebuild |
+| S3 data-service integration | Wire verified real-account reads into `packages/wechat-data`; compare a 20-message sample with the UI |
+| S4 parse and media rendering | S3 service integration plus a media path |
+| S7 performance baseline | S3 service integration and reference data |
+| S9 clean-VM packaging | Release installer and clean VM |
 
-## 9. Go/no-go
+## 10. Go/no-go
 
-- S1/S2/S5/S6/S8 and local S9: **go**, with the S6, S8, and S9 scope
-  notes above.
-- S3/S4/S7 and clean-VM S9: pending the test account/data, media
-  handling, and a clean-VM release package.
-- ADR 0348 remains **Proposed** until S3/S4 confirm encrypted WeChat
-  access and clean-VM S9 confirms release packaging.
+- S1/S2/S3 external verification/S5/S6/S8/local S9: **go**, with the
+  S3, S6, S8, and S9 scope notes above.
+- S3 service integration, S4, S7, and clean-VM S9: pending service
+  wiring, media handling, and a clean-VM release package.
+- ADR 0348 remains **Proposed** until S3 service integration and
+  clean-VM S9 complete.
 
-## 10. Next steps
+## 11. Next steps
 
-1. Provide an authorized test WeChat account and data directory, then
-   run S3 and S4.
-2. Record the S7 measurement table from the reference profile.
+1. Wire the verified real-account reads into `packages/wechat-data` and
+   compare a 20-message sample with the WeChat UI.
+2. Run S4 media and S7 performance on the integrated service.
 3. Build the release host and run the installer on a clean VM; exercise
    signing and update metadata.
 4. Rerun the symlink-escape case on a host with symlink creation

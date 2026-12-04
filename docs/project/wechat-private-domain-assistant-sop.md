@@ -143,6 +143,18 @@ Expected: `PASS S5/S6/S8 {... "packaged":true}`. `PI_SPIKE_APP_EXE`
 launches the unpacked executable and uses its bundled host, sidecar,
 service, and plugin; no host environment override is set.
 
+Real-account verification (S3, external MIT `wdecode` CLI):
+
+```bash
+# Key ring and decrypted copies stay outside the repository.
+node bin/wdecode.js --keys <local-keyring.json> decrypt-db <session.db> <temp-out>
+node bin/wdecode.js --keys <local-keyring.json> decrypt-db <message_0.db> <temp-out>
+```
+
+Read only the schema and counts from the decrypted copies. Never print
+message content, titles, wxids, or key values. Version 1 and version 2
+key rings are supported; WAL frames are applied by the tool.
+
 Optional manual launch:
 
 ```bash
@@ -191,9 +203,10 @@ Next:
 | S6 fixture plugin tool | Fixture plugin | PASS (declaration + execution only) |
 | S8 consent and path scope | Service root implementation | PASS (symlink case skipped on this host) |
 | S9 unpacked packaging | Service + native module | PASS (local) |
-| S3 discovery/key/decrypt/read | Authorized test account and data | Blocked on input |
-| S4 parse and media | S3 data | Blocked on S3 |
-| S7 performance | S3 reference data | Blocked on S3 |
+| S3 external real-account verification | Authorized test account + key ring | PASS (`wdecode`) |
+| S3 data-service integration | Wire verified reads into `packages/wechat-data` | Next |
+| S4 parse and media | S3 service integration | Blocked on S3 integration |
+| S7 performance | S3 service integration + reference data | Blocked on S3 integration |
 | S9 clean-VM packaging | Release installer + clean VM | Pending |
 
 ## 9. Troubleshooting
@@ -211,11 +224,15 @@ Next:
 | `extraResources` drops nested `node_modules` | Stage the native module under `vendor/` and use the service fallback |
 | electron-builder EPERM renaming `win-unpacked.tmp` | Use a short external output path (`-c.directories.output=D:/pi-s9-release-2`) |
 | Packaging downloads Electron | Set `ELECTRON_MIRROR=https://cdn.npmmirror.com/binaries/electron/` |
+| Key ring is version 1 | Supported; labels such as `session/session.db` resolve by suffix |
+| WAL frames are reported as applied | Expected for a live WeChat database; the tool merges them before SQLite reads |
 
 ## 10. Security rules
 
 - Fixture data only until an authorized test account is provided.
 - Do not commit keys, real contacts, message bodies, or media.
+- Key rings and decrypted database copies stay outside the repository;
+  delete decrypted copies after the step that needed them.
 - Read-only in P0; no sending.
 - No background network egress; AI calls remain PI providers only.
 - Windows-only WeChat capability; other platforms show an explicit
@@ -228,3 +245,6 @@ Next:
   symlink-escape case is skipped on this host.
 - 2026-12-04: S9 local unpacked packaging and packaged acceptance;
   clean-VM and release-host validation remain pending.
+- 2026-12-04: S3 real-account verification with the MIT `wdecode` CLI;
+  key ring, session/message counts, and recent-session time verified.
+  Data-service integration remains pending.
