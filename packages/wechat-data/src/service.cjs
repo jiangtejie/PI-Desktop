@@ -5,8 +5,19 @@
  * This is spike code, not a production data path. The real service will open
  * WeChat databases read-only and own a rebuildable metadata/index store.
  */
-const Database = require("better-sqlite3-multiple-ciphers");
+const path = require("node:path");
 const scope = require("./scope.cjs");
+
+function loadDatabase() {
+  try {
+    return require("better-sqlite3-multiple-ciphers");
+  } catch (error) {
+    if (error?.code !== "MODULE_NOT_FOUND") throw error;
+    return require(path.join(__dirname, "../vendor/better-sqlite3-multiple-ciphers"));
+  }
+}
+
+const Database = loadDatabase();
 
 const dataRoot = process.env.PI_WECHAT_DATA_ROOT || "";
 const db = new Database(":memory:");

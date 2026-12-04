@@ -24,6 +24,7 @@ function resolveServiceEntry(): string {
       "../../../../packages/wechat-data/src/service.cjs",
     ),
     join(process.resourcesPath || "", "wechat-data/service.cjs"),
+    join(process.resourcesPath || "", "wechat-data/src/service.cjs"),
   ];
   for (const candidate of candidates) {
     if (candidate && existsSync(candidate)) return candidate;

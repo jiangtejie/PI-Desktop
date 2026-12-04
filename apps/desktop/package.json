@@ -150,6 +150,10 @@
       {
         "from": "resources/models.dev",
         "to": "models.dev"
+      },
+      {
+        "from": "resources/wechat-data",
+        "to": "wechat-data"
       }
     ],
     "mac": {

@@ -59,3 +59,4 @@ electron.vite.config.*.mjs
 
 .playwright-cli
 worktrees
+apps/desktop/resources/wechat-data/

@@ -36,25 +36,28 @@ function firstExisting(candidates) {
   return candidates.find((candidate) => candidate && existsSync(candidate)) ?? null;
 }
 
-const electron =
-  process.env.PI_SPIKE_ELECTRON ??
-  firstExisting([
-    path.join(appDir, "node_modules/electron/dist", electronName),
-    path.join(primaryRoot, "apps/desktop/node_modules/electron/dist", electronName),
-  ]);
-const hostBin =
-  process.env.PI_SPIKE_HOST_BIN ??
-  firstExisting([
-    path.join(spikeRoot, "target/debug", hostName),
-    path.join(primaryRoot, "target/debug", hostName),
-  ]);
+const packagedExe = process.env.PI_SPIKE_APP_EXE ?? null;
+const electron = packagedExe
+  ? null
+  : process.env.PI_SPIKE_ELECTRON ??
+    firstExisting([
+      path.join(appDir, "node_modules/electron/dist", electronName),
+      path.join(primaryRoot, "apps/desktop/node_modules/electron/dist", electronName),
+    ]);
+const hostBin = packagedExe
+  ? null
+  : process.env.PI_SPIKE_HOST_BIN ??
+    firstExisting([
+      path.join(spikeRoot, "target/debug", hostName),
+      path.join(primaryRoot, "target/debug", hostName),
+    ]);
 
-if (!electron) {
+if (!packagedExe && !electron) {
   throw new Error(
     "Electron binary not found. Set PI_SPIKE_ELECTRON to the Electron 43 binary.",
   );
 }
-if (!hostBin) {
+if (!packagedExe && !hostBin) {
   throw new Error(
     "host-core binary not found. Build it or set PI_SPIKE_HOST_BIN.",
   );
@@ -88,20 +91,20 @@ try {
 const fixtureRootReal = realpathSync(fixtureRoot);
 
 const logFd = openSync(logPath, "a");
-const child = spawn(
-  electron,
-  [`--remote-debugging-port=${port}`, `--user-data-dir=${userDataDir}`, "."],
-  {
-    cwd: appDir,
-    env: {
-      ...process.env,
-      PI_DESKTOP_DATA_DIR: dataDir,
-      PI_DESKTOP_HOST_BIN: hostBin,
-      PI_SPIKE_WECHAT_ROOT: fixtureRoot,
-    },
-    stdio: ["ignore", logFd, logFd],
+const command = packagedExe ?? electron;
+const args = packagedExe
+  ? [`--remote-debugging-port=${port}`, `--user-data-dir=${userDataDir}`]
+  : [`--remote-debugging-port=${port}`, `--user-data-dir=${userDataDir}`, "."];
+const child = spawn(command, args, {
+  cwd: packagedExe ? path.dirname(packagedExe) : appDir,
+  env: {
+    ...process.env,
+    PI_DESKTOP_DATA_DIR: dataDir,
+    PI_SPIKE_WECHAT_ROOT: fixtureRoot,
+    ...(packagedExe ? {} : { PI_DESKTOP_HOST_BIN: hostBin }),
   },
-);
+  stdio: ["ignore", logFd, logFd],
+});
 closeSync(logFd);
 
 function readLogTail(lines = 40) {
@@ -285,6 +288,7 @@ try {
       toolSessions: value.probe.data.executed.sessions.length,
       scope: "read-only",
       symlink: symlinkCreated ? "denied" : "skipped",
+      packaged: Boolean(packagedExe),
     }),
   );
 } catch (error) {
