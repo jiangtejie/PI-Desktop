@@ -3746,6 +3746,74 @@ describe("DesktopAgentRuntime configuration matching", () => {
     await runtime.dispose();
   });
 
+  // WeChat reads are read-only as well, but their host round trip may wait on
+  // a data service that is still settling: Stop must not hold the turn open.
+  it("ends the turn when a stop lands while a WeChat read is still running", async () => {
+    let finishExecution!: (value: { ok: boolean; content: unknown }) => void;
+    const execution = new Promise<{ ok: boolean; content: unknown }>((resolve) => {
+      finishExecution = resolve;
+    });
+    const host = {
+      call: vi.fn((method: string) =>
+        method === "tools.execute"
+          ? execution
+          : method === "tools.abort"
+            ? Promise.resolve({ ok: true, found: true })
+            : Promise.resolve({ ok: true, content: "done" }),
+      ),
+      onNotification: vi.fn(() => () => undefined),
+    };
+    const runtime = createRuntime({ host });
+    const listSessions = runtimeTool(runtime, "wechat_list_sessions");
+    const controller = new AbortController();
+    const pending = listSessions.execute("wechat-stop", { limit: 2 }, controller.signal);
+    await new Promise<void>((resolve) => setImmediate(resolve));
+
+    controller.abort();
+
+    // The host call is still running; only this turn stops waiting.
+    await expect(pending).rejects.toMatchObject({ errorCode: "TOOL_ABORTED" });
+    expect(host.call).toHaveBeenCalledWith("tools.abort", {
+      sessionId: "session-1",
+      toolCallId: "wechat-stop",
+      toolName: "wechat_list_sessions",
+    });
+    // The orphaned call settling later must not resurface as an unhandled
+    // rejection or a second tool result.
+    finishExecution({ ok: true, content: "late result" });
+    await runtime.dispose();
+  });
+
+  it.each([
+    ["wechat_list_sessions", { limit: 2 }],
+    ["wechat_get_messages", { sessionId: "session-1" }],
+    ["wechat_get_media", { mediaId: "media-1" }],
+  ])("abandons the %s wait on stop", async (toolName, params) => {
+    const host = {
+      call: vi.fn((method: string) =>
+        method === "tools.execute"
+          ? new Promise<never>(() => undefined)
+          : Promise.resolve({ ok: true, content: "abort requested" }),
+      ),
+      onNotification: vi.fn(() => () => undefined),
+    };
+    const runtime = createRuntime({ host });
+    const tool = runtimeTool(runtime, toolName);
+    const controller = new AbortController();
+    const pending = tool.execute(`${toolName}-stop`, params, controller.signal);
+    await new Promise<void>((resolve) => setImmediate(resolve));
+
+    controller.abort();
+
+    await expect(pending).rejects.toMatchObject({ errorCode: "TOOL_ABORTED" });
+    expect(host.call).toHaveBeenCalledWith("tools.abort", {
+      sessionId: "session-1",
+      toolCallId: `${toolName}-stop`,
+      toolName,
+    });
+    await runtime.dispose();
+  });
+
   it("stops waiting for a Bash call that ignores tools.abort once the grace window closes", async () => {
     vi.useFakeTimers();
     try {

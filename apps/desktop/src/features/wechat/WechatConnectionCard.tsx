@@ -193,7 +193,9 @@ export function WechatConnectionCard({
 
             <div className="settings-config-sync-actions settings-config-sync-form-actions">
               {verifying ? (
-                <Button variant="secondary" disabled={disabled} onClick={onCancel ?? NOOP}>
+                // Verification is exactly when Cancel must stay reachable:
+                // busy disables the other actions, not this escape hatch.
+                <Button variant="secondary" disabled={unsupported} onClick={onCancel ?? NOOP}>
                   {t("wechat.connection.cancel")}
                 </Button>
               ) : (
@@ -270,7 +272,7 @@ export function WechatConnectionCard({
 
             <div className="settings-config-sync-actions settings-config-sync-form-actions">
               {verifying ? (
-                <Button variant="secondary" disabled={disabled} onClick={onCancel ?? NOOP}>
+                <Button variant="secondary" disabled={unsupported} onClick={onCancel ?? NOOP}>
                   {t("wechat.connection.cancel")}
                 </Button>
               ) : (

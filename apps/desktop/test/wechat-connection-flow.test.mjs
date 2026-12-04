@@ -297,3 +297,123 @@ test("dispose drops in-flight answers and a later load revives the flow", async 
   await reload;
   assert.equal(flow.getState().status.state, "disconnected");
 });
+
+test("cancel during verification supersedes the in-flight connect result", async () => {
+  const verification = deferred();
+  const api = createFakeApi({
+    chooseRoot: async () => ({ path: "D:\\WeChat\\account" }),
+    importKeyRing: async () => ({ version: 2, keyCount: 20 }),
+    connect: () => verification.promise,
+    cancel: async () => status({ state: "verifying", configured: true }),
+  });
+  const flow = createWechatConnectionFlow(api);
+  await flow.load();
+  await flow.chooseRoot();
+  await flow.importKeyRing();
+  flow.setConsent(true);
+
+  const connecting = flow.connect();
+  assert.equal(flow.getState().busy, "connect");
+
+  const cancelling = flow.cancel();
+  assert.equal(flow.getState().busy, "cancel", "Cancel preempts the verification");
+  await cancelling;
+  let state = flow.getState();
+  assert.equal(count(api, "cancel"), 1, "Main is asked to drop the candidate");
+  assert.equal(state.busy, null);
+  assert.equal(state.status.state, "verifying");
+  assert.equal(state.staged.root, null, "cancel clears the staged selection");
+  assert.equal(state.staged.keyRing, null);
+  assert.equal(state.consentChecked, false);
+
+  // The connect answer arrives after the cancel: it must not overwrite the
+  // cancelled state or publish a second busy transition.
+  verification.resolve(status({ state: "connected", configured: true, dataRoot: "D:\\WeChat" }));
+  await connecting;
+  state = flow.getState();
+  assert.equal(state.status.state, "verifying", "a late connect result is ignored");
+  assert.equal(state.staged.root, null);
+  assert.equal(state.busy, null);
+});
+
+test("a failed replacement keeps the staged selection and surfaces the error", async () => {
+  const api = createFakeApi({
+    status: async () => status({ state: "connected", configured: true, dataRoot: "D:\\WeChat" }),
+    chooseRoot: async () => ({ path: "D:\\WeChat\\account" }),
+    importKeyRing: async () => ({ version: 2, keyCount: 20 }),
+    connect: async () =>
+      status({
+        state: "connected",
+        configured: true,
+        dataRoot: "D:\\WeChat",
+        errorCode: "WECHAT_KEY_INVALID",
+      }),
+  });
+  const flow = createWechatConnectionFlow(api);
+  await flow.load();
+  await flow.replace();
+  await flow.chooseRoot();
+  await flow.importKeyRing();
+  flow.setConsent(true);
+
+  await flow.connect();
+  const state = flow.getState();
+  assert.equal(state.replacing, true, "the live connection still owns the surface");
+  assert.equal(state.staged.root, "D:\\WeChat\\account", "the new selection can be retried");
+  assert.deepEqual(state.staged.keyRing, { version: 2, keyCount: 20 });
+  assert.equal(state.actionError, "WECHAT_KEY_INVALID", "the failed switch stays visible");
+  assert.equal(state.status.state, "connected");
+  assert.equal(state.busy, null);
+});
+
+test("cancel resets the review checkbox together with the staged selection", async () => {
+  const api = createFakeApi({
+    chooseRoot: async () => ({ path: "D:\\WeChat\\account" }),
+    importKeyRing: async () => ({ version: 2, keyCount: 20 }),
+  });
+  const flow = createWechatConnectionFlow(api);
+  await flow.load();
+  await flow.chooseRoot();
+  await flow.importKeyRing();
+  flow.setConsent(true);
+
+  await flow.cancel();
+
+  const state = flow.getState();
+  assert.equal(state.consentChecked, false);
+  assert.equal(state.staged.root, null);
+  assert.equal(state.staged.keyRing, null);
+});
+
+test("unmounting with a candidate or staging best-effort cancels without blocking", async () => {
+  const picker = deferred();
+  const api = createFakeApi({ chooseRoot: () => picker.promise });
+  const flow = createWechatConnectionFlow(api);
+  await flow.load();
+  const choosing = flow.chooseRoot();
+  flow.discardStaged();
+  flow.dispose();
+  assert.equal(count(api, "cancel"), 0, "another in-flight action is not preempted");
+
+  picker.resolve({ path: "D:\\WeChat\\account" });
+  await choosing;
+
+  const staged = createFakeApi({
+    chooseRoot: async () => ({ path: "D:\\WeChat\\account" }),
+  });
+  const stagedFlow = createWechatConnectionFlow(staged);
+  await stagedFlow.load();
+  await stagedFlow.chooseRoot();
+  stagedFlow.discardStaged();
+  assert.equal(count(staged, "cancel"), 1, "staged values are released on unmount");
+  stagedFlow.dispose();
+
+  const verifying = createFakeApi({
+    status: async () => status({ state: "verifying", configured: true }),
+  });
+  const verifyingFlow = createWechatConnectionFlow(verifying);
+  await verifyingFlow.load();
+  verifyingFlow.discardStaged();
+  assert.equal(count(verifying, "cancel"), 1, "a status-triggered candidate is released");
+  verifyingFlow.dispose();
+});

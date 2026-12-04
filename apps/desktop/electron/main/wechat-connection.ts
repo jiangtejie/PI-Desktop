@@ -592,7 +592,9 @@ export function createWechatConnectionController(
 
   async function ensureConnected(): Promise<WechatConnectionStatus> {
     if (!supported) return unsupportedStatus();
-    if (inFlight) return inFlight;
+    // A live generation answers first: a reimport or a first connect waiting
+    // for consent must not hold a tool call away from the service that is
+    // already serving the old connection.
     if (deps.supervisor.status().state === "connected") {
       let config: WechatConnectionConfig | null = null;
       try {
@@ -604,6 +606,7 @@ export function createWechatConnectionController(
       }
       return makeStatus(config, "connected");
     }
+    if (inFlight) return inFlight;
     return shareInFlight(startFromStoredConfig);
   }
 

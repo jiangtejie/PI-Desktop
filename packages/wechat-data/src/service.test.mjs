@@ -89,6 +89,37 @@ test("does not read key paths from the environment", async () => {
   }
 });
 
+test("accepts P0 passphrase-only and legacy flat key rings at the service boundary", async () => {
+  const rings = [
+    { keyRing: { version: 2, passphrase: KEY_HEX, keys: {} }, keys: {} },
+    { keyRing: { passphraseHex: KEY_HEX }, keys: {} },
+    {
+      keyRing: { "session/session.db": KEY_HEX, accountKey: KEY_HEX },
+      keys: { "session/session.db": KEY_HEX },
+    },
+  ];
+  for (const { keyRing, keys } of rings) {
+    const { instance, calls } = fakeReal();
+    const handler = createHandler({ realFactory: () => instance });
+    const connected = await handler.handle({
+      method: "connection.connect",
+      params: { dataRoot: DATA_ROOT, keyRing },
+    });
+    assert.equal(connected.ok, true, JSON.stringify(keyRing));
+    assert.equal(calls.init, 1);
+    assert.equal(JSON.stringify(connected).includes(KEY_HEX), false);
+    const normalized = calls.configure[0].keyRing;
+    assert.equal(normalized.version, keyRing.version ?? 1, JSON.stringify(keyRing));
+    assert.equal(normalized.passphrase, KEY_HEX, "aliases are canonicalized");
+    assert.equal(
+      Object.prototype.hasOwnProperty.call(normalized, "accountKey"),
+      false,
+      "alias fields never reach the adapter",
+    );
+    assert.deepEqual(normalized.keys, keys, JSON.stringify(keyRing));
+  }
+});
+
 test("rejects payloads outside the connection contract", async () => {
   const handler = createHandler({
     realFactory: () => {
@@ -103,6 +134,7 @@ test("rejects payloads outside the connection contract", async () => {
     { dataRoot: DATA_ROOT, keyRing: { version: 3, keys: keyRing.keys } },
     { dataRoot: DATA_ROOT, keyRing: { version: 1, keys: [] } },
     { dataRoot: DATA_ROOT, keyRing: { version: 1, keys: {} } },
+    { dataRoot: DATA_ROOT, keyRing: { version: 2, passphrase: "not-hex", keys: {} } },
     { dataRoot: DATA_ROOT, keyRing: { version: 1 } },
     { dataRoot: DATA_ROOT, keyRing, imageKeys: { xorKey: "12", aesKey: "0123456789abcdef" } },
     { dataRoot: DATA_ROOT, keyRing, imageKeys: { xorKey: 18, aesKey: "too-short" } },

@@ -204,12 +204,13 @@ generic encrypted Host store:
 
 `<generation>` is a random id per successful connect, so a failed or replaced
 connection never overwrites the live one. The host record in
-`kv('wechat', 'connection')` stores only the refs plus the device-local
-`dataRoot` and `consentedAt`; it is not part of `AppSettings`, is never
-synchronized, and is cleared together with both refs on disconnect. Electron
-Main alone reads these values for `connection.connect` and passes them to the
-data service in memory; the renderer sees status, versions, and counts only,
-and the values never enter logs, tool results, or portable configuration.
+`kv('wechat', 'connection')` stores the record `version`, the refs, the
+device-local `dataRoot` and `consentedAt`, and the `secretBackend` used for the
+refs; it is not part of `AppSettings`, is never synchronized, and is cleared
+together with both refs on disconnect. Electron Main alone reads these values
+for `connection.connect` and passes them to the data service in memory; the
+renderer sees status, versions, and counts only, and the values never enter
+logs, tool results, or portable configuration.
 
 These secrets use the existing backend selection, so a machine without the
 Electron safe-storage path stores them with the `file_fallback` backend. The

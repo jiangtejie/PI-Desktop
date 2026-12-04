@@ -62,6 +62,8 @@ export type WechatConnectionFlow = {
   disconnect(): Promise<void>;
   /** Clear Main's staged values, then stage a replacement without dropping the live connection. */
   replace(): Promise<void>;
+  /** Fire-and-forget release for an unmounting page: never blocks teardown. */
+  discardStaged(): void;
   dispose(): void;
 };
 
@@ -81,9 +83,14 @@ function initialFlowState(): WechatConnectionFlowState {
   };
 }
 
-/** Every action's returned status is the truth; connected ends the staging flow. */
+/**
+ * The live connection ends staging only when a connect really succeeded. A
+ * failed reimport keeps the old service live and reports its error code on a
+ * connected status; that answer must not discard the new selection, or the
+ * user would have to re-import the folder and keys to retry.
+ */
 function statusPatch(next: WechatConnectionStatus): Partial<WechatConnectionFlowState> {
-  return next.state === "connected"
+  return next.state === "connected" && !next.errorCode
     ? { status: next, staged: EMPTY_WECHAT_STAGED, replacing: false }
     : { status: next };
 }
@@ -211,7 +218,12 @@ export function createWechatConnectionFlow(api: WechatConnectionApi): WechatConn
     try {
       const next = await api.connect();
       if (!current(token)) return;
-      publish(statusPatch(next));
+      publish({
+        ...statusPatch(next),
+        // A failed reimport answers with the still-live status plus the stable
+        // code; the failure belongs in the page alert, not as a success.
+        ...(next.errorCode ? { actionError: next.errorCode } : {}),
+      });
     } catch (error) {
       if (!current(token)) return;
       publish({ actionError: errorCode(error) });
@@ -222,14 +234,23 @@ export function createWechatConnectionFlow(api: WechatConnectionApi): WechatConn
   };
 
   const cancel = async () => {
-    const token = startMutation("cancel");
-    if (token === null) return;
+    // Cancel is the escape hatch for a verification in progress: the connect
+    // ahead of it may be waiting on Main's candidate, and the user must be able
+    // to end it. Every other mutation owns the flow until it settles.
+    if (disposed || (state.busy !== null && state.busy !== "connect")) return;
+    const token = ++generation;
+    publish({ busy: "cancel", actionError: null });
     try {
-      // Main clears its staged selection here too; a cancel with no candidate
-      // only returns the current snapshot.
+      // Main clears its staged selection here too and kills the candidate; a
+      // cancel with no candidate only returns the current snapshot.
       const next = await api.cancel();
       if (!current(token)) return;
-      publish({ status: next, staged: EMPTY_WECHAT_STAGED, replacing: false });
+      publish({
+        status: next,
+        staged: EMPTY_WECHAT_STAGED,
+        replacing: false,
+        consentChecked: false,
+      });
     } catch (error) {
       if (!current(token)) return;
       publish({ actionError: errorCode(error) });
@@ -306,6 +327,22 @@ export function createWechatConnectionFlow(api: WechatConnectionApi): WechatConn
     cancel,
     disconnect,
     replace,
+    discardStaged: () => {
+      if (disposed) return;
+      // Leaving Settings while a candidate verifies (the renderer connect, or
+      // a status-triggered lazy start) or a selection is staged must release
+      // it. The page is unmounting, so the release is fire-and-forget;
+      // `dispose` drops any late publication.
+      const candidateInFlight =
+        state.busy === "connect" || state.status?.state === "verifying";
+      const staged =
+        state.replacing ||
+        state.staged.root !== null ||
+        state.staged.keyRing !== null ||
+        state.staged.imageKeys;
+      if (!candidateInFlight && !staged) return;
+      void api.cancel().catch(() => undefined);
+    },
     dispose: () => {
       disposed = true;
       generation += 1;

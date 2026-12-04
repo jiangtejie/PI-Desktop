@@ -58,9 +58,13 @@ test("configure rejects a key ring that resolves to no database keys", (t) => {
   const real = freshReal();
   const rejected = [
     { version: 1, keys: {} },
+    // A passphrase-only ring still needs a valid 64-hex passphrase.
+    { version: 2, passphrase: "not-a-key", keys: {} },
     // The handler only checks that `keys` is non-empty; values still have to
     // be 64-hex, and an unusable ring must not leave a key map behind.
     { version: 2, keys: { "session/session.db": "not-a-64-hex-key" } },
+    // A legacy flat map with no usable key has nothing to load either.
+    { "session/session.db": "not-a-64-hex-key" },
   ];
   for (const keyRing of rejected) {
     dbKeys.resetKeyMap();
@@ -75,6 +79,56 @@ test("configure rejects a key ring that resolves to no database keys", (t) => {
     assert.deepEqual(dbKeys.keyMapEntries(), {}, JSON.stringify(keyRing));
     assert.throws(() => real.init(), hasCode("WECHAT_NOT_CONNECTED"), JSON.stringify(keyRing));
   }
+});
+
+test("configure accepts P0 passphrase-only rings, canonical name and aliases", (t) => {
+  const root = makeRoot(t);
+  const accepted = [
+    { version: 2, passphrase: KEY_A, keys: {} },
+    { version: 2, accountKey: KEY_A },
+    { version: 1, account_key: KEY_B },
+    { passphraseHex: KEY_C },
+  ];
+  for (const keyRing of accepted) {
+    dbKeys.resetKeyMap();
+    const real = freshReal();
+    real.configure({ dataRoot: root, keyRing });
+    assert.equal(dbKeys.keyLayer(), "passphrase", JSON.stringify(keyRing));
+    assert.equal(dbKeys.hasAccountPassphrase(), true, JSON.stringify(keyRing));
+    assert.equal(dbKeys.keyMapSize(), 0, JSON.stringify(keyRing));
+    assert.equal(real.init().dbStoragePath, path.resolve(root));
+    assert.equal(real.status().keyRingVersion, keyRing.version ?? 1, JSON.stringify(keyRing));
+    assert.equal(
+      JSON.stringify(real.status()).includes(dbKeys.getAccountPassphrase()),
+      false,
+      "status never echoes the passphrase",
+    );
+  }
+});
+
+test("configure accepts the P0 legacy flat key map and an optional passphrase alias", (t) => {
+  const root = makeRoot(t);
+  dbKeys.resetKeyMap();
+  const flat = freshReal();
+  flat.configure({
+    dataRoot: root,
+    keyRing: { version: 2, "session/session.db": KEY_A, "contact/contact.db": KEY_B },
+  });
+  assert.equal(dbKeys.keyMapSize(), 2, "the version field is not a database label");
+  assert.equal(dbKeys.keyLayer(), "db-keys");
+  assert.equal(dbKeys.getAccountPassphrase(), null);
+  assert.equal(flat.status().keyRingVersion, 2);
+
+  dbKeys.resetKeyMap();
+  const aliased = freshReal();
+  aliased.configure({
+    dataRoot: root,
+    keyRing: { "message/message_0.db": KEY_C, accountKey: "4".repeat(64) },
+  });
+  assert.equal(dbKeys.keyMapSize(), 1);
+  assert.equal(dbKeys.keyLayer(), "passphrase", "the passphrase layer wins");
+  assert.equal(dbKeys.getAccountPassphrase(), "4".repeat(64));
+  assert.equal(aliased.status().keyRingVersion, 1, "a flat map defaults to version 1");
 });
 
 test("configure applies the key ring in memory and replaces it on reconfigure", (t) => {

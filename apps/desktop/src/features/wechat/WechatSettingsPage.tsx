@@ -23,7 +23,13 @@ export function WechatSettingsPage() {
 
   useEffect(() => {
     void flow.load();
-    return () => flow.dispose();
+    return () => {
+      // Leaving Settings while a candidate verifies or a selection is staged
+      // must not leave it behind; the release is best-effort and never blocks
+      // unmount, and dispose drops any late answer.
+      flow.discardStaged();
+      flow.dispose();
+    };
   }, [flow]);
 
   const busy = state.busy !== null;

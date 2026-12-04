@@ -742,6 +742,53 @@ test("get reports verifying while a lazy start verifies its candidate", async ()
   assert.equal(supervisor.started, 1);
 });
 
+test("ensureConnected answers with the live generation while a replacement verifies", async () => {
+  let releaseConsent;
+  const consent = new Promise((resolve) => {
+    releaseConsent = resolve;
+  });
+  const host = createHost({ connection: structuredClone(PREVIOUS), secrets: previousSecrets() });
+  const supervisor = createSupervisor({ state: "connected" });
+  const controller = createWechatConnectionController({
+    platform: "win32",
+    dialogLabels: () => DIALOG_LABELS,
+    showOpenDialog: async () => ({ canceled: false, filePaths: ["C:\\wechat"] }),
+    showConsent: async () => {
+      await consent;
+      return true;
+    },
+    readFile: async () => JSON.stringify(KEY_RING),
+    hostCall: (method, params) => host.call(method, params),
+    supervisor,
+    randomUUID: () => "gen-reimport",
+  });
+  await controller.chooseRoot();
+  await controller.importKeyRing();
+  const replacing = controller.connect();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(
+    supervisor.events.filter(([name]) => name === "startCandidate").length,
+    0,
+    "the explicit connect is still waiting for consent",
+  );
+
+  // A tool call must use the old live service instead of queueing behind the
+  // reimport's consent/verification operation.
+  const answer = await Promise.race([
+    controller.ensureConnected(),
+    new Promise((resolve) => setImmediate(() => resolve("blocked"))),
+  ]);
+  assert.notEqual(answer, "blocked", "ensureConnected waited for the replacement");
+  assert.equal(answer.state, "connected");
+  assert.equal(answer.dataRoot, PREVIOUS.dataRoot, "the old live generation answers");
+  assert.equal(supervisor.started, 0, "no second start was triggered");
+
+  releaseConsent();
+  const promoted = await replacing;
+  assert.equal(promoted.state, "connected");
+  assert.equal(supervisor.started, 1, "the explicit replacement still verifies");
+});
+
 test("a malformed stored record fails closed without spawning", async () => {
   const invalidRecords = [
     "not-a-record",

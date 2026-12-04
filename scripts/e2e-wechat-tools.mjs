@@ -164,9 +164,10 @@ try {
           },
         });
         const turn = { errors: [], toolResults: [], resolve: () => undefined };
+        let timeout;
         const ended = new Promise((resolve, reject) => {
           turn.resolve = resolve;
-          setTimeout(
+          timeout = setTimeout(
             () => reject(new Error(`Turn ${turnId} timed out: ${JSON.stringify(turn.errors)}\n${stderr}`)),
             20_000,
           );
@@ -179,7 +180,8 @@ try {
             userMessageId,
             content: "Use the WeChat sessions tool",
           })
-          .then(() => ended);
+          .then(() => ended)
+          .finally(() => clearTimeout(timeout));
         return { turnId, turn, completion };
       };
 
@@ -229,9 +231,12 @@ try {
         });
         console.log("PASS: model tool call dispatched wechat.execute and returned fixture sessions");
 
-        // A non-dispatchable turn is answered on the bridge without touching
-        // the data service: the model sees the stable cancellation code and
-        // never receives fixture content.
+        // A resolve-side refusal: the runner declines through
+        // `wechat.resolveExecution` exactly as Main does when host-core's
+        // turn-dispatchable gate rejects a stale turn. The model sees the
+        // stable cancellation code and never receives fixture content. Main's
+        // `isTurnDispatchable` check itself is covered by
+        // `apps/desktop/test/wechat-execute-notification.test.mjs`.
         responses.push(() => ({ tool: { name: "wechat_list_sessions", args: {} } }));
         const second = await prompt("user-2");
         const refused = await waitForNotification(
@@ -248,7 +253,7 @@ try {
           content: [{ type: "text", text: JSON.stringify({ error: { code: "TOOL_TURN_CANCELLED" } }) }],
         });
         await second.completion;
-        assert.equal(executions, 1, "a non-dispatchable turn executed the WeChat tool");
+        assert.equal(executions, 1, "a resolve-side refusal executed the WeChat tool");
         assert.equal(requests.length, 4, "the refused tool result did not continue the model loop");
         const refusedToolMessage = requests[3].messages.filter((message) => message.role === "tool").at(-1);
         assert(refusedToolMessage, "the refused result produced no tool message");
@@ -265,7 +270,7 @@ try {
           status: "completed",
           createNotification: false,
         });
-        console.log("PASS: a non-dispatchable turn answers TOOL_TURN_CANCELLED without executing the tool");
+        console.log("PASS: a resolve-side refusal answers TOOL_TURN_CANCELLED without executing the tool");
 
         // Cancelling a turn before its tool call reaches the host must never
         // dispatch wechat.execute.

@@ -1,4 +1,12 @@
-/** P0 spike contracts for the fixture WeChat data service. */
+/**
+ * P1-A WeChat data-path contracts (ADR 0349).
+ *
+ * Shared by host-core's native WeChat tool family, the Electron Main
+ * connection controller and tools executor, and the Settings -> WeChat
+ * renderer. Key material and message content never cross this surface: the
+ * renderer receives connection status and key counts only, while the model
+ * receives the bounded tool payloads described in the P1-A data-path spec.
+ */
 
 export type WechatSessionKind = "group" | "direct" | "official";
 

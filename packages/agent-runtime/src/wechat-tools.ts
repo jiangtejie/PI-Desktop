@@ -56,3 +56,15 @@ const wechatDescriptionsByName: ReadonlyMap<string, string> = new Map(
 export function wechatToolDescription(name: string): string | undefined {
   return wechatDescriptionsByName.get(name);
 }
+
+const wechatToolNames = new Set<string>(WECHAT_TOOL_NAMES);
+
+/**
+ * True for the three fixed WeChat reads. Their host round trip may wait on the
+ * data service, so the runtime abandons the local wait when a Stop lands
+ * instead of holding the turn open; returning early cannot leave a write
+ * behind because the family is read-only.
+ */
+export function isWechatReadTool(name: string): boolean {
+  return wechatToolNames.has(name);
+}

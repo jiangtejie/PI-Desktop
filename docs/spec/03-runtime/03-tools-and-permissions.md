@@ -251,8 +251,11 @@ ToolSearch-deferred:
   tools, and `auto` cannot re-enable it.
 - Tools are declared regardless of connection state. Calls fail closed with a
   stable `WECHAT_NOT_CONNECTED` / `WECHAT_*` code and point the user to
-  Settings → WeChat; the model never receives key material, a path outside
-  the selected root, or a message body.
+  Settings → WeChat. Results never carry key material or a path outside the
+  selected root, and error results never carry a message body.
+  `wechat_get_messages` intentionally returns bounded message text by design
+  (§5 in the P1-A data-path spec), so its model-facing result is the one place
+  message content is allowed to cross this boundary.
 
 ## 3. Common Tool Constraints
 

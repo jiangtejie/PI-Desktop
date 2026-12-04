@@ -59,6 +59,11 @@ harness scripts; the P1-A E2E uses `PI_DESKTOP_HOST_BIN` only.
 
 ## 4. Build
 
+> **P1-A retirement note (2026-12-04).** This section is the historical P0
+> spike build. P1-A builds and validates from the repository root; the current
+> commands are in §5.1 (`pnpm build:js`, `node scripts/e2e-wechat-tools.mjs`,
+> and the package test commands).
+
 Run from the spike worktree. `--ignore-scripts` avoids a second Electron
 download and the app postinstall; the Electron binary comes from the
 primary checkout.
@@ -265,10 +270,11 @@ pnpm build:js
 node scripts/e2e-wechat-tools.mjs
 ```
 
-Expected: three `PASS` lines — `wechat.execute` returns fixture sessions, a
-non-dispatchable turn answers `TOOL_TURN_CANCELLED` without executing, a turn
+Expected: four `PASS` lines — `wechat.execute` returns fixture sessions, a
+resolve-side refusal answers `TOOL_TURN_CANCELLED` without executing, a turn
 cancelled before dispatch emits no `wechat.execute`, and all three fixed
-declarations stay on every request.
+declarations stay on every request. (Main's `isTurnDispatchable` gate itself
+is covered by `apps/desktop/test/wechat-execute-notification.test.mjs`.)
 
 Service and connection tests:
 
@@ -294,8 +300,8 @@ image-key files stay outside the repository.
 
 Real-mode packaging is still pending. `spikes/wechat-data-service/
 stage-packaged-service.mjs` predates P1-A and must be extended with
-`handler.cjs`, `real.cjs`, and the vendored reader dependencies before it is
-used again; see that directory's README.
+`handler.cjs`, `real.cjs`, `key-ring.cjs`, and the vendored reader dependencies
+before it is used again; see that directory's README.
 
 ## 6. Definition of done for one step
 
@@ -349,12 +355,12 @@ Next:
 |---|---|
 | `pnpm` version mismatch | Use the temporary corepack shim above |
 | Electron binary missing | Run `node install.js` with the CDN mirror |
-| `PLUGIN_LOAD_FAILED` with `module is not defined` | Rename the plugin entry to `.cjs` and update `manifest.main` |
-| CDP port occupied | Set `PI_SPIKE_CDP_PORT` to another port |
+| `PLUGIN_LOAD_FAILED` with `module is not defined` | Historical P0 plugin; the spike plugin is retired with P1-A. |
+| CDP port occupied | Historical P0 spike acceptance only; the P1-A fixture E2E uses an ephemeral localhost port. |
 | App exits early | Inspect the kept profile's `app.log` and the user-data logs |
-| Leftover processes | Stop only the processes whose command line contains the spike worktree path |
-| Host binary missing | Build `host-core` or set `PI_SPIKE_HOST_BIN` |
-| Symlink-escape test skipped | Windows without Developer Mode cannot create symlinks; rerun on a host that supports them |
+| Leftover processes | Stop only the processes whose command line contains the test worktree path |
+| Host binary missing | Build `host-core`, or point `PI_DESKTOP_HOST_BIN` at another candidate binary |
+| Symlink-escape test skipped | Historical P0 path-scope acceptance; the service still enforces a read-only realpath-contained root. |
 | `extraResources` drops nested `node_modules` | Stage the native module under `vendor/` and use the service fallback |
 | electron-builder EPERM renaming `win-unpacked.tmp` | Use a short external output path (`-c.directories.output=D:/pi-s9-release-2`) |
 | Packaging downloads Electron | Set `ELECTRON_MIRROR=https://cdn.npmmirror.com/binaries/electron/` |
@@ -363,7 +369,7 @@ Next:
 | Vendor dist fails with `Cannot find module './fsUtils'` | Keep the vendored `package.json` with `"type": "commonjs"` so the dist is not treated as ESM |
 | `node:sqlite` ExperimentalWarning | Expected on this Node runtime; the reader works |
 | Real mode fails in the packaged app | Stage `fzstd`/`exceljs`/`silk-wasm` with the service; real-mode packaging is still pending |
-| `WECHAT_IMAGE_KEY_REQUIRED` | Set `PI_S4_IMAGE_KEYS_FILE` / `PI_WECHAT_IMAGE_KEYS_FILE` to the local image key JSON from `wdecode keys --json` |
+| `WECHAT_IMAGE_KEY_REQUIRED` | Import image keys in Settings → WeChat. The `PI_S4_IMAGE_KEYS_FILE` / `PI_WECHAT_IMAGE_KEYS_FILE` environment path was retired with the spike. |
 | `media.get` returns `NOT_FOUND` | Call `messages.list` first in the same service process so the descriptor cache is populated |
 | `WECHAT_MEDIA_UNAVAILABLE` for an image | The `.dat` is not cached locally; open the image in WeChat once, then retry |
 | `WECHAT_MEDIA_UNAVAILABLE` for voice | Check `media_*.db` coverage and that `VoiceInfo` has the `svr_id` or `local_id` + `create_time` row |

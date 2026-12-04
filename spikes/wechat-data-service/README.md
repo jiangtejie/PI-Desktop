@@ -21,7 +21,8 @@ What remains is the pending packaging work:
 
 The staging script predates P1-A and must be extended before it is used again:
 
-1. Copy `handler.cjs` and `real.cjs` in addition to `service.cjs`/`scope.cjs`.
+1. Copy `handler.cjs`, `real.cjs`, and `key-ring.cjs` in addition to
+   `service.cjs`/`scope.cjs`.
 2. Stage the vendored `wdecode` reader and its runtime dependencies
    (`fzstd`, `exceljs`, `silk-wasm`, plus `vendor/wx-decode`).
 3. Re-run the packaged acceptance gate from the P0 report/SOP only after the

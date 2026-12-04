@@ -8,6 +8,7 @@
  */
 const path = require("node:path");
 const scope = require("./scope.cjs");
+const { normalizeKeyRing } = require("./key-ring.cjs");
 
 const MAX_DATA_ROOT_LENGTH = 32 * 1024;
 const IMAGE_AES_KEY_LENGTH = 16;
@@ -127,13 +128,6 @@ function mapMessageKind(localType) {
     default:
       return "other";
   }
-}
-
-function isKeyRing(value) {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
-  if (value.version !== 1 && value.version !== 2) return false;
-  if (!value.keys || typeof value.keys !== "object" || Array.isArray(value.keys)) return false;
-  return Object.keys(value.keys).length > 0;
 }
 
 function isOptionalImageKeys(value) {
@@ -263,11 +257,14 @@ function createHandler({ realFactory = () => require("./real.cjs") } = {}) {
       configured = true;
       return { ok: true, data: { mode: "fixture", configured: true } };
     }
+    // P1-A envelope, P0 passphrase-only ring, or P0 legacy flat map: all fold
+    // into one canonical record before the adapter sees them.
+    const keyRing = normalizeKeyRing(params.keyRing);
     if (
       typeof params.dataRoot !== "string" ||
       !params.dataRoot.trim() ||
       params.dataRoot.length > MAX_DATA_ROOT_LENGTH ||
-      !isKeyRing(params.keyRing) ||
+      !keyRing ||
       !isOptionalImageKeys(params.imageKeys)
     ) {
       return fail("WECHAT_CONNECTION_INVALID", "invalid connection payload");
@@ -276,7 +273,7 @@ function createHandler({ realFactory = () => require("./real.cjs") } = {}) {
       const instance = realFactory();
       instance.configure({
         dataRoot: params.dataRoot,
-        keyRing: params.keyRing,
+        keyRing,
         imageKeys: params.imageKeys,
       });
       instance.init();

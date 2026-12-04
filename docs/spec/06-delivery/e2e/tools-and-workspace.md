@@ -2888,8 +2888,9 @@ session data is used.
   runner, so no Electron UI, WeChat data service, or account data is used.
 - Steps: a mock provider calls `wechat_list_sessions`; answer the
   `wechat.execute` notification with fixture sessions; then answer a second
-  call as a non-dispatchable turn (`TOOL_TURN_CANCELLED`); finally abort a
-  turn while its provider response is held.
+  call with a resolve-side refusal (`TOOL_TURN_CANCELLED`), mirroring the
+  answer Main gives when host-core's turn-dispatchable gate rejects a stale
+  turn; finally abort a turn while its provider response is held.
 - Expected: the model receives the fixture sessions through a successful tool
   result, and the host notification carries the session, turn, tool, args, and
   mode; the refused turn receives the stable cancellation code and never

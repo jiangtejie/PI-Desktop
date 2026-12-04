@@ -107,9 +107,17 @@ test("staged picks render counts and the shared consent copy, never key material
 
 test("verifying keeps cancel and unsupported keeps actions disabled", async () => {
   await withWechatRender((render) => {
-    const verifying = render({ state: "verifying", configured: true, platformSupported: true });
+    const verifying = render(
+      { state: "verifying", configured: true, platformSupported: true },
+      { busy: true },
+    );
     assert.match(verifying, /Verifying/);
-    assert.match(verifying, /Cancel/);
+    assert.match(verifying, /<button[^>]*>Cancel/, "verifying still offers Cancel");
+    assert.doesNotMatch(
+      verifying,
+      /<button[^>]*disabled[^>]*>Cancel/,
+      "busy disables the other actions, not the verifying Cancel",
+    );
 
     const unsupported = render({
       state: "disconnected",
@@ -267,6 +275,13 @@ test("the settings destination wires the page and no component calls invoke dire
 
   const destination = await read("features/settings/SettingsDestinationContent.tsx");
   assert.match(destination, /tab === "wechat" && <WechatSettingsPage \/>/);
+
+  const pageSource = await read("features/wechat/WechatSettingsPage.tsx");
+  assert.match(
+    pageSource,
+    /discardStaged\(\);\s*\n\s*flow\.dispose\(\)/,
+    "unmount releases a verifying candidate or staged selection before dispose",
+  );
 
   const card = await read("features/wechat/WechatConnectionCard.tsx");
   assert.doesNotMatch(card, /<div className="settings-row">/, "use the shared SettingsRow");

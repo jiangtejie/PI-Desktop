@@ -30,7 +30,7 @@ import { createJevClassifierTool } from "./jev-classifier-tool.js";
 import { CODEMODE_TOOL_NAME } from "./codemode/limits.js";
 import { createSessionCodemodeTool } from "./codemode/session.js";
 import { scheduledToolParameters, scheduledToolDescriptions } from "./scheduled-tools.js";
-import { WECHAT_PLAN_SAFE_TOOL_NAMES, WECHAT_TOOL_NAMES, wechatToolDescription, wechatToolParameters } from "./wechat-tools.js";
+import { WECHAT_PLAN_SAFE_TOOL_NAMES, WECHAT_TOOL_NAMES, isWechatReadTool, wechatToolDescription, wechatToolParameters } from "./wechat-tools.js";
 import { withPiFileOpToolNames } from "./pi-file-ops.js";
 import { remoteMutationIdentity } from "./remote-workspace.js";
 import { createHash, randomUUID } from "node:crypto";
@@ -3852,7 +3852,10 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
         // the turn is reported stopped, not be abandoned mid-action.
         const hostAbortsProcess =
           isBash || toolName === "GenerateImages" || toolName === "Computer";
-        const canAbandonWait = READ_ONLY_CORE_TOOLS.has(toolName);
+        // WeChat reads follow the same rule but live in their own declaration
+        // module; READ_ONLY_CORE_TOOLS also drives batch and instruction work.
+        const canAbandonWait =
+          READ_ONLY_CORE_TOOLS.has(toolName) || isWechatReadTool(toolName);
         const abortedMarker = Symbol("tool-aborted");
         let resolveAborted: (marker: typeof abortedMarker) => void = () => undefined;
         const aborted = new Promise<typeof abortedMarker>((resolve) => {

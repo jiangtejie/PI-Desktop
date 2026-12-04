@@ -1,5 +1,6 @@
 const fs = require("node:fs");
 const path = require("node:path");
+const { normalizeKeyRing } = require("./key-ring.cjs");
 
 /**
  * Adapter around the vendored MIT `wdecode` reader (see ../vendor/wx-decode).
@@ -62,12 +63,18 @@ function fileSignature(file) {
 /** Apply the in-memory key ring; never write it to disk. */
 function configure({ dataRoot, keyRing, imageKeys: nextImageKeys } = {}) {
   const dbStoragePath = resolveDbStorage(dataRoot);
+  // Accepts the P1-A envelope plus P0 passphrase-only rings and the legacy
+  // flat map; see key-ring.cjs. The canonical shape is what reaches dbKeys.
+  const ring = normalizeKeyRing(keyRing);
   dbKeys.resetKeyMap();
-  if (keyRing && typeof keyRing.passphrase === "string" && keyRing.passphrase) {
-    dbKeys.setAccountPassphrase(keyRing.passphrase);
+  if (!ring) {
+    throw realError("WECHAT_KEY_INVALID", "key ring is invalid");
   }
-  const count = dbKeys.registerKeyMap(keyRing?.keys ?? {});
-  if (!count) {
+  if (ring.passphrase) {
+    dbKeys.setAccountPassphrase(ring.passphrase);
+  }
+  const count = dbKeys.registerKeyMap(ring.keys);
+  if (!count && !ring.passphrase) {
     throw realError("WECHAT_KEY_INVALID", "key ring is empty");
   }
   cachedOptions = {
@@ -78,7 +85,7 @@ function configure({ dataRoot, keyRing, imageKeys: nextImageKeys } = {}) {
   };
   cachedPreflight = null;
   cachedPreflightSignature = null;
-  keyRingVersion = Number(keyRing?.version ?? 1);
+  keyRingVersion = ring.version;
   imageKeys = nextImageKeys ?? null;
 }
 

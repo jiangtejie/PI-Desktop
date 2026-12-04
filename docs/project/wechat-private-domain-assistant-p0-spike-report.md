@@ -26,8 +26,11 @@
 > - `pnpm --filter @pi-desktop/wechat-data test` and the Settings → WeChat
 >   connection tests.
 >
-> Real-mode packaging is still pending; the remaining staging script and its
-> README under `spikes/wechat-data-service/` were not updated by P1-A.
+> Real-mode packaging is still pending; P1-A updated the remaining staging
+> README to match the retired product path (and removed the deleted harness
+> files), but the staging script itself still predates P1-A and was not
+> extended for the real reader dependencies (`handler.cjs`/`real.cjs`, the
+> vendored `wdecode` reader, `fzstd`/`exceljs`/`silk-wasm`).
 
 S1, S2, S3 (data-service integration), S4 media decode/delivery, S5,
 S6, S8, and the local S9 package pass. The fixture path is proven end to
