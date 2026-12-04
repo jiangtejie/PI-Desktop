@@ -1,9 +1,10 @@
 /**
- * P0 S5 fixture service. It runs in an Electron utilityProcess and serves
- * read-only WeChat-shaped data from an in-memory SQLite database.
+ * P0 WeChat data service. It runs in an Electron utilityProcess.
  *
- * This is spike code, not a production data path. The real service will open
- * WeChat databases read-only and own a rebuildable metadata/index store.
+ * Fixture mode (default) serves the in-memory S5/S6/S8 fixtures.
+ * Real mode (`PI_WECHAT_REAL=1`) reads sessions/messages from the
+ * user-selected `db_storage` through the vendored MIT `wdecode` reader.
+ * Both modes are read-only.
  */
 const path = require("node:path");
 const scope = require("./scope.cjs");
@@ -20,6 +21,10 @@ function loadDatabase() {
 const Database = loadDatabase();
 
 const dataRoot = process.env.PI_WECHAT_DATA_ROOT || "";
+const realRoot = process.env.PI_WECHAT_REAL_DB_STORAGE || dataRoot;
+const realKeys = process.env.PI_WECHAT_KEYS_FILE || "";
+const realRequested = process.env.PI_WECHAT_REAL === "1";
+
 const db = new Database(":memory:");
 db.exec(`
   CREATE TABLE sessions (
@@ -68,29 +73,145 @@ const listMessages = db.prepare(
   "SELECT id, session_id AS sessionId, sender, kind, text, created_at AS createdAt FROM messages WHERE session_id = ? ORDER BY created_at ASC LIMIT ?",
 );
 
+let realModule = null;
+function getReal() {
+  if (!realModule) realModule = require("./real.cjs");
+  return realModule;
+}
+
+function mapSession(row) {
+  const type = String(row.sessionType ?? "");
+  const kind =
+    type === "group"
+      ? "group"
+      : type === "official"
+        ? "official"
+        : type === "private"
+          ? "direct"
+          : "official";
+  const last = Number(row["最后时间"] ?? 0);
+  return {
+    id: String(row["会话"] ?? ""),
+    title: String(row["显示名"] ?? row["会话"] ?? ""),
+    kind,
+    unread: Number(row["未读"] ?? 0),
+    lastMessageAt: last > 0 && last < 1e12 ? last * 1000 : last,
+  };
+}
+
+function mapMessageKind(localType) {
+  switch (Number(localType)) {
+    case 1:
+      return "text";
+    case 3:
+      return "image";
+    case 34:
+      return "voice";
+    case 43:
+      return "video";
+    case 49:
+      return "file";
+    default:
+      return "other";
+  }
+}
+
+function mapMessage(sessionId, row, index) {
+  const localId = Number(row.localId ?? 0);
+  const serverId = row.serverId === null || row.serverId === undefined ? null : String(row.serverId);
+  const createTime = Number(row.createTime ?? 0);
+  const parsedTime =
+    Number.isFinite(createTime) && createTime > 0
+      ? createTime * 1000
+      : Date.parse(String(row.time ?? "").replace(/\//g, "-"));
+  return {
+    id: serverId && serverId !== "0" ? `srv:${serverId}` : `${sessionId}:${localId || index}`,
+    sessionId,
+    sender: String(row.sender ?? ""),
+    kind: mapMessageKind(row.localType),
+    text: String(row.content ?? "").slice(0, 4000),
+    createdAt: Number.isFinite(parsedTime) ? parsedTime : 0,
+    timeText: String(row.time ?? ""),
+  };
+}
+
 function respond(request, result) {
   process.parentPort.postMessage({ id: request.id, ...result });
 }
 
-function handle(request) {
-  const limit = Math.max(1, Math.min(100, Number(request.params?.limit ?? 10)));
+async function handle(request) {
+  const limit = Math.max(1, Math.min(100, Number(request.params?.limit ?? 10) || 10));
   switch (request.method) {
     case "health":
-      return {
-        ok: true,
-        data: {
-          service: "wechat-data-spike",
-          sessions: sessions.length,
-          messages: messages.length,
-          sqlite: db.prepare("SELECT sqlite_version() AS version").get().version,
-        },
-      };
-    case "sessions.list":
+      return realRequested
+        ? {
+            ok: true,
+            data: {
+              service: "wechat-data-spike",
+              mode: "real",
+              configured: Boolean(realRoot && realKeys),
+            },
+          }
+        : {
+            ok: true,
+            data: {
+              service: "wechat-data-spike",
+              mode: "fixture",
+              sessions: sessions.length,
+              messages: messages.length,
+              sqlite: db.prepare("SELECT sqlite_version() AS version").get().version,
+            },
+          };
+    case "sessions.list": {
+      if (realRequested) {
+        if (!realRoot) {
+          return {
+            ok: false,
+            error: { code: "WECHAT_NOT_CONNECTED", message: "no WeChat data root selected" },
+          };
+        }
+        if (!realKeys) {
+          return {
+            ok: false,
+            error: { code: "WECHAT_KEY_INVALID", message: "no key ring selected" },
+          };
+        }
+        const real = getReal();
+        const rows = await real.listSessions(real.init(realRoot, realKeys));
+        return {
+          ok: true,
+          data: { sessions: rows.slice(0, limit).map(mapSession), nextCursor: null },
+        };
+      }
       return { ok: true, data: { sessions: listSessions.all(limit), nextCursor: null } };
+    }
     case "messages.list": {
       const sessionId = String(request.params?.sessionId ?? "").trim();
       if (!sessionId) {
         return { ok: false, error: { code: "INVALID_ARGUMENT", message: "sessionId required" } };
+      }
+      if (realRequested) {
+        if (!realRoot) {
+          return {
+            ok: false,
+            error: { code: "WECHAT_NOT_CONNECTED", message: "no WeChat data root selected" },
+          };
+        }
+        if (!realKeys) {
+          return {
+            ok: false,
+            error: { code: "WECHAT_KEY_INVALID", message: "no key ring selected" },
+          };
+        }
+        const real = getReal();
+        const rows = await real.listMessages(real.init(realRoot, realKeys), sessionId, limit);
+        return {
+          ok: true,
+          data: {
+            messages: rows.map((row, index) => mapMessage(sessionId, row, index)),
+            nextCursor: null,
+          },
+        };
       }
       return {
         ok: true,
@@ -122,15 +243,15 @@ function handle(request) {
 process.parentPort.on("message", (event) => {
   const request = event && event.data !== undefined ? event.data : event;
   if (!request || typeof request.id !== "number") return;
-  try {
-    respond(request, handle(request));
-  } catch (error) {
-    respond(request, {
-      ok: false,
-      error: {
-        code: typeof error?.code === "string" ? error.code : "SPIKE_FAILED",
-        message: String((error && error.message) || error),
-      },
-    });
-  }
+  Promise.resolve(handle(request))
+    .then((result) => respond(request, result))
+    .catch((error) =>
+      respond(request, {
+        ok: false,
+        error: {
+          code: typeof error?.code === "string" ? error.code : "SPIKE_FAILED",
+          message: String((error && error.message) || error),
+        },
+      }),
+    );
 });

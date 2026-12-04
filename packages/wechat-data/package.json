@@ -8,6 +8,9 @@
     "test": "node --test src/scope.test.mjs"
   },
   "dependencies": {
-    "better-sqlite3-multiple-ciphers": "13.0.3"
+    "better-sqlite3-multiple-ciphers": "13.0.3",
+    "exceljs": "^4.4.0",
+    "fzstd": "^0.1.1",
+    "silk-wasm": "^3.7.1"
   }
 }

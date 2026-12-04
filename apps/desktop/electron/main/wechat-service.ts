@@ -47,6 +47,10 @@ function ensureService(): ReturnType<typeof utilityProcess.fork> {
     env: {
       ...process.env,
       PI_WECHAT_DATA_ROOT: process.env.PI_SPIKE_WECHAT_ROOT ?? "",
+      PI_WECHAT_KEYS_FILE:
+        process.env.PI_SPIKE_WECHAT_KEYS_FILE ?? process.env.PI_WECHAT_KEYS_FILE ?? "",
+      PI_WECHAT_REAL:
+        process.env.PI_SPIKE_WECHAT_REAL ?? process.env.PI_WECHAT_REAL ?? "",
     },
   });
   spawned.on("message", (message: unknown) => {
@@ -104,11 +108,11 @@ export function callWechatService<T>(
 }
 
 export function wechatSessionsList(params?: unknown): Promise<unknown> {
-  return callWechatService("sessions.list", params);
+  return callWechatService("sessions.list", params, 60000);
 }
 
 export function wechatMessagesList(params?: unknown): Promise<unknown> {
-  return callWechatService("messages.list", params);
+  return callWechatService("messages.list", params, 60000);
 }
 
 export function wechatScopeStatus(): Promise<unknown> {

@@ -15,13 +15,16 @@ export type WechatSessionPage = {
   nextCursor: string | null;
 };
 
+export type WechatMessageKind = "text" | "image" | "voice" | "video" | "file" | "other";
+
 export type WechatMessageSummary = {
   id: string;
   sessionId: string;
   sender: string;
-  kind: "text";
+  kind: WechatMessageKind;
   text: string;
   createdAt: number;
+  timeText?: string;
 };
 
 export type WechatMessagePage = {
