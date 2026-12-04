@@ -18,8 +18,11 @@ without explicit authorization.
 
 | Purpose | Branch | Worktree |
 |---|---|---|
-| Spec, ADR, SOP, report | `docs/wechat-assistant-p0` | `worktrees/p0-wechat-assistant-spec` |
+| Spec, ADR, SOP, report | `docs/wechat-assistant-<step>` | `worktrees/p0-wechat-assistant-<step>` |
 | Throwaway fixture harness and acceptance scripts | `spike/wechat-assistant-p0` | `worktrees/p0-wechat-assistant-spike` |
+
+The S9 record uses `docs/wechat-assistant-s9`. Merged record branches
+are removed after local `main` is synchronized.
 
 The primary checkout and `main` remain coordination surfaces. Do not
 develop in them.
@@ -67,6 +70,22 @@ PATH="/tmp/pi-pnpm-shim:$PATH" pnpm --filter @pi-desktop/desktop typecheck
 PATH="/tmp/pi-pnpm-shim:$PATH" pnpm --filter @pi-desktop/wechat-data test
 ```
 
+S9 local unpacked packaging (run from the spike worktree):
+
+```bash
+node spikes/wechat-data-service/stage-packaged-service.mjs
+PATH="/tmp/pi-pnpm-shim:$PATH" pnpm --filter @pi-desktop/agent-runtime bundle
+mkdir -p target/release
+cp ../../target/debug/pi-desktop-host-core.exe target/release/
+ELECTRON_MIRROR=https://cdn.npmmirror.com/binaries/electron/ \
+PATH="/tmp/pi-pnpm-shim:$PATH" pnpm --filter @pi-desktop/desktop exec electron-builder --dir -c.directories.output=D:/pi-s9-release-2
+```
+
+The debug host copy is a local S9 shortcut. A release package still
+needs the release host build. The staging script requires the S2
+harness `node_modules`; run `npm install` in
+`spikes/wechat-data-service` first if it is missing.
+
 Record the reason whenever `pnpm install` or a native rebuild is needed:
 the host environment is missing a dependency or is incompatible.
 
@@ -112,6 +131,18 @@ S8 negative cases:
 - A symlink that points outside the root -> `WECHAT_PERMISSION_DENIED`
   when symlink creation is available; otherwise reported as skipped.
 
+Packaged acceptance:
+
+```bash
+PI_SPIKE_APP_EXE="D:/pi-s9-release-2/win-unpacked/PI-Desktop.exe" \
+PI_SPIKE_CDP_PORT=9335 \
+node spikes/wechat-data-service/accept-s5s6.mjs
+```
+
+Expected: `PASS S5/S6/S8 {... "packaged":true}`. `PI_SPIKE_APP_EXE`
+launches the unpacked executable and uses its bundled host, sidecar,
+service, and plugin; no host environment override is set.
+
 Optional manual launch:
 
 ```bash
@@ -129,6 +160,8 @@ PI_DESKTOP_HOST_BIN="<host-core>" \
 - Build and typecheck pass.
 - The automated acceptance gate passes, or the manual evidence is
   recorded with the exact commands.
+- Packaging slices also pass the packaged acceptance gate and record
+  the release-host / clean-VM gap.
 - The result is added to the P0 spike report with:
   step id, branch and commit, commands, result, limitations, next step.
 - No leftover Electron or host-core processes remain.
@@ -157,10 +190,11 @@ Next:
 | S5 fixture IPC | Fixture service | PASS |
 | S6 fixture plugin tool | Fixture plugin | PASS (declaration + execution only) |
 | S8 consent and path scope | Service root implementation | PASS (symlink case skipped on this host) |
+| S9 unpacked packaging | Service + native module | PASS (local) |
 | S3 discovery/key/decrypt/read | Authorized test account and data | Blocked on input |
 | S4 parse and media | S3 data | Blocked on S3 |
 | S7 performance | S3 reference data | Blocked on S3 |
-| S9 clean-VM packaging | Installer | Pending |
+| S9 clean-VM packaging | Release installer + clean VM | Pending |
 
 ## 9. Troubleshooting
 
@@ -174,6 +208,9 @@ Next:
 | Leftover processes | Stop only the processes whose command line contains the spike worktree path |
 | Host binary missing | Build `host-core` or set `PI_SPIKE_HOST_BIN` |
 | Symlink-escape test skipped | Windows without Developer Mode cannot create symlinks; rerun on a host that supports them |
+| `extraResources` drops nested `node_modules` | Stage the native module under `vendor/` and use the service fallback |
+| electron-builder EPERM renaming `win-unpacked.tmp` | Use a short external output path (`-c.directories.output=D:/pi-s9-release-2`) |
+| Packaging downloads Electron | Set `ELECTRON_MIRROR=https://cdn.npmmirror.com/binaries/electron/` |
 
 ## 10. Security rules
 
@@ -189,3 +226,5 @@ Next:
 - 2026-12-04: Initial local SOP; S5/S6 acceptance automated.
 - 2026-12-04: S8 path-scope policy, unit tests, and acceptance; the
   symlink-escape case is skipped on this host.
+- 2026-12-04: S9 local unpacked packaging and packaged acceptance;
+  clean-VM and release-host validation remain pending.

@@ -1,15 +1,15 @@
 # WeChat Private-Domain Assistant — P0 Spike Report
 
-- Status: Partial (S1-S6 and S8 complete; S3/S4/S7/S9 pending)
+- Status: Partial (S1-S6, S8, and local S9 complete; S3/S4/S7 and clean-VM S9 pending)
 - Date: 2026-12-04
 - Spec: [P0 specification](../spec/01-product/04-wechat-private-domain-assistant.md)
 - ADR: [ADR 0348](../adr/0348-wechat-data-service-ownership.md)
-- Spike branch: `spike/wechat-assistant-p0`, docs base `95e700ba9`, S5/S6 harness `bacb63b1d`, S8 harness `7e25ac311`
+- Spike branch: `spike/wechat-assistant-p0`, docs base `95e700ba9`, S5/S6 harness `bacb63b1d`, S8 harness `7e25ac311`, S9 harness `d56b92fcb`
 - Environment: Windows 10.0.26300 x64, Electron `43.6.0`, Electron Node `24.20.0`, ABI modules `148`
 
 ## 1. Summary
 
-S1, S2, S5, S6, and S8 pass. The fixture path is proven end to end
+S1, S2, S5, S6, S8, and the local S9 package pass. The fixture path is proven end to end
 between the renderer, Main, and a data-service utility process; the
 fixture agent tool is registered and executable; and the data service
 enforces a read-only, realpath-contained root scope.
@@ -30,9 +30,14 @@ escapes, and reports `readOnly: true`. The symlink case is skipped on
 this Windows host because symlink creation is unavailable; the other
 negative cases pass.
 
-S3, S4, S7, and S9 remain pending on an authorized test account and
-data directory, media handling, and packaging. No WeChat data was read
-for this report.
+S9: the unpacked Windows package includes the fixture service, its
+native prebuild, the built-in spike plugin, the host binary, and the
+sidecar bundle. The packaged executable passes the same S5/S6/S8 gate;
+clean-VM validation remains pending.
+
+S3, S4, S7, and clean-VM S9 remain pending on an authorized test
+account and data directory, media handling, and a clean-VM package run.
+No WeChat data was read for this report.
 
 ## 2. S1 — Fork baseline boots on Electron 43
 
@@ -201,7 +206,44 @@ Limitation: the root is supplied by a spike environment variable, not
 the final consent UI. The path behavior is covered; the user-facing
 consent flow and the real WeChat root remain S3/P1 work.
 
-## 7. Not run
+## 7. S9 — Packaged fixture service
+
+Result: **local unpacked pass; clean-VM validation pending**.
+
+The unpacked Windows package now includes the fixture service, its
+native prebuild, the built-in spike plugin, the host binary, and the
+sidecar bundle. The packaged executable passes the same S5/S6/S8 gate.
+
+Packaging path:
+
+- `stage-packaged-service.mjs` copies `service.cjs`, `scope.cjs`, and
+  the `better-sqlite3-multiple-ciphers` package under
+  `resources/wechat-data/vendor/`. The service falls back to the vendor
+  path when normal module resolution is unavailable.
+- `electron-builder --dir` output used a short external path
+  (`D:/pi-s9-release-2/win-unpacked`); an in-worktree output hit an
+  EPERM/long-path rename.
+- Present resources: `wechat-data/src/service.cjs`,
+  `wechat-data/vendor/better-sqlite3-multiple-ciphers/prebuilds/win32-x64.node`,
+  `plugins/spike.wechat/main.cjs`, `bin/pi-desktop-host-core.exe`, and
+  `agent-runtime/sidecar.js`.
+
+Evidence:
+
+```text
+PASS S5/S6/S8 {"sessions":3,"messages":3,"tool":"plugin_spike_wechat_list_sessions","toolSessions":3,"scope":"read-only","symlink":"skipped","packaged":true}
+```
+
+Limitations:
+
+- Local unpacked verification only; no clean VM.
+- The local package used the primary debug host-core binary copied to
+  `target/release`, not a release host build.
+- Installer signing and update metadata were not exercised.
+- The native module is under `vendor/` because `extraResources` filtered
+  a nested `node_modules` directory.
+
+## 8. Not run
 
 | Item | Blocker |
 |---|---|
@@ -210,20 +252,22 @@ consent flow and the real WeChat root remain S3/P1 work.
 | S7 performance baseline | S3 reference data |
 | S9 clean-VM packaging | Installer with the service and prebuild |
 
-## 8. Go/no-go
+## 9. Go/no-go
 
-- S1/S2/S5/S6/S8: **go**, with the S6 and S8 scope notes above.
-- S3/S4/S7/S9: pending the test account/data and the remaining
-  implementation slices.
+- S1/S2/S5/S6/S8 and local S9: **go**, with the S6, S8, and S9 scope
+  notes above.
+- S3/S4/S7 and clean-VM S9: pending the test account/data, media
+  handling, and a clean-VM release package.
 - ADR 0348 remains **Proposed** until S3/S4 confirm encrypted WeChat
-  access and S9 confirms packaging.
+  access and clean-VM S9 confirms release packaging.
 
-## 9. Next steps
+## 10. Next steps
 
 1. Provide an authorized test WeChat account and data directory, then
    run S3 and S4.
 2. Record the S7 measurement table from the reference profile.
-3. Package the service and prebuild, then run S9 on a clean VM.
+3. Build the release host and run the installer on a clean VM; exercise
+   signing and update metadata.
 4. Rerun the symlink-escape case on a host with symlink creation
    available.
 5. In P1, replace the spike IPC channels and plugin tool with the
