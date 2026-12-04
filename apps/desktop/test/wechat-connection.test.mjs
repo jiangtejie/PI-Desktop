@@ -201,6 +201,24 @@ function secretWrites(host) {
   return host.calls.filter(([method]) => method === "secrets.set");
 }
 
+/** Holds the first matching host call until the returned release runs. */
+function holdNextHostCall(host, method) {
+  let release;
+  const held = new Promise((resolve) => {
+    release = resolve;
+  });
+  const call = host.call.bind(host);
+  let used = false;
+  host.call = async (name, params) => {
+    if (!used && name === method) {
+      used = true;
+      await held;
+    }
+    return call(name, params);
+  };
+  return () => release();
+}
+
 test("verifies before writing secrets and refuses arbitrary paths", async () => {
   const writes = [];
   const controller = createWechatConnectionController({
@@ -636,6 +654,70 @@ test("status returns the live state without reading secrets", async () => {
   assert.deepEqual(methods(host), ["wechat.connection.get"]);
 });
 
+test("get reports verifying while a lazy start verifies its candidate", async () => {
+  let release;
+  const verification = new Promise((resolve) => {
+    release = resolve;
+  });
+  const host = createHost({ connection: structuredClone(PREVIOUS), secrets: previousSecrets() });
+  const supervisor = createSupervisor({
+    connect: async () => {
+      await verification;
+      return { coverage: structuredClone(COVERAGE) };
+    },
+  });
+  const h = createHarness({ host, supervisor });
+  const starting = h.controller.ensureConnected();
+  await new Promise((resolve) => setImmediate(resolve));
+
+  const snapshot = await h.controller.get();
+  assert.equal(snapshot.state, "verifying");
+  assert.equal(snapshot.configured, true);
+  assert.equal(snapshot.dataRoot, PREVIOUS.dataRoot);
+  assert.equal(supervisor.started, 1, "the snapshot never starts another candidate");
+  assert.equal(JSON.stringify(snapshot).includes("secret:app:"), false);
+
+  release();
+  const status = await starting;
+  assert.equal(status.state, "connected");
+  assert.equal(supervisor.started, 1);
+});
+
+test("a malformed stored record fails closed without spawning", async () => {
+  const invalidRecords = [
+    "not-a-record",
+    { ...structuredClone(PREVIOUS), version: 2 },
+    { ...structuredClone(PREVIOUS), keyRingSecretRef: "secret:app:wx-key-ring-old" },
+    { ...structuredClone(PREVIOUS), imageKeysSecretRef: "secret:app:wx-image-keys-old" },
+    { ...structuredClone(PREVIOUS), dataRoot: "   " },
+    { ...structuredClone(PREVIOUS), secretBackend: "keychain" },
+  ];
+  for (const connection of invalidRecords) {
+    const host = createHost({ connection, secrets: previousSecrets() });
+    const h = createHarness({ host, supervisor: createSupervisor() });
+
+    const status = await h.controller.status();
+    assert.equal(status.state, "disconnected");
+    assert.equal(status.configured, false);
+    assert.equal(status.errorCode, "WECHAT_CONNECTION_INVALID");
+    assert.equal(h.supervisor.started, 0);
+    assert.deepEqual(methods(host), ["wechat.connection.get"], "the record is only read");
+
+    const tool = await h.controller.ensureConnected();
+    assert.equal(tool.state, "disconnected");
+    assert.equal(tool.errorCode, "WECHAT_CONNECTION_INVALID");
+    assert.equal(h.supervisor.started, 0);
+    assert.equal(methods(host).includes("secrets.getForRuntime"), false);
+
+    const snapshot = await h.controller.get();
+    assert.equal(snapshot.state, "error");
+    assert.equal(snapshot.configured, false);
+    assert.equal(snapshot.errorCode, "WECHAT_CONNECTION_INVALID");
+    assert.equal(JSON.stringify(snapshot).includes("secret:app:"), false);
+    assert.equal(h.supervisor.started, 0);
+  }
+});
+
 test("a missing or undecryptable secret fails closed without spawning", async () => {
   const missingKey = createHost({
     connection: structuredClone(PREVIOUS),
@@ -752,6 +834,132 @@ test("a failed config clear after disconnect reports an error code", async () =>
   assert.equal(status.errorCode, "WECHAT_CONNECTION_INVALID");
   assert.equal(supervisor.live, false);
   assert.deepEqual(host.connection, PREVIOUS, "the record stays when its clear fails");
+});
+
+test("a lazy start that races disconnect can never promote afterwards", async () => {
+  let releaseVerification;
+  const verification = new Promise((resolve) => {
+    releaseVerification = resolve;
+  });
+  const host = createHost({ connection: structuredClone(PREVIOUS), secrets: previousSecrets() });
+  const supervisor = createSupervisor({
+    connect: async () => {
+      await verification;
+      return { coverage: structuredClone(COVERAGE) };
+    },
+  });
+  const h = createHarness({ host, supervisor });
+  // Park disconnect after it stopped the service but before it removes the
+  // record and secrets: the window where a lazy start used to slip in.
+  const releaseDelete = holdNextHostCall(host, "secrets.delete");
+
+  const disconnecting = h.controller.disconnect();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(
+    supervisor.events.some(([name]) => name === "disconnect"),
+    true,
+    "disconnect has already stopped the service",
+  );
+
+  // Settings or a tool call now still sees the stored record.
+  const lazy = h.controller.ensureConnected();
+  await new Promise((resolve) => setImmediate(resolve));
+
+  releaseDelete();
+  const disconnectStatus = await disconnecting;
+  releaseVerification();
+  const lazyStatus = await lazy;
+
+  assert.equal(disconnectStatus.state, "disconnected");
+  assert.equal(disconnectStatus.configured, false);
+  assert.equal(lazyStatus.state, "disconnected", "the racing start fails closed");
+  assert.equal(lazyStatus.configured, false);
+  assert.equal(supervisor.live, false, "no start may promote after disconnect");
+  assert.equal(supervisor.started, 0, "the racing start never spawns a candidate");
+  assert.equal(host.connection, null);
+  assert.equal(host.secrets.size, 0, "the configured secrets stay deleted");
+  assert.equal(h.consentCalls.length, 0);
+
+  // A later entry point does not resurrect the connection either.
+  const after = await h.controller.ensureConnected();
+  assert.equal(after.state, "disconnected");
+  assert.equal(after.configured, false);
+  assert.equal(supervisor.started, 0);
+});
+
+test("connect that races disconnect fails closed instead of rewriting the record", async () => {
+  const host = createHost({ connection: structuredClone(PREVIOUS), secrets: previousSecrets() });
+  const supervisor = createSupervisor();
+  const h = createHarness({ host, supervisor });
+  await h.controller.chooseRoot();
+  await h.controller.importKeyRing();
+  const releaseDelete = holdNextHostCall(host, "secrets.delete");
+
+  const disconnecting = h.controller.disconnect();
+  await new Promise((resolve) => setImmediate(resolve));
+  const connecting = h.controller.connect();
+  await new Promise((resolve) => setImmediate(resolve));
+  releaseDelete();
+  const [disconnectStatus, connectStatus] = await Promise.all([disconnecting, connecting]);
+
+  assert.equal(disconnectStatus.state, "disconnected");
+  assert.equal(connectStatus.state, "error", "the racing connect has nothing staged");
+  assert.equal(connectStatus.configured, false);
+  assert.equal(connectStatus.errorCode, "WECHAT_CONNECTION_INVALID");
+  assert.equal(h.consentCalls.length, 0, "the racing connect never asks for consent");
+  assert.equal(supervisor.started, 0);
+  assert.equal(secretWrites(host).length, 0);
+  assert.equal(methods(host).includes("wechat.connection.set"), false);
+  assert.equal(host.connection, null);
+  assert.equal(host.secrets.size, 0);
+});
+
+test("disconnect during the secret write deletes the fenced refs and never persists", async () => {
+  const host = createHost();
+  const supervisor = createSupervisor();
+  const h = createHarness({ host, supervisor });
+  await h.controller.chooseRoot();
+  await h.controller.importKeyRing();
+  const releaseSet = holdNextHostCall(host, "secrets.set");
+
+  const connecting = h.controller.connect();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(supervisor.started, 1);
+
+  const disconnecting = h.controller.disconnect();
+  await new Promise((resolve) => setImmediate(resolve));
+  releaseSet();
+  const [connectStatus, disconnectStatus] = await Promise.all([connecting, disconnecting]);
+
+  assert.equal(connectStatus.state, "disconnected", "the fenced connect reports the truth");
+  assert.equal(disconnectStatus.state, "disconnected");
+  assert.equal(supervisor.live, false);
+  assert.equal(host.connection, null);
+  assert.equal(host.secrets.size, 0, "the fenced secret is deleted again");
+  assert.equal(methods(host).includes("wechat.connection.set"), false, "the record is never written");
+  assert.equal(supervisor.events.filter(([name]) => name === "promoteCandidate").length, 0);
+});
+
+test("disconnect during the config write restores the record and never promotes", async () => {
+  const host = createHost({ connection: structuredClone(PREVIOUS), secrets: previousSecrets() });
+  const supervisor = createSupervisor({ state: "connected" });
+  const h = createHarness({ host, supervisor });
+  await h.controller.chooseRoot();
+  await h.controller.importKeyRing();
+  const releaseSet = holdNextHostCall(host, "wechat.connection.set");
+
+  const connecting = h.controller.connect();
+  await new Promise((resolve) => setImmediate(resolve));
+
+  const disconnecting = h.controller.disconnect();
+  await new Promise((resolve) => setImmediate(resolve));
+  releaseSet();
+  await Promise.all([connecting, disconnecting]);
+
+  assert.equal(supervisor.live, false);
+  assert.equal(host.connection, null);
+  assert.equal(host.secrets.size, 0);
+  assert.equal(supervisor.events.filter(([name]) => name === "promoteCandidate").length, 0);
 });
 
 test("cancel stops only the candidate and clears staged values", async () => {

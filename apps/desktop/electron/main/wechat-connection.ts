@@ -79,6 +79,10 @@ export function createWechatConnectionController(
   let inFlight: Promise<WechatConnectionStatus> | null = null;
   /** Incremented by `cancel`; an older connect must not persist or promote. */
   let cancelEpoch = 0;
+  /** Incremented by `disconnect`; a racing start must never persist or promote. */
+  let disconnectEpoch = 0;
+  /** Set while `disconnect` runs; racing starts wait for it and fail closed. */
+  let disconnectInFlight: Promise<WechatConnectionStatus> | null = null;
 
   function clearStaged(): void {
     staged = { dataRoot: null, keyRing: null, imageKeys: null };
@@ -168,6 +172,20 @@ export function createWechatConnectionController(
     }
   }
 
+  /** Puts the stored record back after a failed or fenced switch. */
+  async function restoreRecord(previous: WechatConnectionConfig | null): Promise<boolean> {
+    try {
+      if (previous) {
+        await deps.hostCall("wechat.connection.set", previous);
+      } else {
+        await deps.hostCall("wechat.connection.clear", {});
+      }
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
   async function snapshot(errorCode?: WechatToolErrorCode): Promise<WechatConnectionStatus> {
     if (!supported) return unsupportedStatus();
     let config: WechatConnectionConfig | null = null;
@@ -178,12 +196,16 @@ export function createWechatConnectionController(
       readError = toolErrorCode(error, "WECHAT_CONNECTION_INVALID");
     }
     const service = deps.supervisor.status();
+    // The supervisor reports `error` for an unpromoted candidate; that is a
+    // verification in progress unless this call carries a real failure.
     const state: WechatConnectionState =
       service.state === "connected"
         ? "connected"
-        : service.state === "error" || errorCode || readError
+        : errorCode || readError
           ? "error"
-          : "disconnected";
+          : service.state === "error"
+            ? "verifying"
+            : "disconnected";
     return makeStatus(config, state, { errorCode: errorCode ?? readError });
   }
 
@@ -198,6 +220,19 @@ export function createWechatConnectionController(
     };
     void promise.then(settle, settle);
     return promise;
+  }
+
+  /**
+   * Starts must never run under a disconnect: the record and secrets they
+   * would read are being removed, and a late candidate could otherwise
+   * promote after the user already stopped the service. Serializing here —
+   * rather than only awaiting `inFlight` — also covers a lazy start that
+   * begins while `disconnect` is still awaiting host calls.
+   */
+  async function waitForDisconnect(): Promise<void> {
+    while (disconnectInFlight) {
+      await disconnectInFlight.catch(() => undefined);
+    }
   }
 
   async function pickFile(title: string, extensions: string[]): Promise<string | null> {
@@ -303,11 +338,17 @@ export function createWechatConnectionController(
   async function startAndPersist(
     input: CandidateInput,
     epoch: number,
+    fence: number,
   ): Promise<WechatConnectionStatus> {
+    // `cancel` and `disconnect` both fence an older start: once either runs,
+    // this attempt must not write secrets, rewrite the record, or promote.
+    const fenced = () => cancelEpoch !== epoch || disconnectEpoch !== fence;
+
     const verified = await startCandidate(input);
     if ("state" in verified) return verified;
-    if (cancelEpoch !== epoch) {
-      // The user cancelled while verification was running: never persist.
+    if (fenced()) {
+      // The user cancelled or disconnected while verification was running:
+      // never persist.
       deps.supervisor.cancelCandidate();
       return snapshot();
     }
@@ -319,6 +360,10 @@ export function createWechatConnectionController(
     } catch (error) {
       deps.supervisor.cancelCandidate();
       return snapshot(toolErrorCode(error, "WECHAT_CONNECTION_INVALID"));
+    }
+    if (fenced()) {
+      deps.supervisor.cancelCandidate();
+      return snapshot();
     }
 
     // One generation id per switch: a failed config/promotion never touches
@@ -342,6 +387,11 @@ export function createWechatConnectionController(
       deps.supervisor.cancelCandidate();
       return snapshot(toolErrorCode(error, "WECHAT_SECRET_UNAVAILABLE"));
     }
+    if (fenced()) {
+      await deleteRefs(newRefs);
+      deps.supervisor.cancelCandidate();
+      return snapshot();
+    }
 
     const config: WechatConnectionConfig = {
       version: 1,
@@ -358,6 +408,17 @@ export function createWechatConnectionController(
       deps.supervisor.cancelCandidate();
       return snapshot("WECHAT_CONNECTION_INVALID");
     }
+    if (fenced()) {
+      // The record is written but the user already stopped or cancelled:
+      // restore it and drop only the new refs before the candidate can
+      // become live.
+      deps.supervisor.cancelCandidate();
+      if (!(await restoreRecord(previous))) {
+        return snapshot("WECHAT_CONNECTION_INVALID");
+      }
+      await deleteRefs(newRefs);
+      return snapshot();
+    }
 
     try {
       deps.supervisor.promoteCandidate();
@@ -367,13 +428,7 @@ export function createWechatConnectionController(
       // record never referenced; if the restore fails, keep record and refs
       // consistent.
       deps.supervisor.cancelCandidate();
-      try {
-        if (previous) {
-          await deps.hostCall("wechat.connection.set", previous);
-        } else {
-          await deps.hostCall("wechat.connection.clear", {});
-        }
-      } catch {
+      if (!(await restoreRecord(previous))) {
         return snapshot("WECHAT_CONNECTION_INVALID");
       }
       await deleteRefs(newRefs);
@@ -397,22 +452,28 @@ export function createWechatConnectionController(
 
   async function connect(): Promise<WechatConnectionStatus> {
     if (!supported) return unsupportedStatus();
+    // The fence is captured before any await: a cancel or disconnect that
+    // happens later in this flow must abort the attempt.
+    const fence = disconnectEpoch;
+    // Do not race a lazy start: the explicit user flow owns the next candidate.
+    if (inFlight) await inFlight.catch(() => undefined);
+    // Do not race a disconnect either: it clears the staged values, so this
+    // connect fails closed instead of resurrecting a stopped connection.
+    await waitForDisconnect();
     const dataRoot = staged.dataRoot?.trim() ?? "";
     const keyRing = staged.keyRing;
     const imageKeys = staged.imageKeys;
     if (!dataRoot || !keyRing) {
       return snapshot("WECHAT_CONNECTION_INVALID");
     }
-    // Do not race a lazy start: the explicit user flow owns the next candidate.
-    if (inFlight) await inFlight.catch(() => undefined);
     const epoch = cancelEpoch;
     return shareInFlight(async () => {
       const consented = await deps.showConsent(WECHAT_CONSENT_COPY);
       if (!consented) return snapshot("WECHAT_PERMISSION_DENIED");
-      if (cancelEpoch !== epoch) {
+      if (cancelEpoch !== epoch || disconnectEpoch !== fence) {
         return snapshot();
       }
-      return startAndPersist({ dataRoot, keyRing, imageKeys }, epoch);
+      return startAndPersist({ dataRoot, keyRing, imageKeys }, epoch, fence);
     });
   }
 
@@ -426,7 +487,7 @@ export function createWechatConnectionController(
     return snapshot();
   }
 
-  async function disconnect(): Promise<WechatConnectionStatus> {
+  async function runDisconnect(): Promise<WechatConnectionStatus> {
     if (inFlight) await inFlight.catch(() => undefined);
     let config: WechatConnectionConfig | null = null;
     try {
@@ -452,11 +513,30 @@ export function createWechatConnectionController(
     return makeStatus(null, "disconnected");
   }
 
+  async function disconnect(): Promise<WechatConnectionStatus> {
+    if (disconnectInFlight) return disconnectInFlight;
+    // Synchronous fence: every start that already passed `waitForDisconnect`
+    // is aborted at its next commit point instead of promoting afterwards.
+    disconnectEpoch += 1;
+    const promise = runDisconnect();
+    disconnectInFlight = promise;
+    try {
+      return await promise;
+    } finally {
+      if (disconnectInFlight === promise) disconnectInFlight = null;
+    }
+  }
+
   async function get(): Promise<WechatConnectionStatus> {
     return snapshot();
   }
 
   async function startFromStoredConfig(): Promise<WechatConnectionStatus> {
+    // A lazy start must not run under a disconnect: it may have been invoked
+    // by a status/tool call before the record is cleared, and the supervisor
+    // it starts could otherwise be promoted after the user disconnected.
+    const fence = disconnectEpoch;
+    await waitForDisconnect();
     const epoch = cancelEpoch;
     let config: WechatConnectionConfig | null;
     try {
@@ -484,9 +564,13 @@ export function createWechatConnectionController(
       }
       imageKeys = parsed;
     }
+    if (disconnectEpoch !== fence) {
+      // A disconnect began while the secrets were being read: do not spawn.
+      return snapshot();
+    }
     const verified = await startCandidate({ dataRoot: config.dataRoot, keyRing, imageKeys });
     if ("state" in verified) return verified;
-    if (cancelEpoch !== epoch) {
+    if (cancelEpoch !== epoch || disconnectEpoch !== fence) {
       deps.supervisor.cancelCandidate();
       return snapshot();
     }
