@@ -1,0 +1,10 @@
+{
+  "name": "@pi-desktop/wechat-data",
+  "version": "0.25.0-beta.2",
+  "private": true,
+  "type": "module",
+  "main": "./src/service.cjs",
+  "dependencies": {
+    "better-sqlite3-multiple-ciphers": "13.0.3"
+  }
+}

@@ -88,6 +88,11 @@ export const IPC = {
     appQuit: "pi-desktop/app/quit",
     /** Installed system font families, resolved by Electron main. */
     systemFontsList: "pi-desktop/app/systemFonts",
+    /** P0 spike: fixture WeChat data through the dedicated data service. */
+    wechatSessionsList: "pi-desktop/wechat/sessions.list",
+    wechatMessagesList: "pi-desktop/wechat/messages.list",
+    /** P0 spike: inspect and execute the built-in fixture plugin tool. */
+    wechatPluginToolProbe: "pi-desktop/wechat/pluginToolProbe",
     updatesGetState: "pi-desktop/updates/getState",
     updatesCheck: "pi-desktop/updates/check",
     updatesDownload: "pi-desktop/updates/download",
