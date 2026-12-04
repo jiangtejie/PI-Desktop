@@ -74,6 +74,8 @@ const listMessages = db.prepare(
 );
 
 let realModule = null;
+const mediaDescriptors = new Map();
+
 function getReal() {
   if (!realModule) realModule = require("./real.cjs");
   return realModule;
@@ -120,6 +122,26 @@ function mapMessage(sessionId, row, index) {
   const localId = Number(row.localId ?? 0);
   const serverId = row.serverId === null || row.serverId === undefined ? null : String(row.serverId);
   const createTime = Number(row.createTime ?? 0);
+  const localType = Number(row.localType ?? 0);
+  const mediaKind =
+    localType === 3 ? "image" : localType === 34 ? "voice" : localType === 43 ? "video" : null;
+  const mediaId = mediaKind
+    ? serverId && serverId !== "0"
+      ? `srv:${serverId}`
+      : `${sessionId}:${localId || index}`
+    : null;
+  if (mediaId) {
+    mediaDescriptors.set(mediaId, {
+      sessionId,
+      localId,
+      serverId,
+      createTime,
+      localType,
+      content: row.content,
+      packedInfoBase64: row.packedInfoBase64,
+      mediaKind,
+    });
+  }
   const parsedTime =
     Number.isFinite(createTime) && createTime > 0
       ? createTime * 1000
@@ -128,10 +150,12 @@ function mapMessage(sessionId, row, index) {
     id: serverId && serverId !== "0" ? `srv:${serverId}` : `${sessionId}:${localId || index}`,
     sessionId,
     sender: String(row.sender ?? ""),
-    kind: mapMessageKind(row.localType),
+    kind: mapMessageKind(localType),
     text: String(row.content ?? "").slice(0, 4000),
     createdAt: Number.isFinite(parsedTime) ? parsedTime : 0,
     timeText: String(row.time ?? ""),
+    mediaId,
+    mediaKind,
   };
 }
 
@@ -267,6 +291,28 @@ async function handle(request) {
       return {
         ok: true,
         data: { messages: listMessages.all(sessionId, limit), nextCursor: null },
+      };
+    }
+    case "media.get": {
+      const mediaId = String(request.params?.mediaId ?? "").trim();
+      if (!mediaId) {
+        return { ok: false, error: { code: "INVALID_ARGUMENT", message: "mediaId required" } };
+      }
+      const descriptor = mediaDescriptors.get(mediaId);
+      if (!descriptor) {
+        return { ok: false, error: { code: "NOT_FOUND", message: "media descriptor not found" } };
+      }
+      if (descriptor.mediaKind === "image") {
+        const result = getReal().mediaImage(descriptor);
+        return { ok: true, data: result };
+      }
+      if (descriptor.mediaKind === "voice") {
+        const result = await getReal().mediaVoice(descriptor);
+        return { ok: true, data: result };
+      }
+      return {
+        ok: false,
+        error: { code: "WECHAT_MEDIA_UNSUPPORTED", message: "media type is not supported yet" },
       };
     }
     case "scope.status": {

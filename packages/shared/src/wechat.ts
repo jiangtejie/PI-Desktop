@@ -47,6 +47,18 @@ export type WechatMessageSummary = {
   text: string;
   createdAt: number;
   timeText?: string;
+  mediaId?: string | null;
+  mediaKind?: "image" | "voice" | "video" | null;
+};
+
+export type WechatMediaResult = {
+  kind: "image" | "voice" | "video";
+  mime: string;
+  bytes: number;
+  version?: number;
+  tierCount?: number;
+  sourceBytes?: number;
+  dataUrl: string;
 };
 
 export type WechatMessagePage = {

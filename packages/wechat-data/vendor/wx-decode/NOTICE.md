@@ -12,5 +12,6 @@ spike code; the P1 data service is expected to own the minimal reader
 surface.
 
 Local patch: `getMessagesData` in the vendored `dist/dbExplorer.js`
-also returns `createTime`, `localId`, and `serverId` so the data
-service can expose stable message identity and timestamps.
+also returns `createTime`, `localId`, `serverId`, and `packedInfoBase64`
+so the data service can expose stable message identity, timestamps, and
+the media-file hint carried in `packed_info_data`.

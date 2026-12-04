@@ -49,6 +49,10 @@ function ensureService(): ReturnType<typeof utilityProcess.fork> {
       PI_WECHAT_DATA_ROOT: process.env.PI_SPIKE_WECHAT_ROOT ?? "",
       PI_WECHAT_KEYS_FILE:
         process.env.PI_SPIKE_WECHAT_KEYS_FILE ?? process.env.PI_WECHAT_KEYS_FILE ?? "",
+      PI_WECHAT_IMAGE_KEYS_FILE:
+        process.env.PI_SPIKE_WECHAT_IMAGE_KEYS_FILE ??
+        process.env.PI_WECHAT_IMAGE_KEYS_FILE ??
+        "",
       PI_WECHAT_REAL:
         process.env.PI_SPIKE_WECHAT_REAL ?? process.env.PI_WECHAT_REAL ?? "",
     },
@@ -125,6 +129,10 @@ export function wechatReadFile(params?: unknown): Promise<unknown> {
 
 export function wechatKeyStatus(): Promise<unknown> {
   return callWechatService("keys.status", undefined, 60000);
+}
+
+export function wechatMediaGet(params?: unknown): Promise<unknown> {
+  return callWechatService("media.get", params, 60000);
 }
 
 export function wechatServiceHealth(): Promise<unknown> {

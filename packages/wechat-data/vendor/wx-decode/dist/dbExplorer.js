@@ -1436,6 +1436,7 @@ async function getMessagesData(options, sessionId, limit = 200) {
             createTime: message.createTime,
             localId: message.localId,
             serverId: message.serverId,
+            packedInfoBase64: message.packedInfo ? Buffer.from(message.packedInfo).toString('base64') : null,
             isSend: message.isSend
         }));
     });

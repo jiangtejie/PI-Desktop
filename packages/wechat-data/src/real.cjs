@@ -12,6 +12,8 @@ const dbKeys = require(path.join(vendorDist, "dbKeys.js"));
 const dbSession = require(path.join(vendorDist, "dbSession.js"));
 const sqlcipher = require(path.join(vendorDist, "sqlcipher.js"));
 const dbExplorer = require(path.join(vendorDist, "dbExplorer.js"));
+const mediaIndex = require(path.join(vendorDist, "mediaIndex.js"));
+const dat = require(path.join(vendorDist, "dat.js"));
 
 let loadedKeysFile = null;
 let loadedKeysSignature = null;
@@ -19,6 +21,11 @@ let loadedKeysVersion = null;
 let cachedOptions = null;
 let cachedPreflight = null;
 let cachedPreflightSignature = null;
+let mediaIndexCache = null;
+let mediaIndexAccount = null;
+let loadedImageKeysFile = null;
+let loadedImageKeysSignature = null;
+let imageKeys = null;
 
 function realError(code, message) {
   const error = new Error(message);
@@ -225,4 +232,224 @@ async function listMessages(options, sessionId, limit) {
   return dbExplorer.getMessagesData(options, sessionId, limit);
 }
 
-module.exports = { init, preflight, status, listSessions, listMessages };
+function loadImageKeys() {
+  const file = process.env.PI_WECHAT_IMAGE_KEYS_FILE || "";
+  if (!file) return null;
+  const resolved = path.resolve(file);
+  if (!fs.existsSync(resolved)) {
+    throw realError("WECHAT_IMAGE_KEY_REQUIRED", "image key file was not found");
+  }
+  const signature = fileSignature(resolved);
+  if (loadedImageKeysFile === resolved && loadedImageKeysSignature === signature) {
+    return imageKeys;
+  }
+  let parsed;
+  try {
+    parsed = JSON.parse(fs.readFileSync(resolved, "utf8"));
+  } catch {
+    throw realError("WECHAT_IMAGE_KEY_REQUIRED", "image key file could not be read");
+  }
+  if (typeof parsed?.xorKey !== "number" || typeof parsed?.aesKey !== "string") {
+    throw realError("WECHAT_IMAGE_KEY_REQUIRED", "image key file is incomplete");
+  }
+  imageKeys = { xorKey: parsed.xorKey, aesKey: parsed.aesKey };
+  loadedImageKeysFile = resolved;
+  loadedImageKeysSignature = signature;
+  return imageKeys;
+}
+
+function getMediaIndex(options) {
+  const accountDir = path.dirname(options.dbStoragePath);
+  if (mediaIndexAccount !== accountDir) {
+    mediaIndexCache = mediaIndex.buildMediaIndex(accountDir);
+    mediaIndexAccount = accountDir;
+  }
+  return mediaIndexCache;
+}
+
+function datHint(descriptor) {
+  if (descriptor.packedInfoBase64) {
+    const packed = Buffer.from(descriptor.packedInfoBase64, "base64");
+    const printable = Buffer.from(
+      packed.map((byte) => (byte >= 0x20 && byte <= 0x7e ? byte : 0x20)),
+    ).toString("utf8");
+    const datMatch = /([0-9a-fA-F]{8,})(?:\.t)?\.dat/.exec(printable);
+    if (datMatch?.[1]) return datMatch[1].toLowerCase();
+    const hexMatch = /([0-9a-fA-F]{16,})/.exec(printable);
+    if (hexMatch?.[1]) return hexMatch[1].toLowerCase();
+  }
+  const contentMatch = /([0-9a-fA-F]{16,})/.exec(String(descriptor.content ?? ""));
+  return contentMatch?.[1]?.toLowerCase() ?? null;
+}
+
+function mediaImage(descriptor) {
+  const keys = loadImageKeys();
+  if (!keys) {
+    throw realError("WECHAT_IMAGE_KEY_REQUIRED", "image keys are not configured");
+  }
+  const options = cachedOptions;
+  if (!options) {
+    throw realError("WECHAT_NOT_CONNECTED", "wechat data service is not initialized");
+  }
+  const hint = datHint(descriptor);
+  if (!hint) {
+    throw realError("WECHAT_MEDIA_UNAVAILABLE", "image media hint was not found");
+  }
+  const files = mediaIndex
+    .findMediaByPrefix(getMediaIndex(options), hint)
+    .filter((file) => /\.dat$/i.test(file));
+  if (!files.length) {
+    throw realError("WECHAT_MEDIA_UNAVAILABLE", "image file is not cached locally");
+  }
+  let candidates;
+  try {
+    candidates = files
+      .map((file) => ({ file, size: fs.statSync(file).size }))
+      .sort((left, right) => right.size - left.size);
+  } catch {
+    throw realError("WECHAT_MEDIA_UNAVAILABLE", "image files could not be inspected");
+  }
+  const source = candidates[0];
+
+  let raw;
+  let result;
+  try {
+    raw = fs.readFileSync(source.file);
+    result = dat.decryptDatBuffer(raw, {
+      xorKey: Number(keys.xorKey),
+      aesKey: keys.aesKey,
+    });
+  } catch {
+    throw realError("WECHAT_MEDIA_UNAVAILABLE", "image could not be decoded");
+  }
+  if (!result?.data || !dat.looksLikeImage(result.data)) {
+    throw realError("WECHAT_MEDIA_UNAVAILABLE", "image decode did not produce an image");
+  }
+  const bytes = result.data.length;
+  if (bytes > 8 * 1024 * 1024) {
+    throw realError("WECHAT_MEDIA_UNAVAILABLE", "image exceeds the delivery limit");
+  }
+  const extension = String(dat.detectImageExtension(result.data) ?? "").replace(/^\./, "").toLowerCase();
+  const mime =
+    extension === "jpg" || extension === "jpeg"
+      ? "image/jpeg"
+      : extension === "gif"
+        ? "image/gif"
+        : extension === "webp"
+          ? "image/webp"
+          : "image/png";
+  return {
+    kind: "image",
+    mime,
+    bytes,
+    version: dat.getDatVersion(raw),
+    tierCount: candidates.length,
+    sourceBytes: source.size,
+    dataUrl: `data:${mime};base64,${Buffer.from(result.data).toString("base64")}`,
+  };
+}
+
+function createWavBuffer(pcmData, sampleRate = 24000, channels = 1) {
+  const header = Buffer.alloc(44);
+  header.write("RIFF", 0);
+  header.writeUInt32LE(36 + pcmData.length, 4);
+  header.write("WAVE", 8);
+  header.write("fmt ", 12);
+  header.writeUInt32LE(16, 16);
+  header.writeUInt16LE(1, 20);
+  header.writeUInt16LE(channels, 22);
+  header.writeUInt32LE(sampleRate, 24);
+  header.writeUInt32LE(sampleRate * channels * 2, 28);
+  header.writeUInt16LE(channels * 2, 32);
+  header.writeUInt16LE(16, 34);
+  header.write("data", 36);
+  header.writeUInt32LE(pcmData.length, 40);
+  return Buffer.concat([header, pcmData]);
+}
+
+async function readVoiceData(options, descriptor) {
+  const mediaDbs = dbSession
+    .listAllDbFiles(options.dbStoragePath)
+    .filter((file) => /(?:^|[\\/])media_\d+\.db$/i.test(file));
+  let found = null;
+
+  await dbSession.withState(options, (state) => {
+    for (const sourceDb of mediaDbs) {
+      if (found) break;
+      try {
+        dbSession.withPlainDb(state, sourceDb, (db) => {
+          const hasTable = db
+            .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'VoiceInfo'")
+            .all();
+          if (!hasTable.length) return;
+
+          if (descriptor.serverId && descriptor.serverId !== "0") {
+            const byServer = db
+              .prepare("SELECT voice_data FROM VoiceInfo WHERE CAST(svr_id AS TEXT) = ?")
+              .get(String(descriptor.serverId));
+            if (byServer?.voice_data) {
+              found = byServer.voice_data;
+              return;
+            }
+          }
+          const byLocal = db
+            .prepare("SELECT voice_data FROM VoiceInfo WHERE local_id = ? AND create_time = ?")
+            .get(Number(descriptor.localId), Number(descriptor.createTime));
+          if (byLocal?.voice_data) {
+            found = byLocal.voice_data;
+          }
+        });
+      } catch {
+        // A media database this key cannot open must not hide the others.
+      }
+    }
+  });
+
+  if (!found) {
+    throw realError("WECHAT_MEDIA_UNAVAILABLE", "voice data was not found");
+  }
+  return found;
+}
+
+async function mediaVoice(descriptor) {
+  const options = cachedOptions;
+  if (!options) {
+    throw realError("WECHAT_NOT_CONNECTED", "wechat data service is not initialized");
+  }
+  const raw = await readVoiceData(options, descriptor);
+  let silkWasm;
+  try {
+    silkWasm = require("silk-wasm");
+  } catch {
+    throw realError("WECHAT_MEDIA_UNAVAILABLE", "SILK decoder is unavailable");
+  }
+  let decoded;
+  try {
+    decoded = await silkWasm.decode(Buffer.from(raw), 24000);
+  } catch {
+    throw realError("WECHAT_MEDIA_UNAVAILABLE", "voice could not be decoded");
+  }
+  if (!decoded?.data) {
+    throw realError("WECHAT_MEDIA_UNAVAILABLE", "voice decode returned no PCM data");
+  }
+  const wav = createWavBuffer(Buffer.from(decoded.data), 24000);
+  if (wav.length > 10 * 1024 * 1024) {
+    throw realError("WECHAT_MEDIA_UNAVAILABLE", "voice exceeds the delivery limit");
+  }
+  return {
+    kind: "voice",
+    mime: "audio/wav",
+    bytes: wav.length,
+    dataUrl: `data:audio/wav;base64,${wav.toString("base64")}`,
+  };
+}
+
+module.exports = {
+  init,
+  preflight,
+  status,
+  listSessions,
+  listMessages,
+  mediaImage,
+  mediaVoice,
+};
