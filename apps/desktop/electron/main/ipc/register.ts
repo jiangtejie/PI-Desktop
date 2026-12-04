@@ -295,7 +295,6 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
   installWechatConnectionController(wechatConnectionController);
   registerWechatIpc({
     registrar,
-    plugins,
     getMainWindow,
     controller: wechatConnectionController,
   });

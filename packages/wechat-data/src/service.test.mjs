@@ -47,6 +47,21 @@ test("starts idle and refuses data before connect", async () => {
   assert.equal(result.error.code, "WECHAT_NOT_CONNECTED");
 });
 
+test("health reports the wechat-data service identity", async () => {
+  const handler = createHandler();
+  const idle = await handler.handle({ method: "health", params: {} });
+  assert.equal(idle.ok, true);
+  assert.equal(idle.data.service, "wechat-data");
+  assert.equal(idle.data.mode, "none");
+  assert.equal(idle.data.configured, false);
+
+  await handler.handle({ method: "connection.connect", params: { fixture: true } });
+  const fixture = await handler.handle({ method: "health", params: {} });
+  assert.equal(fixture.data.service, "wechat-data");
+  assert.equal(fixture.data.mode, "fixture");
+  assert.equal(fixture.data.sessions, 3);
+});
+
 test("connects fixture data only when explicitly asked", async () => {
   const handler = createHandler();
   const connected = await handler.handle({

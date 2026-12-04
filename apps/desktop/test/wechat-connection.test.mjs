@@ -1162,7 +1162,6 @@ function loadWechatIpc() {
     wechatScopeStatus: async () => ({}),
     wechatKeyStatus: async () => ({}),
     wechatMediaGet: async () => ({}),
-    wechatReadFile: async () => ({}),
   };
   const module = { exports: {} };
   new Function("require", "exports", "module", outputText)(
@@ -1215,7 +1214,6 @@ test("every connection channel asserts the main-window sender before work", asyn
   const { registerWechatIpc } = loadWechatIpc();
   registerWechatIpc({
     registrar,
-    plugins: { getTools: () => [] },
     getMainWindow: () => mainWindow,
     controller,
   });
@@ -1248,7 +1246,22 @@ test("every connection channel asserts the main-window sender before work", asyn
   );
   assert.equal(controllerCalls.length, before);
 
-  // The P0 channels stay registered until Task 12 retires them.
-  assert.equal(typeof handlers.get(IPC.invoke.wechatSessionsList), "function");
-  assert.equal(typeof handlers.get(IPC.invoke.wechatPluginToolProbe), "function");
+  // Retained data channels are typed and sender-asserted; the spike probe and
+  // renderer file access are gone from the product surface.
+  mainWindow = { isDestroyed: () => false };
+  const retained = [
+    IPC.invoke.wechatSessionsList,
+    IPC.invoke.wechatMessagesList,
+    IPC.invoke.wechatScopeStatus,
+    IPC.invoke.wechatKeyStatus,
+    IPC.invoke.wechatMediaGet,
+  ];
+  for (const channel of retained) {
+    const handler = handlers.get(channel);
+    assert.equal(typeof handler, "function", `${channel} is registered with an event`);
+    assert.deepEqual(await handler({ sender: { id: 1 } }, {}), {});
+    await assert.rejects(handler({ sender: { id: 2 } }, {}), hasCode("PERMISSION_DENIED"));
+  }
+  assert.equal(handlers.has("pi-desktop/wechat/files.read"), false);
+  assert.equal(handlers.has("pi-desktop/wechat/pluginToolProbe"), false);
 });

@@ -564,19 +564,19 @@ function createHandler({ realFactory = () => require("./real.cjs") } = {}) {
     }
     if (method === "health") {
       if (real) {
-        return { ok: true, data: { service: "wechat-data-spike", mode: "real", configured: true } };
+        return { ok: true, data: { service: "wechat-data", mode: "real", configured: true } };
       }
       if (fixture) {
         return {
           ok: true,
           data: {
-            service: "wechat-data-spike",
+            service: "wechat-data",
             mode: "fixture",
             ...ensureFixtureStore().counts,
           },
         };
       }
-      return { ok: true, data: { service: "wechat-data-spike", mode: "none", configured: false } };
+      return { ok: true, data: { service: "wechat-data", mode: "none", configured: false } };
     }
     if (!configured) {
       return fail("WECHAT_NOT_CONNECTED", "WeChat is not connected");
