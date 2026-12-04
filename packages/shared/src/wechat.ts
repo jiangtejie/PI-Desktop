@@ -10,8 +10,30 @@ export type WechatSessionSummary = {
   lastMessageAt: number;
 };
 
+export type WechatKeyLayer = "passphrase" | "db-keys" | "none";
+
+export type WechatKeyCoverage = {
+  layer: WechatKeyLayer;
+  matched: number;
+  total: number;
+  missing: string[];
+  invalid: string[];
+  skipped: string[];
+  required: { session: boolean; contact: boolean; message: boolean };
+  ok: boolean;
+  partial: boolean;
+};
+
+export type WechatKeyStatus = {
+  mode: "real" | "fixture";
+  configured: boolean;
+  keyRingVersion?: number;
+  coverage?: WechatKeyCoverage;
+};
+
 export type WechatSessionPage = {
   sessions: WechatSessionSummary[];
+  coverage?: WechatKeyCoverage;
   nextCursor: string | null;
 };
 
@@ -29,5 +51,6 @@ export type WechatMessageSummary = {
 
 export type WechatMessagePage = {
   messages: WechatMessageSummary[];
+  coverage?: WechatKeyCoverage;
   nextCursor: string | null;
 };

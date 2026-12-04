@@ -1,6 +1,7 @@
 import { IPC } from "@pi-desktop/shared";
 import type { IpcRegistrar } from "./types";
 import {
+  wechatKeyStatus,
   wechatMessagesList,
   wechatReadFile,
   wechatScopeStatus,
@@ -51,6 +52,7 @@ export function registerWechatIpc({
     wechatMessagesList(params),
   );
   registrar.handle(IPC.invoke.wechatScopeStatus, async () => wechatScopeStatus());
+  registrar.handle(IPC.invoke.wechatKeyStatus, async () => wechatKeyStatus());
   registrar.handle(IPC.invoke.wechatReadFile, async (params: unknown) =>
     wechatReadFile(params),
   );

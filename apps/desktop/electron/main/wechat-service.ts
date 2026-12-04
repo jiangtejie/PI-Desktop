@@ -123,6 +123,10 @@ export function wechatReadFile(params?: unknown): Promise<unknown> {
   return callWechatService("files.read", params);
 }
 
+export function wechatKeyStatus(): Promise<unknown> {
+  return callWechatService("keys.status", undefined, 60000);
+}
+
 export function wechatServiceHealth(): Promise<unknown> {
   return callWechatService("health");
 }

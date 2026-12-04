@@ -162,6 +162,14 @@ async function handle(request) {
               sqlite: db.prepare("SELECT sqlite_version() AS version").get().version,
             },
           };
+    case "keys.status": {
+      if (!realRequested) {
+        return { ok: true, data: { mode: "fixture", configured: false } };
+      }
+      const real = getReal();
+      real.init(realRoot, realKeys);
+      return { ok: true, data: real.status() };
+    }
     case "sessions.list": {
       if (realRequested) {
         if (!realRoot) {
@@ -177,10 +185,28 @@ async function handle(request) {
           };
         }
         const real = getReal();
-        const rows = await real.listSessions(real.init(realRoot, realKeys));
+        const options = real.init(realRoot, realKeys);
+        const coverage = real.preflight(options);
+        if (!coverage.required.session || !coverage.required.contact) {
+          const requiredInvalid =
+            coverage.invalid.includes("session/session.db") ||
+            coverage.invalid.includes("contact/contact.db");
+          return {
+            ok: false,
+            error: {
+              code: requiredInvalid ? "WECHAT_KEY_INVALID" : "WECHAT_KEY_PARTIAL",
+              message: "required WeChat database keys are not verified",
+            },
+          };
+        }
+        const rows = await real.listSessions(options);
         return {
           ok: true,
-          data: { sessions: rows.slice(0, limit).map(mapSession), nextCursor: null },
+          data: {
+            sessions: rows.slice(0, limit).map(mapSession),
+            coverage,
+            nextCursor: null,
+          },
         };
       }
       return { ok: true, data: { sessions: listSessions.all(limit), nextCursor: null } };
@@ -204,11 +230,36 @@ async function handle(request) {
           };
         }
         const real = getReal();
-        const rows = await real.listMessages(real.init(realRoot, realKeys), sessionId, limit);
+        const options = real.init(realRoot, realKeys);
+        const coverage = real.preflight(options);
+        if (!coverage.required.message) {
+          const messageInvalid = coverage.invalid.some((label) => label.startsWith("message/"));
+          return {
+            ok: false,
+            error: {
+              code: messageInvalid ? "WECHAT_KEY_INVALID" : "WECHAT_KEY_PARTIAL",
+              message: "message database keys are not verified",
+            },
+          };
+        }
+        const rows = await real.listMessages(options, sessionId, limit);
+        const messagePartial = [...coverage.missing, ...coverage.invalid, ...coverage.skipped].some(
+          (label) => label.startsWith("message/"),
+        );
+        if (!rows.length && messagePartial) {
+          return {
+            ok: false,
+            error: {
+              code: "WECHAT_KEY_PARTIAL",
+              message: "message database coverage is incomplete",
+            },
+          };
+        }
         return {
           ok: true,
           data: {
             messages: rows.map((row, index) => mapMessage(sessionId, row, index)),
+            coverage,
             nextCursor: null,
           },
         };

@@ -163,6 +163,7 @@ try {
 
   const value = await evaluate(ws, `
 (async () => {
+  const keyStatus = await window.piDesktop.invoke("pi-desktop/wechat/keys.status");
   const sessions = await window.piDesktop.invoke("pi-desktop/wechat/sessions.list", { limit: 20 });
   const list = sessions && sessions.ok && sessions.data ? sessions.data.sessions : [];
   let messages = null;
@@ -173,9 +174,22 @@ try {
       if (messages.data.messages.length >= 20) break;
     }
   }
-  return { sessions, messages };
+  return { keyStatus, sessions, messages };
 })()
 `);
+
+  const keyStatus = value.keyStatus;
+  assert(keyStatus?.ok === true, "S3 keys.status failed");
+  assert(keyStatus.data?.mode === "real", "S3 key status is not real");
+  const coverage = keyStatus.data?.coverage;
+  assert(coverage && coverage.ok === true, "S3 key preflight did not pass");
+  assert(coverage.matched === coverage.total, "S3 key preflight coverage is incomplete");
+  assert(coverage.invalid.length === 0, "S3 key preflight has invalid keys");
+  assert(coverage.partial === false, "S3 key preflight is partial");
+  assert(
+    coverage.required.session && coverage.required.contact && coverage.required.message,
+    "S3 required database keys are missing",
+  );
 
   const sessionList = value.sessions?.ok ? value.sessions.data?.sessions : null;
   assert(Array.isArray(sessionList) && sessionList.length > 0, "S3 sessions.list returned no sessions");
@@ -202,6 +216,12 @@ try {
       messages: messageList.length,
       textMessages: messageList.filter((message) => message.kind === "text").length,
       kinds: [...new Set(messageList.map((message) => message.kind))],
+      key: {
+        layer: coverage.layer,
+        matched: coverage.matched,
+        total: coverage.total,
+        version: keyStatus.data.keyRingVersion,
+      },
     }),
   );
 } catch (error) {
