@@ -1,0 +1,299 @@
+/**
+ * Settings -> WeChat connection workflow.
+ *
+ * `wechat-connection-flow` is DOM-free and takes the typed connection API as a
+ * dependency, so these tests drive the page workflow against a fake Main:
+ * mount load, staging gates, action results, error persistence, stale answers,
+ * replace ordering, and busy/settled transitions. The render suite covers the
+ * card; this suite covers the page's workflow and state transitions.
+ */
+import assert from "node:assert/strict";
+import { after, before, test } from "node:test";
+import { fileURLToPath } from "node:url";
+import { createServer } from "vite";
+
+const ROOT = fileURLToPath(new URL("..", import.meta.url));
+
+let server;
+let createWechatConnectionFlow;
+
+before(async () => {
+  server = await createServer({
+    root: ROOT,
+    configFile: false,
+    server: { middlewareMode: true, hmr: false, ws: false },
+    esbuild: { jsx: "automatic" },
+    appType: "custom",
+    optimizeDeps: { noDiscovery: true, include: [] },
+  });
+  ({ createWechatConnectionFlow } = await server.ssrLoadModule(
+    "/src/features/wechat/wechat-connection-flow.ts",
+  ));
+});
+
+after(async () => {
+  await server?.close();
+});
+
+function status(overrides = {}) {
+  return { state: "disconnected", configured: false, platformSupported: true, ...overrides };
+}
+
+function deferred() {
+  let resolve;
+  let reject;
+  const promise = new Promise((yes, no) => {
+    resolve = yes;
+    reject = no;
+  });
+  return { promise, resolve, reject };
+}
+
+/** Records every API call by channel name, in order. */
+function createFakeApi(overrides = {}) {
+  const calls = [];
+  const handlers = {
+    status: async () => status(),
+    chooseRoot: async () => ({ canceled: true }),
+    importKeyRing: async () => ({ canceled: true }),
+    importImageKeys: async () => ({ canceled: true }),
+    connect: async () => status({ state: "connected", configured: true }),
+    cancel: async () => status(),
+    disconnect: async () => status(),
+    ...overrides,
+  };
+  const api = { calls };
+  for (const [name, handler] of Object.entries(handlers)) {
+    api[name] = async (...args) => {
+      calls.push(name);
+      return handler(...args);
+    };
+  }
+  return api;
+}
+
+function count(api, name) {
+  return api.calls.filter((call) => call === name).length;
+}
+
+function recordBusy(flow) {
+  const transitions = [flow.getState().busy];
+  flow.subscribe(() => {
+    const busy = flow.getState().busy;
+    if (transitions.at(-1) !== busy) transitions.push(busy);
+  });
+  return transitions;
+}
+
+test("mount load publishes the stored status and settles loading and busy", async () => {
+  const pending = deferred();
+  const api = createFakeApi({ status: () => pending.promise });
+  const flow = createWechatConnectionFlow(api);
+
+  const load = flow.load();
+  let state = flow.getState();
+  assert.equal(state.status, null);
+  assert.equal(state.loading, true);
+  assert.equal(state.busy, "load");
+
+  pending.resolve(status());
+  await load;
+  state = flow.getState();
+  assert.equal(state.status.state, "disconnected");
+  assert.equal(state.loading, false);
+  assert.equal(state.busy, null);
+  assert.equal(count(api, "status"), 1);
+});
+
+test("connect needs a staged folder and key ring and applies the returned status", async () => {
+  const api = createFakeApi({
+    chooseRoot: async () => ({ path: "D:\\WeChat\\account" }),
+    importKeyRing: async () => ({ version: 2, keyCount: 20 }),
+    connect: async () =>
+      status({ state: "connected", configured: true, dataRoot: "D:\\WeChat\\account" }),
+  });
+  const flow = createWechatConnectionFlow(api);
+  await flow.load();
+  const statusReads = count(api, "status");
+
+  await flow.connect();
+  assert.equal(count(api, "connect"), 0, "nothing staged: no connect is attempted");
+  assert.equal(flow.getState().actionError, null);
+
+  await flow.chooseRoot();
+  assert.equal(flow.getState().staged.root, "D:\\WeChat\\account");
+  await flow.connect();
+  assert.equal(count(api, "connect"), 0, "a folder without keys is not connectable");
+
+  await flow.importKeyRing();
+  assert.deepEqual(flow.getState().staged.keyRing, { version: 2, keyCount: 20 });
+  await flow.connect();
+
+  assert.equal(count(api, "connect"), 1);
+  const state = flow.getState();
+  assert.equal(state.status.state, "connected");
+  assert.equal(state.staged.root, null);
+  assert.equal(state.staged.keyRing, null);
+  assert.equal(state.busy, null);
+  assert.equal(
+    count(api, "status"),
+    statusReads,
+    "a successful connect applies its own status without an extra refresh",
+  );
+});
+
+test("a rejected action keeps its error visible after the automatic status re-read", async () => {
+  const failure = Object.assign(new Error("invalid keys"), {
+    code: "WECHAT_KEY_INVALID",
+    errorCode: "WECHAT_KEY_INVALID",
+  });
+  const api = createFakeApi({
+    chooseRoot: async () => ({ path: "D:\\WeChat\\account" }),
+    importKeyRing: async () => ({ version: 2, keyCount: 20 }),
+    connect: async () => {
+      throw failure;
+    },
+  });
+  const flow = createWechatConnectionFlow(api);
+  await flow.load();
+  await flow.chooseRoot();
+  await flow.importKeyRing();
+  const statusReads = count(api, "status");
+
+  await flow.connect();
+  let state = flow.getState();
+  assert.equal(count(api, "status"), statusReads + 1, "the failed action re-reads the truth");
+  assert.equal(state.status.state, "disconnected");
+  assert.equal(state.actionError, "WECHAT_KEY_INVALID");
+  assert.equal(state.busy, null);
+
+  // A deliberate Retry/Refresh accepts the stored state and clears the banner.
+  await flow.refresh();
+  state = flow.getState();
+  assert.equal(state.actionError, null);
+});
+
+test("a stale status response is ignored when a newer read already answered", async () => {
+  const first = deferred();
+  const second = deferred();
+  const answers = [first, second];
+  const api = createFakeApi({ status: () => answers.shift().promise });
+  const flow = createWechatConnectionFlow(api);
+
+  const older = flow.load();
+  const newer = flow.refresh();
+  assert.equal(flow.getState().busy, "refresh");
+
+  second.resolve(status({ state: "connected", configured: true }));
+  await newer;
+  first.resolve(status({ state: "error", configured: false, errorCode: "WECHAT_DB_UNSUPPORTED" }));
+  await older;
+
+  const state = flow.getState();
+  assert.equal(state.status.state, "connected");
+  assert.equal(state.busy, null);
+  assert.equal(state.loading, false);
+});
+
+test("replace clears Main's staged values before staging and connecting again", async () => {
+  const api = createFakeApi({
+    status: async () => status({ state: "connected", configured: true, dataRoot: "D:\\WeChat" }),
+    chooseRoot: async () => ({ path: "D:\\WeChat\\account" }),
+    importKeyRing: async () => ({ version: 2, keyCount: 20 }),
+    connect: async () => status({ state: "connected", configured: true }),
+  });
+  const flow = createWechatConnectionFlow(api);
+  await flow.load();
+  flow.setConsent(true);
+  const busy = recordBusy(flow);
+
+  await flow.replace();
+  let state = flow.getState();
+  assert.equal(api.calls.at(-1), "cancel");
+  assert.deepEqual(busy.slice(1, 3), ["cancel", null]);
+  assert.equal(state.replacing, true);
+  assert.equal(state.staged.root, null);
+  assert.equal(state.consentChecked, false);
+
+  await flow.chooseRoot();
+  await flow.importKeyRing();
+  flow.setConsent(true);
+  await flow.connect();
+
+  assert.equal(count(api, "cancel"), 1, "replace must not cancel again after staging");
+  assert.ok(
+    api.calls.indexOf("cancel") < api.calls.indexOf("chooseRoot"),
+    "cancel clears Main's staged memory before new staging",
+  );
+  assert.ok(api.calls.indexOf("cancel") < api.calls.indexOf("connect"));
+  state = flow.getState();
+  assert.equal(state.replacing, false);
+  assert.equal(state.status.state, "connected");
+  assert.equal(busy.at(-1), null);
+});
+
+test("overlapping actions are ignored while one is running", async () => {
+  const picker = deferred();
+  const api = createFakeApi({ chooseRoot: () => picker.promise });
+  const flow = createWechatConnectionFlow(api);
+  await flow.load();
+
+  const choosing = flow.chooseRoot();
+  assert.equal(flow.getState().busy, "chooseRoot");
+  await flow.importKeyRing();
+  await flow.connect();
+  assert.deepEqual(api.calls, ["status", "chooseRoot"]);
+
+  picker.resolve({ path: "D:\\WeChat\\account" });
+  await choosing;
+  const state = flow.getState();
+  assert.equal(state.staged.root, "D:\\WeChat\\account");
+  assert.equal(state.busy, null);
+});
+
+test("a canceled picker leaves the staged selection and busy state untouched", async () => {
+  const api = createFakeApi();
+  const flow = createWechatConnectionFlow(api);
+  await flow.load();
+  await flow.chooseRoot();
+
+  const state = flow.getState();
+  assert.equal(state.staged.root, null);
+  assert.equal(state.busy, null);
+  assert.equal(state.actionError, null);
+});
+
+test("disconnect applies the stored state and clears staging and consent", async () => {
+  const api = createFakeApi({
+    status: async () => status({ state: "connected", configured: true }),
+    disconnect: async () => status(),
+  });
+  const flow = createWechatConnectionFlow(api);
+  await flow.load();
+  flow.setConsent(true);
+
+  await flow.disconnect();
+  const state = flow.getState();
+  assert.equal(state.status.state, "disconnected");
+  assert.equal(state.busy, null);
+  assert.equal(state.consentChecked, false);
+  assert.equal(state.replacing, false);
+});
+
+test("dispose drops in-flight answers and a later load revives the flow", async () => {
+  const pending = deferred();
+  const api = createFakeApi({ status: () => pending.promise });
+  const flow = createWechatConnectionFlow(api);
+  const load = flow.load();
+  flow.dispose();
+  pending.resolve(status({ state: "connected", configured: true }));
+  await load;
+  assert.equal(flow.getState().status, null, "a disposed flow never publishes");
+
+  const revived = deferred();
+  api.status = () => revived.promise;
+  const reload = flow.load();
+  revived.resolve(status());
+  await reload;
+  assert.equal(flow.getState().status.state, "disconnected");
+});

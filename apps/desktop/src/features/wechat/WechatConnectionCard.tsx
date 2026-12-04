@@ -256,14 +256,15 @@ export function WechatConnectionCard({
               </Button>
             </SettingsRow>
 
-            <div className="settings-row">
+            <SettingsRow title={t("wechat.connection.consentLabel")}>
               <Checkbox
+                aria-label={t("wechat.connection.consentLabel")}
                 checked={consentChecked}
                 disabled={disabled || !onConsentChange}
                 onChange={(event) => onConsentChange?.(event.target.checked)}
-                label={t("wechat.connection.consentLabel")}
+                label=""
               />
-            </div>
+            </SettingsRow>
             <p className="settings-config-sync-note">{t("wechat.consent.detail")}</p>
             <p className="settings-config-sync-note">{t("wechat.connection.consentNative")}</p>
 
@@ -281,7 +282,10 @@ export function WechatConnectionCard({
                   >
                     {t("wechat.connection.connect")}
                   </Button>
-                  {staged.root !== null || staged.keyRing !== null ? (
+                  {replacing ||
+                  staged.root !== null ||
+                  staged.keyRing !== null ||
+                  staged.imageKeys ? (
                     <Button variant="ghost" disabled={disabled} onClick={onCancel ?? NOOP}>
                       {t("wechat.connection.cancel")}
                     </Button>

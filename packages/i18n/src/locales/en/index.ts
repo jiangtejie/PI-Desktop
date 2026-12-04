@@ -3475,7 +3475,6 @@ importConfirm: "Imported extensions run inside the agent process with the same a
       dataRoot: "Data folder",
       chooseRoot: "Choose folder",
       changeRoot: "Change folder",
-      dataRootSelected: "Selected with the folder picker",
       keyRing: "Key ring",
       keyRingImported: "Imported ({{count}} keys, v{{version}})",
       keyRingMissing: "Not imported",
@@ -3498,7 +3497,6 @@ importConfirm: "Imported extensions run inside the agent process with the same a
       coverageValue: "{{matched}} / {{total}} keys",
       coverageWarning:
         "Some database keys are missing or invalid, so part of the data may be unavailable.",
-      layer: "Key layer",
       layerPassphrase: "Passphrase and database keys",
       layerDbKeys: "Database keys",
       layerNone: "No database keys",
@@ -3506,10 +3504,8 @@ importConfirm: "Imported extensions run inside the agent process with the same a
       fileFallbackWarning:
         "Keys are stored in a local encrypted file, not an OS keychain (file_fallback).",
       consentLabel: "I understand and consent to this access",
-      consentReview: "Consent review",
       consentNative:
         "A confirmation dialog still appears when you connect; canceling it denies access.",
-      busy: "Working…",
     },
     error: {
       title: "WeChat connection needs attention",

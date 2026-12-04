@@ -98,6 +98,8 @@ test("staged picks render counts and the shared consent copy, never key material
     // The page review is the native consent detail, from the same key.
     assert.match(html, /local and read-only/);
     assert.match(html, /sent to the AI provider you configured/);
+    // Consent is one shared settings row, not a bare settings-row div.
+    assert.match(html, /settings-row-title">I understand and consent to this access/);
     assert.match(html, /<button[^>]*>Connect WeChat/, "a complete, consented selection enables Connect");
     assert.doesNotMatch(html, /[0-9a-f]{32,}/i, "no key material may be rendered");
   });
@@ -228,6 +230,31 @@ test("every WeChat status code has localized copy in every shipped catalog", () 
   }
 });
 
+test("cancel stays available for any staged selection and while replacing", async () => {
+  await withWechatRender((render) => {
+    const disconnected = render({ state: "disconnected", configured: false, platformSupported: true });
+    assert.doesNotMatch(disconnected, /<button[^>]*>Cancel/, "nothing staged: no Cancel button");
+
+    const onlyRoot = render(
+      { state: "disconnected", configured: false, platformSupported: true },
+      { staged: { root: "D:\\WeChat", keyRing: null, imageKeys: false } },
+    );
+    assert.match(onlyRoot, /<button[^>]*>Cancel/, "a staged folder can be cleared");
+
+    const onlyImageKeys = render(
+      { state: "disconnected", configured: false, platformSupported: true },
+      { staged: { root: null, keyRing: null, imageKeys: true } },
+    );
+    assert.match(onlyImageKeys, /<button[^>]*>Cancel/, "staged image keys can be cleared");
+
+    const replacing = render(
+      { state: "connected", configured: true, platformSupported: true },
+      { replacing: true },
+    );
+    assert.match(replacing, /<button[^>]*>Cancel/, "a replacement can be abandoned");
+  });
+});
+
 test("the settings destination wires the page and no component calls invoke directly", async () => {
   const read = (path) => readFile(new URL(`../src/${path}`, import.meta.url), "utf8");
   const search = await read("lib/settings-search.ts");
@@ -241,7 +268,13 @@ test("the settings destination wires the page and no component calls invoke dire
   const destination = await read("features/settings/SettingsDestinationContent.tsx");
   assert.match(destination, /tab === "wechat" && <WechatSettingsPage \/>/);
 
-  for (const path of ["features/wechat/WechatSettingsPage.tsx", "features/wechat/WechatConnectionCard.tsx"]) {
+  const card = await read("features/wechat/WechatConnectionCard.tsx");
+  assert.doesNotMatch(card, /<div className="settings-row">/, "use the shared SettingsRow");
+  for (const path of [
+    "features/wechat/WechatSettingsPage.tsx",
+    "features/wechat/WechatConnectionCard.tsx",
+    "features/wechat/wechat-connection-flow.ts",
+  ]) {
     const source = await read(path);
     assert.doesNotMatch(source, /window\.piDesktop/, `${path} must go through wechat-api`);
     assert.doesNotMatch(source, /\.invoke\(/, `${path} must not invoke IPC`);
