@@ -5,7 +5,9 @@
 //! which answers from the WeChat data service. Host-core owns the policy: the
 //! two read tools are low risk and Plan/Goal-readable, media is medium risk and
 //! stays denied in the contract modes. Connection and media errors surface from
-//! the runner unchanged.
+//! the runner unchanged; the shared dispatch deadline is re-labelled to the
+//! family's own `WECHAT_TIMEOUT` (spec 5.4), while plugin and MCP keep
+//! `TOOL_TIMEOUT`.
 
 use std::sync::Arc;
 
@@ -93,7 +95,7 @@ pub async fn execute(
             command_shell_id: None,
         };
     }
-    execute_desktop_tool(
+    let mut result = execute_desktop_tool(
         state,
         tx,
         p,
@@ -101,7 +103,17 @@ pub async fn execute(
         session_mode,
         DesktopProvider::Wechat,
     )
-    .await
+    .await;
+    // The shared bridge answers one provider-neutral deadline code. The WeChat
+    // tool contract names its own (`WECHAT_TIMEOUT`, spec 5.4), so the family
+    // re-labels only that outcome here; plugin and MCP keep `TOOL_TIMEOUT`.
+    if result.error_code.as_deref() == Some("TOOL_TIMEOUT") {
+        result.error_code = Some("WECHAT_TIMEOUT".into());
+        if let Some(content) = result.content.as_object_mut() {
+            content.insert("code".into(), json!("WECHAT_TIMEOUT"));
+        }
+    }
+    result
 }
 
 #[cfg(test)]
@@ -111,6 +123,7 @@ mod tests {
     use serde_json::{json, Value};
     use tokio::sync::{mpsc, Mutex};
 
+    use super::super::desktop_bridge::{self, DesktopProvider};
     use super::super::handle_request;
     use super::{definitions, execute, recognizes, TOOL_NAMES};
     use crate::sessions;
@@ -183,6 +196,49 @@ mod tests {
         assert!(!result.ok);
         assert_eq!(result.error_code.as_deref(), Some("TOOL_NOT_FOUND"));
         assert_eq!(result.content["code"], "TOOL_NOT_FOUND");
+    }
+
+    /// The shared bridge reports one provider-neutral deadline code. The
+    /// WeChat family answers `WECHAT_TIMEOUT` (spec 5.4); the plugin/MCP
+    /// provider must keep the bridge code unchanged.
+    #[tokio::test]
+    async fn dispatch_timeout_is_relabelled_only_for_wechat() {
+        let (_dir, state) = open_state();
+        let (tx, _rx) = mpsc::unbounded_channel();
+        let wechat = execute(
+            &state,
+            &tx,
+            &tool_params("wechat_list_sessions", json!({})),
+            1,
+            "agent",
+        )
+        .await;
+        assert!(!wechat.ok);
+        assert_eq!(wechat.error_code.as_deref(), Some("WECHAT_TIMEOUT"));
+        assert_eq!(wechat.content["code"], "WECHAT_TIMEOUT");
+        assert!(
+            wechat.content["error"]
+                .as_str()
+                .unwrap_or_default()
+                .contains("wechat"),
+            "the provider label stays in the message: {}",
+            wechat.content
+        );
+        assert!(state.lock().await.desktop_execs.is_empty());
+
+        let (plugin_tx, _plugin_rx) = mpsc::unbounded_channel();
+        let plugin = desktop_bridge::execute_desktop_tool(
+            &state,
+            &plugin_tx,
+            &tool_params("plugin_demo", json!({})),
+            1,
+            "agent",
+            DesktopProvider::Plugin,
+        )
+        .await;
+        assert_eq!(plugin.error_code.as_deref(), Some("TOOL_TIMEOUT"));
+        assert_eq!(plugin.content["code"], "TOOL_TIMEOUT");
+        assert!(state.lock().await.desktop_execs.is_empty());
     }
 
     /// Declared regardless of connection state: `tools.list` is where the

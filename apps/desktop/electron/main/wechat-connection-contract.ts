@@ -119,7 +119,8 @@ export function controllerError(
   return Object.assign(new Error(message), { errorCode, code: errorCode });
 }
 
-const WECHAT_TOOL_ERROR_CODES: ReadonlySet<string> = new Set<WechatToolErrorCode>([
+/** Stable WeChat codes; anything else a service returns must be mapped. */
+export const WECHAT_TOOL_ERROR_CODES: ReadonlySet<string> = new Set<WechatToolErrorCode>([
   "WECHAT_NOT_CONNECTED",
   "WECHAT_KEY_INVALID",
   "WECHAT_KEY_PARTIAL",
@@ -140,7 +141,8 @@ export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function readErrorCode(value: unknown): string | null {
+/** Reads the stable code off a thrown controller or service error. */
+export function readErrorCode(value: unknown): string | null {
   if (!isRecord(value)) return null;
   if (typeof value.errorCode === "string") return value.errorCode;
   if (typeof value.code === "string") return value.code;

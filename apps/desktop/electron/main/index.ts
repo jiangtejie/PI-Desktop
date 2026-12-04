@@ -59,6 +59,13 @@ import { getStorageBootstrap } from "./storage/bootstrap";
 import { createPlanUiProbe } from "./plan-ui-probe";
 import { registerIpcHandlers } from "./ipc/register";
 import { createVoiceService } from "./voice-service";
+import { getWechatConnectionController } from "./wechat-connection";
+import { callWechatService } from "./wechat-service";
+import {
+  executeWechatTool,
+  WECHAT_TOOL_SERVICE_TIMEOUT_MS,
+  type WechatToolExecutor,
+} from "./wechat-tools";
 import { MicrophoneLeaseRegistry } from "./live-voice/microphone-lease";
 import { createLiveCallService } from "./live-voice/runtime";
 import { createLiveVoiceWidget } from "./live-voice/widget-window";
@@ -870,6 +877,20 @@ const sidecarRuntime = createSidecarRuntime({
 emitAgentEvent = sidecarRuntime.emitAgentEvent;
 const { startSidecar } = sidecarRuntime;
 
+// The only production binding of the WeChat tool executor. The installed
+// Task 9 controller owns lazy start and the generation switch; its supervisor
+// is the same instance `callWechatService` uses, so there is no second start
+// path or service caller.
+const wechatTools: WechatToolExecutor = {
+  execute: (input) =>
+    executeWechatTool({
+      ...input,
+      ensureConnected: () => getWechatConnectionController().ensureConnected(),
+      callService: (method, params) =>
+        callWechatService(method, params, WECHAT_TOOL_SERVICE_TIMEOUT_MS),
+    }),
+};
+
 const { startHost } = createHostRuntime({
   onBackgroundTasksChanged: backgroundContinuations.wake,
   runtimeState,
@@ -880,6 +901,7 @@ const { startHost } = createHostRuntime({
   activeToolCallKey,
   sessionProjects,
   plugins,
+  wechatTools,
   userMcp,
   pluginActiveInProject,
   sendToRenderer,
