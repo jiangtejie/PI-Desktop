@@ -5,7 +5,7 @@
   "type": "module",
   "main": "./src/service.cjs",
   "scripts": {
-    "test": "node --test src/scope.test.mjs src/service.test.mjs"
+    "test": "node --test src/scope.test.mjs src/service.test.mjs src/real.test.mjs"
   },
   "dependencies": {
     "better-sqlite3-multiple-ciphers": "13.0.3",
