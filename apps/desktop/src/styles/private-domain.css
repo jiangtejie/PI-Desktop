@@ -200,3 +200,130 @@
   color: var(--ds-text-muted);
   font-size: var(--text-base);
 }
+
+/*
+  Conversation list — the workbench's session column. One bounded scroll
+  region of button rows in the service's last-activity order: selection and
+  the conversation kind live on the row, and the coverage banner rides above
+  the rows so the list and the thread explain partial keys the same way.
+*/
+
+.conversation-list {
+  display: flex;
+  min-height: 0;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px 12px;
+  border-right: 1px solid var(--ds-border-default);
+  background: var(--ds-bg-sidebar);
+}
+
+.conversation-list-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.conversation-list-title {
+  margin: 0;
+  color: var(--ds-text-primary);
+  font-size: var(--text-md);
+  font-weight: var(--font-weight-semibold);
+  letter-spacing: var(--tracking-tight);
+}
+
+/* The shared alert frame keeps its warning ink but loses its page margins
+   inside the column. */
+.conversation-list .settings-config-sync-alert {
+  margin: 0;
+}
+
+.wechat-coverage-notice {
+  border-color: color-mix(in oklab, var(--ds-warning) 30%, transparent);
+  background: color-mix(in oklab, var(--ds-warning) 8%, transparent);
+}
+
+.wechat-coverage-notice .settings-config-sync-alert-icon {
+  color: var(--ds-warning);
+}
+
+.conversation-list-items {
+  display: flex;
+  min-height: 0;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.conversation-row {
+  display: flex;
+  width: 100%;
+  flex-direction: column;
+  gap: 4px;
+  border: 0;
+  border-radius: var(--radius-md);
+  padding: 8px 10px;
+  background: transparent;
+  text-align: left;
+  transition: background var(--motion-duration-fast) var(--motion-ease-out);
+}
+
+.conversation-row:hover {
+  background: var(--ds-bg-hover);
+}
+
+/* Selection has to read on both themes: the raised fill is white on white in
+   the light theme, so the row also carries an accent tint and a leading bar. */
+.conversation-row[aria-current="true"] {
+  background: color-mix(in oklab, var(--ds-accent) 12%, var(--ds-raised));
+  box-shadow: var(--ds-raised-shadow), inset 2px 0 0 var(--ds-accent);
+}
+
+.conversation-row-title {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--ds-text-primary);
+  font-size: var(--text-sm-plus);
+  font-weight: var(--font-weight-medium);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.conversation-row-meta {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 6px;
+  color: var(--ds-text-muted);
+  font-size: var(--text-xs);
+}
+
+.conversation-row-time {
+  flex: none;
+  margin-left: auto;
+}
+
+.conversation-list-empty {
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+  padding: 12px;
+}
+
+.conversation-list-empty h3 {
+  margin: 0;
+  color: var(--ds-text-primary);
+  font-size: var(--text-md);
+  font-weight: var(--font-weight-medium);
+}
+
+.conversation-list-empty p {
+  margin: 0;
+  color: var(--ds-text-muted);
+  font-size: var(--text-sm);
+  line-height: var(--leading-body);
+}
