@@ -538,13 +538,14 @@ data connection:
 
 - `page` state: `conversations | monitor | customers | data | chat |
   scheduled | plugins | pluginView`; `conversations` is the default product
-  page, and Monitor/Customers/Data are its placeholder destinations. `chat` is
-  the Assistant route reached from More, and `pluginView` is a sidebar plugin
-  page; none of them is an operating mode. Settings is a modal dialog
-  (`settingsOpen`), not a page; it records no history. The product pages and
-  the PI routes are alternatives: the product rail and the session sidebar are
-  never mounted together. The project archive is the `projects` settings tab
-  rather than a standalone page.
+  page, Monitor and Data remain its placeholder destinations, and Customers
+  renders the connected account's read-only, searchable contact directory.
+  `chat` is the Assistant route reached from More, and `pluginView` is a
+  sidebar plugin page; none of them is an operating mode. Settings is a modal
+  dialog (`settingsOpen`), not a page; it records no history. The product
+  pages and the PI routes are alternatives: the product rail and the session
+  sidebar are never mounted together. The project archive is the `projects`
+  settings tab rather than a standalone page.
 - Destination history is linear; `Cmd/Ctrl+[` and `Cmd/Ctrl+]` traverse it
   without persistent back/forward chrome. While Extensions is active, the
   sidebar Plugin market row reuses one Back step (§2 shell regions); no separate
