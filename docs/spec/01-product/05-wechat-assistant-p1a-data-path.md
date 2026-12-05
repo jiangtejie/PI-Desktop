@@ -264,12 +264,12 @@ P1-A's Settings page except for status.
   filesystem path outside the selected root.
 - Text payloads are capped at 64 KiB. A truncated payload includes
   `"truncated": true` and `deliveredCount`.
-- The service exposes agent-facing methods
-  (`tools.list_sessions`, `tools.get_messages`, `tools.get_media`) that
-  enforce the limits. They return `{ text, image? }`, where `image` is
-  `{ data, mimeType }`. Main maps that to `[{ type: "text", text },
-  { type: "image", data, mimeType }]` and does not parse WeChat domain
-  data.
+- The service exposes agent-facing methods (`tools.list_sessions`,
+  `tools.get_messages`, `tools.list_contacts`, `tools.search_messages`,
+  `tools.get_media`) that enforce the limits. They return `{ text,
+  image? }`, where `image` is `{ data, mimeType }`. Main maps that to
+  `[{ type: "text", text }, { type: "image", data, mimeType }]` and does
+  not parse WeChat domain data.
 
 ### 5.2 Tools
 
@@ -277,7 +277,13 @@ P1-A's Settings page except for status.
 |---|---|---|---|---|
 | `wechat_list_sessions` | `limit` 1–100, default 50 | sessions + coverage | low | Plan/Goal readable |
 | `wechat_get_messages` | `sessionId`; `limit` 1–50, default 20 | messages + coverage + `truncated` | low | Plan/Goal readable |
+| `wechat_list_contacts` | optional `query` 1–200 chars; `limit` 1–50, default 20 | contacts + coverage + `truncated` | low | Plan/Goal readable |
+| `wechat_search_messages` | `query` 1–200 chars; `limit` 1–20, default 10 | newest-first FTS hits + coverage + `truncated` | low | Plan/Goal readable |
 | `wechat_get_media` | `mediaId` | metadata + optional image thumbnail | medium | Plan/Goal denied |
+
+P1-A shipped the first three tools; `wechat_list_contacts` and
+`wechat_search_messages` joined on 2026-12-06 through the same
+host-owned provider path (see §12).
 
 `wechat_list_sessions` text example:
 
@@ -327,6 +333,50 @@ P1-A's Settings page except for status.
 - `mediaId` and `mediaKind` are present for image, voice, and video
   messages. Video remains unsupported.
 
+`wechat_list_contacts` text example:
+
+```json
+{
+  "contacts": [
+    { "id": "wxid_abc", "title": "Display name", "remark": "Remark" }
+  ],
+  "coverage": { "layer": "db-keys", "matched": 20, "total": 20 },
+  "truncated": false
+}
+```
+
+- The query is optional; a blank query lists contacts. Matching is
+  case-insensitive across display name, remark, nickname, alias, and
+  username.
+- Only text contacts are returned, as `{id, title, remark?}` with
+  titles and remarks truncated to 200 characters. A match beyond the
+  limit sets `truncated` and `deliveredCount`.
+
+`wechat_search_messages` text example:
+
+```json
+{
+  "messages": [
+    {
+      "sessionId": "session-1",
+      "sessionTitle": "Title",
+      "sender": "Contact",
+      "text": "snippet",
+      "createdAt": 1796000300000
+    }
+  ],
+  "coverage": { "layer": "db-keys", "matched": 20, "total": 20 },
+  "truncated": false
+}
+```
+
+- Search runs against WeChat's message FTS index only; a missing or
+  undecryptable index returns `WECHAT_INDEX_NOT_READY`.
+- Hits are newest-first. Each snippet is truncated to 200 characters
+  and keeps the raw session id, so the model can open the thread with
+  `wechat_get_messages`. A hit beyond the limit sets `truncated` and
+  `deliveredCount`.
+
 `wechat_get_media` behavior:
 
 - Image: returns metadata plus, when the service can decode a candidate
@@ -351,9 +401,11 @@ P1-A's Settings page except for status.
 
 ### 5.3 Policy mapping
 
-- Risk: list/get messages are low; get media is medium.
-- Plan/Goal: `wechat_list_sessions` and `wechat_get_messages` are added
-  to the contract-mode allowlist. `wechat_get_media` remains denied.
+- Risk: the four read tools (`wechat_list_sessions`,
+  `wechat_get_messages`, `wechat_list_contacts`,
+  `wechat_search_messages`) are low; `wechat_get_media` is medium.
+- Plan/Goal: the four low-risk read tools are added to the
+  contract-mode allowlist. `wechat_get_media` remains denied.
 - Budget: `wechat_*` tools use the read budget, not the plugin budget.
 - Host-core remains the final approval authority. The plugin
   `planSafeActions` carve-out is not used for native WeChat tools.
@@ -392,8 +444,8 @@ in-flight aborts remain `TOOL_ABORTED`.
   `wechat-tools.ts` module.
 - A parity test asserts tool names, required parameters, defaults,
   risk, and contract-mode visibility across the two declarations.
-- The three tools are fixed declarations, not deferred by ToolSearch.
-- `tools.list` includes the three tools.
+- The five tools are fixed declarations, not deferred by ToolSearch.
+- `tools.list` includes the five tools.
 
 ## 6. Data service changes
 
@@ -476,12 +528,13 @@ Implementation constraints:
 | Service | in-memory key ring; scope; preflight; tool limits; media thumbnail cap; idle default; fixture test-only |
 | Main | picker token; sender assertion; candidate success/failure; versioned secret refs; generation fence; disconnect cleanup |
 | Model E2E | mock-provider tool call through host-core, shared bridge, Main, and a fixture service; assert result and cancellation/timeout |
-| Real account | authorized test account with v2 key ring and image keys; three tools; redacted counts only |
+| Real account | authorized test account with v2 key ring and image keys; five tools; redacted counts only |
 | Regression | existing plugin/scheduled/plan-safe tests; i18n parity; style tokens; architecture check |
 
 ### 9.2 Acceptance criteria
 
-- A model-initiated `wechat_list_sessions`, `wechat_get_messages`, and
+- A model-initiated `wechat_list_sessions`, `wechat_get_messages`,
+  `wechat_list_contacts`, `wechat_search_messages`, and
   `wechat_get_media` call returns the expected bounded result through
   host-core.
 - Verification failure does not overwrite or stop an existing
@@ -491,7 +544,7 @@ Implementation constraints:
   data URLs.
 - An arbitrary renderer-supplied path is rejected; only the picker
   result is accepted.
-- Plan/Goal allows the two read tools and denies media.
+- Plan/Goal allows the four read tools and denies media.
 - Media returns a thumbnail under 256 KiB or metadata only; voice and
   video never return audio/video payloads.
 - The spike plugin, probe, and environment path are absent from the
@@ -527,7 +580,7 @@ Decisions already made:
   wizard is P1-B.
 - `file_fallback` host secrets with a visible warning; OS keychain is a
   follow-up.
-- Plan/Goal may use the two read-only tools; media stays medium.
+- Plan/Goal may use the four read-only tools; media stays medium.
 - Media tool results are metadata plus a bounded thumbnail; voice and
   video payloads are not sent to the model.
 

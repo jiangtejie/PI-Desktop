@@ -131,6 +131,35 @@ test("both surfaces describe the new tools with identical wording", () => {
   }
 });
 
+/** The `TOOL_LIMITS` literal in Main's executor, up to its closing brace. */
+function mainLimitBlock() {
+  const start = main.indexOf("const TOOL_LIMITS");
+  assert.notEqual(start, -1, "Main declares TOOL_LIMITS");
+  const end = main.indexOf("};", start);
+  assert.notEqual(end, -1, "Main closes TOOL_LIMITS");
+  return main.slice(start, end);
+}
+
+// Main re-validates every call against the declared window before the service
+// sees it, so a drift between the declared maximum and Main's own cap would
+// silently turn an in-contract call into INVALID_ARGUMENT (or let an
+// out-of-contract one through).
+test("Main caps contacts and message search at the declared maxima", () => {
+  const limits = mainLimitBlock();
+  const maxima = {
+    wechat_list_contacts: 50,
+    wechat_search_messages: 20,
+  };
+  for (const [name, maximum] of Object.entries(maxima)) {
+    assert.match(
+      rustDefinition(name),
+      new RegExp(`"limit": \\{ "type": "integer", "minimum": 1, "maximum": ${maximum} \\}`),
+      `Rust declares the ${name} maximum`,
+    );
+    assert.match(limits, new RegExp(`${name}: ${maximum},`), `Main caps ${name} at ${maximum}`);
+  }
+});
+
 // host-core dispatches one approved declaration; Main maps it onto the data
 // service. A tool missing from the map answers TOOL_NOT_FOUND at runtime, so
 // the five declarations, Main's map, and the service dispatch are pinned to

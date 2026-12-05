@@ -252,8 +252,45 @@ test("the pre-existing tools keep their argument bounds", async () => {
 
 test("an unknown tool is still refused before the service", async () => {
   const { calls, callService } = service();
-  const result = await run(callService, "wechat_probe", {});
-  assert.equal(result.ok, false);
-  assert.equal(result.errorCode, "TOOL_NOT_FOUND");
+  // Inherited Object.prototype names are not declared tools either.
+  for (const toolName of ["wechat_probe", "constructor", "toString", "__proto__"]) {
+    const result = await run(callService, toolName, {});
+    assert.equal(result.ok, false, toolName);
+    assert.equal(result.errorCode, "TOOL_NOT_FOUND", toolName);
+  }
   assert.equal(calls.length, 0);
+});
+
+// ---------------------------------------------------------------------------
+// Gate and protocol edges: a refused connection never reaches the service, and
+// an empty service answer is a protocol failure, not an empty read.
+// ---------------------------------------------------------------------------
+
+test("a disconnected gate answers WECHAT_NOT_CONNECTED without the service", async () => {
+  const { calls, callService } = service();
+  const result = await executeWechatTool({
+    toolName: "wechat_list_sessions",
+    args: {},
+    ensureConnected: async () => ({ state: "disconnected" }),
+    callService,
+  });
+  assert.equal(result.ok, false);
+  assert.equal(result.errorCode, "WECHAT_NOT_CONNECTED");
+  assert.equal(errorContent(result).code, "WECHAT_NOT_CONNECTED");
+  assert.equal(calls.length, 0, "a gate failure never reaches the service");
+});
+
+test("a null or undefined service answer becomes TOOL_FAILED", async () => {
+  for (const answer of [null, undefined]) {
+    const calls = [];
+    const callService = async (method, params) => {
+      calls.push({ method, params });
+      return answer;
+    };
+    const result = await run(callService, "wechat_get_messages", { sessionId: "session-1" });
+    assert.equal(result.ok, false, String(answer));
+    assert.equal(result.errorCode, "TOOL_FAILED", String(answer));
+    assert.equal(errorContent(result).code, "TOOL_FAILED", String(answer));
+    assert.equal(calls.length, 1, "the service was asked before the protocol failure");
+  }
 });

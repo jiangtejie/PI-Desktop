@@ -215,9 +215,13 @@ function connectionFailureCode(gate: WechatConnectionGate): WechatToolErrorCode 
 export async function executeWechatTool(
   input: WechatToolExecutorDeps & { toolName: string; args: unknown },
 ): Promise<WechatToolResult> {
-  const method = TOOL_METHODS[input.toolName as WechatToolName];
-  if (!method) return failure("TOOL_NOT_FOUND", "unknown WeChat tool");
+  // A plain property read would inherit Object.prototype names (`constructor`,
+  // `toString`, ...), letting an undeclared name slip past this gate.
+  if (!Object.hasOwn(TOOL_METHODS, input.toolName)) {
+    return failure("TOOL_NOT_FOUND", "unknown WeChat tool");
+  }
   const toolName = input.toolName as WechatToolName;
+  const method = TOOL_METHODS[toolName];
   const parsed = parseArgs(toolName, input.args);
   if (!parsed.ok) return failure("INVALID_ARGUMENT", parsed.message);
 
