@@ -1,20 +1,22 @@
 /**
  * Per-row WeChat media controller behavior: lazy start, ready/error outcomes,
  * synchronous loader throws contained as a normal error outcome, retry after
- * failure, stale-attempt protection, and the dispose lifecycle that a session
- * or message change triggers — including the React StrictMode replay, where
- * the same memoized controller is disposed and then re-armed and must revive
- * instead of staying on the loading copy forever.
+ * failure, stale-attempt protection, error-code normalization, and the dispose
+ * lifecycle that a session or message change triggers — including the React
+ * StrictMode replay, where the same memoized controller is disposed and then
+ * re-armed and must revive instead of staying on the loading copy forever.
+ * The scheduler seam is exercised with the shared bounded queue: a row that
+ * unmounts while its read is still queued must never reach the loader.
  *
  * The controller is framework-free: it owns one row's load state and calls the
  * injected loader with the media id it was created for. Only synthetic media
  * payloads; no account media, keys, paths, or message bodies appear here.
  *
  * The `loading` publish happens synchronously, but the loader itself is
- * invoked through a promise hop, so loader-call observations drain the
- * microtask queue first. Synchronization uses deferred promises and explicit
- * microtask drains, never sleeps, so every assertion observes a settled
- * controller state.
+ * invoked through the scheduler's promise hop, so loader-call observations
+ * drain the microtask queue first. Synchronization uses deferred promises and
+ * explicit microtask drains, never sleeps, so every assertion observes a
+ * settled controller state.
  */
 import assert from "node:assert/strict";
 import { register } from "node:module";
@@ -26,9 +28,12 @@ register(pathToFileURL(join(import.meta.dirname, "helpers/ts-import-hooks.mjs"))
 const { createWechatMediaController } = await import(
   "../src/features/wechat/conversations/wechat-media-controller.ts"
 );
+const { createMediaRequestQueue } = await import(
+  "../src/features/wechat/conversations/wechat-media-queue.ts"
+);
 
 const IMAGE = { kind: "image", mime: "image/png", bytes: 1, dataUrl: "data:image/png;base64,AA==" };
-const VOICE = { kind: "voice", mime: "audio/silk", bytes: 2, dataUrl: "data:audio/silk;base64,AA==" };
+const VOICE = { kind: "voice", mime: "audio/wav", bytes: 2, dataUrl: "data:audio/wav;base64,AA==" };
 
 function deferred() {
   let resolve;
@@ -119,7 +124,32 @@ test("a rejection without a stable code falls back to WECHAT_MEDIA_UNAVAILABLE",
   assert.equal(nonError.getState().errorCode, "WECHAT_MEDIA_UNAVAILABLE");
 });
 
+test("non-WeChat codes are normalized, WeChat codes are preserved", async () => {
+  for (const [index, code] of ["NOT_FOUND", "INVALID_ARGUMENT"].entries()) {
+    const controller = createWechatMediaController(`srv:normalize:${index}`, async () => {
+      throw Object.assign(new Error("host contract error"), { errorCode: code });
+    });
+    controller.start();
+    await flush();
+    assert.equal(controller.getState().phase, "error");
+    assert.equal(
+      controller.getState().errorCode,
+      "WECHAT_MEDIA_UNAVAILABLE",
+      `${code} must not reach the row copy`,
+    );
+  }
+
+  const preserved = createWechatMediaController("srv:normalize:kept", async () => {
+    throw Object.assign(new Error("partial coverage"), { code: "WECHAT_KEY_PARTIAL" });
+  });
+  preserved.start();
+  await flush();
+  assert.equal(preserved.getState().errorCode, "WECHAT_KEY_PARTIAL");
+});
+
 test("a loader that throws synchronously lands in the error path instead of escaping", async () => {
+  // No scheduler argument: the default immediate scheduler must contain the
+  // synchronous throw and deliver it on the normal rejection path.
   const rejections = [];
   const onRejection = (reason) => rejections.push(reason);
   process.on("unhandledRejection", onRejection);
@@ -190,9 +220,11 @@ test("a late failure from a superseded attempt cannot overwrite the newer one", 
     return next.promise;
   });
   controller.start();
+  await flush();
+  assert.equal(deferreds.length, 1, "the first read is in flight");
   controller.retry();
   await flush();
-  assert.equal(deferreds.length, 2);
+  assert.equal(deferreds.length, 2, "the retry starts its own read");
   deferreds[0].reject(Object.assign(new Error("stale"), { code: "WECHAT_TIMEOUT" }));
   await flush();
   assert.equal(controller.getState().phase, "loading", "the stale failure must be dropped");
@@ -214,13 +246,30 @@ test("dispose silences a late answer and drops every listener", async () => {
   controller.subscribe(() => notified += 1);
   controller.start();
   assert.equal(notified, 1);
+  await flush();
+  assert.deepEqual(calls, ["srv:9"], "the read is in flight before the disposal");
   controller.dispose();
   load.resolve(IMAGE);
   await flush();
   assert.equal(controller.getState().phase, "loading", "a late resolve must not publish");
   assert.equal(controller.getState().result, null);
   assert.equal(notified, 1, "dispose clears the listener set");
-  assert.deepEqual(calls, ["srv:9"], "a disposal on its own issues no further load");
+});
+
+test("a disposal before the scheduled read starts suppresses the host read", async () => {
+  const calls = [];
+  const controller = createWechatMediaController("srv:16", async (mediaId) => {
+    calls.push(mediaId);
+    return IMAGE;
+  });
+  controller.start();
+  assert.equal(controller.getState().phase, "loading");
+  // The read is still on its promise hop; the guard inside the scheduled task
+  // must skip it once the row is disposed, so no host decode is spent.
+  controller.dispose();
+  await flush();
+  assert.deepEqual(calls, [], "a row disposed before its turn issues no read");
+  assert.equal(controller.getState().phase, "loading");
 });
 
 test("start after dispose revives a loading row: one new load, the pre-dispose answer stays stale", async () => {
@@ -307,6 +356,7 @@ test("disposing mid-flight leaves no unhandled rejection when the load fails lat
     const load = deferred();
     const controller = createWechatMediaController("srv:10", () => load.promise);
     controller.start();
+    await flush();
     controller.dispose();
     load.reject(Object.assign(new Error("gone"), { errorCode: "WECHAT_MEDIA_UNAVAILABLE" }));
     await flush();
@@ -317,4 +367,74 @@ test("disposing mid-flight leaves no unhandled rejection when the load fails lat
   } finally {
     process.off("unhandledRejection", onRejection);
   }
+});
+
+test("a queued row loads once the slot frees", async () => {
+  const queue = createMediaRequestQueue(1);
+  const first = deferred();
+  const calls = [];
+  const holder = createWechatMediaController(
+    "srv:17",
+    (mediaId) => {
+      calls.push(mediaId);
+      return first.promise;
+    },
+    queue,
+  );
+  const queued = createWechatMediaController(
+    "srv:18",
+    (mediaId) => {
+      calls.push(mediaId);
+      return Promise.resolve(IMAGE);
+    },
+    queue,
+  );
+  holder.start();
+  queued.start();
+  await flush();
+  assert.deepEqual(calls, ["srv:17"], "only the slot holder has issued its read");
+  assert.equal(queued.getState().phase, "loading");
+  first.resolve(IMAGE);
+  await flush();
+  assert.deepEqual(calls, ["srv:17", "srv:18"]);
+  assert.equal(queued.getState().phase, "ready");
+  assert.deepEqual(queued.getState().result, IMAGE);
+  holder.dispose();
+});
+
+test("a queued row disposed before its turn never reaches the loader", async () => {
+  const queue = createMediaRequestQueue(1);
+  const first = deferred();
+  const calls = [];
+  const holder = createWechatMediaController(
+    "srv:19",
+    (mediaId) => {
+      calls.push(mediaId);
+      return first.promise;
+    },
+    queue,
+  );
+  const queued = createWechatMediaController(
+    "srv:20",
+    (mediaId) => {
+      calls.push(mediaId);
+      return Promise.resolve(IMAGE);
+    },
+    queue,
+  );
+  holder.start();
+  queued.start();
+  await flush();
+  assert.deepEqual(calls, ["srv:19"], "the second read is still waiting in the queue");
+  queued.dispose();
+  first.resolve(IMAGE);
+  await flush();
+  await flush();
+  assert.deepEqual(
+    calls,
+    ["srv:19"],
+    "an unmounted row must not issue a host read when its turn arrives",
+  );
+  assert.equal(queued.getState().phase, "loading", "the disposed row stays silent");
+  holder.dispose();
 });

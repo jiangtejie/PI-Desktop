@@ -12,14 +12,28 @@
  * StrictMode replays setup→cleanup→setup with the same memoized controller, so
  * `start` revives a row that was still loading (or failed) by starting a fresh
  * generation, while a row that already reached `ready` keeps its result and is
- * not refetched. `load` is injected so the controller stays free of the data
- * API and of React, and it is invoked
- * through a promise hop so a synchronous throw is contained and lands on the
- * same error path as a rejection instead of escaping the caller still showing
- * `loading`.
+ * not refetched.
+ *
+ * `load` is injected so the controller stays free of the data API and of
+ * React, and it runs through an injected `MediaRequestScheduler`. The default
+ * scheduler is the immediate one — a single promise hop that contains a
+ * synchronous throw and lands it on the same error path as a rejection instead
+ * of escaping the caller still showing `loading`; the workbench passes its
+ * shared bounded queue instead, so a page of newly visible rows cannot flood
+ * the host with reads. Because a queued read can wait behind other rows, the
+ * scheduled task re-checks the disposal/generation guard immediately before
+ * calling `load`: a row that unmounted while queued issues no host read, and
+ * its task resolves to `null`, which the controller ignores rather than
+ * publishing as ready.
+ *
+ * A failure publishes a stable code only when the rejection actually carries a
+ * WeChat code (`WECHAT_*`). Any other rejection — for example a host contract
+ * error such as `INVALID_ARGUMENT` or `NOT_FOUND` — is normalized to
+ * `WECHAT_MEDIA_UNAVAILABLE`, so the row never renders an unmapped code.
  */
 import type { WechatMediaResult } from "@pi-desktop/shared";
 import { readWechatErrorCode } from "../wechat-api";
+import type { MediaRequestScheduler } from "./wechat-media-queue";
 
 export type WechatMediaState = {
   phase: "idle" | "loading" | "ready" | "error";
@@ -35,9 +49,14 @@ export type WechatMediaController = {
   dispose(): void;
 };
 
+/** One promise hop: schedules the task out of the caller's stack. */
+const immediateMediaScheduler: MediaRequestScheduler = (task) =>
+  Promise.resolve().then(task);
+
 export function createWechatMediaController(
   mediaId: string,
   load: (mediaId: string) => Promise<WechatMediaResult>,
+  schedule: MediaRequestScheduler = immediateMediaScheduler,
 ): WechatMediaController {
   let state: WechatMediaState = { phase: "idle", result: null, errorCode: null };
   let generation = 0;
@@ -55,18 +74,29 @@ export function createWechatMediaController(
     disposed = false;
     const token = ++generation;
     publish({ phase: "loading", result: null, errorCode: null });
-    void Promise.resolve()
-      .then(() => load(mediaId))
+    void schedule(async () => {
+      // A queued read reaches its turn only after the row unmounted or a
+      // newer attempt superseded it; issuing `load` then would spend a host
+      // decode on a row that can no longer show it, so the task stays a
+      // silent `null` instead.
+      if (disposed || token !== generation) return null;
+      return load(mediaId);
+    })
       .then((result) => {
         if (disposed || token !== generation) return;
+        if (result === null) return;
         publish({ phase: "ready", result, errorCode: null });
       })
       .catch((error: unknown) => {
         if (disposed || token !== generation) return;
+        const code = readWechatErrorCode(error);
         publish({
           phase: "error",
           result: null,
-          errorCode: readWechatErrorCode(error) ?? "WECHAT_MEDIA_UNAVAILABLE",
+          errorCode:
+            code !== null && code.startsWith("WECHAT_")
+              ? code
+              : "WECHAT_MEDIA_UNAVAILABLE",
         });
       });
   };

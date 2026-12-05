@@ -357,9 +357,14 @@ Do not reuse:
   an accessible WAV player with native controls (10 MB service-owned
   delivery cap). Media loads per row only after the row becomes visible
   (200 px preload margin) and never blocks the list; an answer that
-  lands after the message page or session changed is ignored.
-  Unavailable or oversized media keeps the message text plus a
-  stable-code error fallback with Retry and no `src`. Video and file
+  lands after the message page or session changed is ignored. At most
+  four media reads run concurrently through a shared bounded FIFO queue,
+  and a loaded row keeps its bounded data URL until it unmounts;
+  releasing off-screen payloads or a thumbnail-tier preview remains a
+  follow-up. Unavailable or oversized media keeps the message text
+  plus a stable-code error fallback with Retry and no `src`; a ready
+  payload whose kind or MIME cannot render on the row falls back the
+  same way with `WECHAT_MEDIA_UNSUPPORTED`. Video and file
   messages keep the pending placeholder; cached video is P1-B-5. No keys
   or filesystem paths reach the renderer, only bounded data URLs. Six
   non-zh locales (de, es, fr, ko, pt-BR, tr) currently carry English copy

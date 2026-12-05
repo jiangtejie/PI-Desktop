@@ -271,12 +271,22 @@ Shipped in P1-B-4.
   enters a 200 px preload margin (immediately when
   `IntersectionObserver` is unavailable), so a bounded 100-message page
   never decodes every image at once and the list is never blocked.
+- At most four media reads run concurrently: rows submit their read to a
+  shared bounded FIFO queue, so a burst of newly visible rows cannot
+  flood the data service. A row that unmounts while its read is still
+  queued never issues a host read.
+- A loaded row keeps its bounded data URL until it unmounts, so scrolling
+  back to an already loaded row renders without another read. Releasing
+  off-screen payloads or a thumbnail-tier preview remains a follow-up.
 - Cancellation is UI-level. Unmounting a row (message page or session
   change) disposes its controller, so a late answer is ignored; the
   in-flight service request is not aborted.
-- A failed or oversized read keeps the message text and shows the
-  stable WeChat error code with the shared Retry copy; a failed row
-  never sets `src`.
+- A failed, oversized, or non-renderable read keeps the message text and
+  shows the stable WeChat error code with the shared Retry copy; a ready
+  payload whose kind or MIME cannot render on its row falls back with
+  `WECHAT_MEDIA_UNSUPPORTED`, and a failed row never sets `src`.
+- Host errors that do not carry a `WECHAT_*` code are normalized to
+  `WECHAT_MEDIA_UNAVAILABLE`, so a row never renders an unmapped code.
 - Video and file rows keep the pending placeholder; cached video
   streaming remains P1-B-5 (§8.2).
 - The renderer never receives image keys, database keys, or filesystem
@@ -378,3 +388,8 @@ adds a new Electron protocol and a data-service method.
   player, UI-level late-result cancellation, and unavailable/oversized
   fallbacks. Video and file rows stay placeholders; video streaming
   remains P1-B-5.
+- 2026-12-05: P1-B-4 review alignment. Section 8.1 records the shared
+  four-read FIFO queue, the queued-unmount skip (no host read), the
+  retained bounded data URL per loaded row, the kind/MIME renderability
+  fallback, and the non-WeChat error normalization. Releasing
+  off-screen payloads and a thumbnail tier remain follow-ups.
