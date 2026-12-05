@@ -1,12 +1,13 @@
 /**
  * Product placeholders.
  *
- * Monitor, Customers, and Data have no surface yet, so each renders one
- * centered settings card through the shared `ProductPlaceholder` — never a
- * mock dashboard. These tests render the real components through Vite's SSR
- * graph: the card is presentational and needs only the translation catalog.
- * Conversations left this set when P1-B-2 replaced its ready placeholder with
- * the conversation workbench.
+ * Monitor and Data have no surface yet, so each renders one centered settings
+ * card through the shared `ProductPlaceholder` — never a mock dashboard. These
+ * tests render the real components through Vite's SSR graph: the card is
+ * presentational and needs only the translation catalog. Conversations left
+ * this set when P1-B-2 replaced its ready placeholder with the conversation
+ * workbench, and Customers left it when the Contacts slice replaced its
+ * placeholder with the read-only contact directory.
  */
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -23,7 +24,6 @@ const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const PLACEHOLDER_MODULES = [
   "ProductPlaceholder",
   "MonitorPlaceholder",
-  "CustomersPlaceholder",
   "DataPlaceholder",
 ];
 
@@ -66,14 +66,10 @@ async function withPlaceholders(run) {
 
 test("placeholders state that the surfaces are not available yet", async () => {
   await withPlaceholders(
-    ({ render, MonitorPlaceholder, CustomersPlaceholder, DataPlaceholder }) => {
+    ({ render, MonitorPlaceholder, DataPlaceholder }) => {
       const monitor = render(MonitorPlaceholder);
       assert.match(monitor, /Monitor is not available yet/);
       assert.match(monitor, /Issue tracking and follow-up will be added in a later phase/);
-
-      const customers = render(CustomersPlaceholder);
-      assert.match(customers, /Customers is not available yet/);
-      assert.match(customers, /Read-only customer profiles will be added in a later phase/);
 
       const data = render(DataPlaceholder);
       assert.match(data, /Data is not available yet/);
@@ -84,12 +80,8 @@ test("placeholders state that the surfaces are not available yet", async () => {
 
 test("each placeholder is one centered card in the page slot, not a dashboard", async () => {
   await withPlaceholders(
-    ({ render, MonitorPlaceholder, CustomersPlaceholder, DataPlaceholder }) => {
-      for (const Placeholder of [
-        MonitorPlaceholder,
-        CustomersPlaceholder,
-        DataPlaceholder,
-      ]) {
+    ({ render, MonitorPlaceholder, DataPlaceholder }) => {
+      for (const Placeholder of [MonitorPlaceholder, DataPlaceholder]) {
         const html = render(Placeholder);
         assert.match(html, /class="product-placeholder"[^>]*role="status"/);
         assert.equal(
@@ -110,18 +102,12 @@ test("each placeholder is one centered card in the page slot, not a dashboard", 
 
 test("each placeholder carries only its own product copy", async () => {
   await withPlaceholders(
-    ({ render, MonitorPlaceholder, CustomersPlaceholder, DataPlaceholder }) => {
+    ({ render, MonitorPlaceholder, DataPlaceholder }) => {
       const monitor = render(MonitorPlaceholder);
-      assert.doesNotMatch(monitor, /Customers is not available yet/);
       assert.doesNotMatch(monitor, /Data is not available yet/);
-
-      const customers = render(CustomersPlaceholder);
-      assert.doesNotMatch(customers, /Monitor is not available yet/);
-      assert.doesNotMatch(customers, /Data is not available yet/);
 
       const data = render(DataPlaceholder);
       assert.doesNotMatch(data, /Monitor is not available yet/);
-      assert.doesNotMatch(data, /Customers is not available yet/);
     },
   );
 });

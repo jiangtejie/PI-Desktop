@@ -8,6 +8,7 @@ import {
   wechatMediaTokens,
 } from "../wechat-media-protocol";
 import {
+  wechatContactsList,
   wechatKeyStatus,
   wechatMediaGet,
   wechatMediaVideo,
@@ -96,6 +97,7 @@ export function registerWechatIpc({
    * through the host-core `wechat.execute` bridge.
    */
   handleData(IPC.invoke.wechatSessionsList, (params) => wechatSessionsList(params));
+  handleData(IPC.invoke.wechatContactsList, (params) => wechatContactsList(params));
   handleData(IPC.invoke.wechatMessagesList, (params) => wechatMessagesList(params));
   handleData(IPC.invoke.wechatMessagesSearch, (params) => wechatMessagesSearch(params));
   handleData(IPC.invoke.wechatScopeStatus, () => wechatScopeStatus());

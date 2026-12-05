@@ -99,19 +99,27 @@ test("AppShell separates the product rail from the More shell", () => {
   );
 });
 
-test("product pages route to the Conversations surface and the placeholders", () => {
+test("product pages route to the Conversations and Customers surfaces and the remaining placeholders", () => {
   assert.match(appShell, /import \{ MonitorPlaceholder \} from "\.\.\/wechat\/placeholders\/MonitorPlaceholder"/);
-  assert.match(appShell, /import \{ CustomersPlaceholder \} from "\.\.\/wechat\/placeholders\/CustomersPlaceholder"/);
   assert.match(appShell, /import \{ DataPlaceholder \} from "\.\.\/wechat\/placeholders\/DataPlaceholder"/);
+  assert.match(appShell, /import \{ CustomersSurface \} from "\.\.\/wechat\/customers\/CustomersSurface"/);
+  assert.doesNotMatch(
+    appShell,
+    /CustomersPlaceholder/,
+    "the Customers placeholder is gone: the route renders the contact directory",
+  );
 
-  // The surface gets the overlay state so a connect or disconnect performed
+  // Both surfaces get the overlay state so a connect or disconnect performed
   // in Settings -> WeChat is re-read when that overlay closes.
   assert.match(
     appShell,
     /page === "conversations" \? \(\s*<ConversationsSurface settingsOpen=\{settingsOpen\} \/>/,
   );
   assert.match(appShell, /page === "monitor" \? \(\s*<MonitorPlaceholder \/>/);
-  assert.match(appShell, /page === "customers" \? \(\s*<CustomersPlaceholder \/>/);
+  assert.match(
+    appShell,
+    /page === "customers" \? \(\s*<CustomersSurface settingsOpen=\{settingsOpen\} \/>/,
+  );
   assert.match(appShell, /: \(\s*<DataPlaceholder \/>/);
 
   // The More destinations keep their legacy routes and the lazily loaded

@@ -73,6 +73,11 @@ export function wechatSessionsList(params?: unknown): Promise<unknown> {
   return callWechatService("sessions.list", params, 60000);
 }
 
+/** D1: the bounded, read-only contact page for the Customers surface. */
+export function wechatContactsList(params?: unknown): Promise<unknown> {
+  return callWechatService("contacts.list", params, 60000);
+}
+
 export function wechatMessagesList(params?: unknown): Promise<unknown> {
   return callWechatService("messages.list", params, 60000);
 }

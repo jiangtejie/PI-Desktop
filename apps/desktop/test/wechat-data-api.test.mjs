@@ -218,3 +218,68 @@ test("data API preserves the stable WeChat error code", async () => {
     delete globalThis.window;
   }
 });
+
+test("contacts go through the typed channel with the query and limit", async () => {
+  const calls = [];
+  const contact = {
+    id: "wxid_wang",
+    username: "wxid_wang",
+    displayName: "Wang",
+    nickname: "Little Wang",
+  };
+  globalThis.window = {
+    piDesktop: {
+      invoke: async (channel, params) => {
+        calls.push([channel, params]);
+        return { ok: true, data: { contacts: [contact], nextCursor: null } };
+      },
+    },
+  };
+  try {
+    const page = await wechatDataApi.contacts({ query: "wang", limit: 500 });
+    assert.deepEqual(page.contacts, [contact], "the Result envelope is unwrapped");
+    assert.deepEqual(calls, [
+      [IPC.invoke.wechatContactsList, { query: "wang", limit: 500 }],
+    ]);
+  } finally {
+    delete globalThis.window;
+  }
+});
+
+test("omitted contact arguments default to the empty, bounded page", async () => {
+  const calls = [];
+  globalThis.window = {
+    piDesktop: {
+      invoke: async (channel, params) => {
+        calls.push([channel, params]);
+        return { ok: true, data: { contacts: [], nextCursor: null } };
+      },
+    },
+  };
+  try {
+    await wechatDataApi.contacts();
+    assert.deepEqual(calls, [[IPC.invoke.wechatContactsList, { query: "", limit: 200 }]]);
+  } finally {
+    delete globalThis.window;
+  }
+});
+
+test("contact reads preserve the stable WeChat error code", async () => {
+  globalThis.window = {
+    piDesktop: {
+      invoke: async () => ({
+        ok: false,
+        error: { code: "WECHAT_KEY_PARTIAL", message: "partial coverage" },
+      }),
+    },
+  };
+  try {
+    await assert.rejects(
+      wechatDataApi.contacts({ query: "wang" }),
+      (error) => error.code === "WECHAT_KEY_PARTIAL" &&
+        error.errorCode === "WECHAT_KEY_PARTIAL",
+    );
+  } finally {
+    delete globalThis.window;
+  }
+});

@@ -429,6 +429,37 @@ Do not reuse:
   run. Six non-zh locales (de, es, fr, ko, pt-BR, tr) currently carry
   English copy for the new video keys; translation is a recorded
   deferred minor.
+- 2026-12-05: D1 contacts slice implemented. The Customers destination
+  now renders a read-only, searchable contact list from the typed
+  `pi-desktop/wechat/contacts.list` channel instead of a
+  not-yet-available placeholder. The service `contacts.list` method
+  applies a trimmed, case-insensitive substring query over display name,
+  remark, nickname, alias, and username, returns rows in the reader's
+  nickname order, and bounds every page: a 200-row fallback, a requested
+  limit clamped to 1..500, and the Customers page always asking for the
+  widest 500-row page. Contact database key coverage comes from the
+  connection preflight: a missing or invalid contact key is the stable
+  `WECHAT_KEY_PARTIAL` / `WECHAT_KEY_INVALID` error, never an empty
+  list, and unexpected reader failures keep the existing stable codes.
+  The renderer receives only
+  `{id, username, displayName, remark?, nickname?, alias?}` summaries —
+  no description, avatar URL, database path, key material, or raw row.
+  Search is server-side and debounced at 200 ms, and browsing without a
+  query is silently capped at that 500-row page; D1 has no pagination,
+  so a narrower result comes only from the service-side search. The
+  page reuses the Conversations connection flow (loading / connect card
+  / ready) through a framework-free contacts controller that runs the
+  connect edge first, keeps the previous rows visible while a newer
+  query loads and when a read fails (stable code plus Retry), and
+  ignores the answers of superseded queries and disposed controllers.
+  The configured directory has loading, empty, no-match,
+  partial-coverage, and error states, and re-reads after Settings
+  closes so a reconnect or account change never leaves stale contacts.
+  No contact writes, avatars, contact detail, Moments, model-facing
+  contacts tool, or message/session search and FTS exist in this slice;
+  those follow as later slices. Six non-zh locales (de, es, fr, ko, pt-BR, tr) currently
+  carry English copy for the new customers keys; translation is a
+  recorded deferred minor.
 - 2026-12-06: Conversations session search implemented. The Conversations
   list header gains a labeled search field; typing is debounced 200 ms
   and issues a service-side session query, while an empty query keeps

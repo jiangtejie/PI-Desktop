@@ -31,6 +31,8 @@ import {
   type ToolsOutputParams,
   type WechatMessageSearchHit,
   type WechatMessageSearchPage,
+  type WechatContactPage,
+  type WechatContactSummary,
   type WechatVideoResult,
 } from "./index.js";
 
@@ -38,6 +40,24 @@ describe("Browser recovery IPC", () => {
   it("admits the additive session-owned page metadata channel", () => {
     expect(IPC.invoke.browserGetPages).toBe("pi-desktop/browser/getPages");
     expect(IPC_WHITELIST.has(IPC.invoke.browserGetPages)).toBe(true);
+  });
+});
+
+describe("WeChat contacts IPC", () => {
+  it("admits the read-only contacts list channel", () => {
+    expect(IPC.invoke.wechatContactsList).toBe("pi-desktop/wechat/contacts.list");
+    expect(IPC_WHITELIST.has(IPC.invoke.wechatContactsList)).toBe(true);
+  });
+
+  it("keeps contact summaries bounded to display metadata", () => {
+    const contact: WechatContactSummary = {
+      id: "wxid_demo",
+      username: "wxid_demo",
+      displayName: "Demo Contact",
+    };
+    const page: WechatContactPage = { contacts: [contact], nextCursor: null };
+    expect(Object.keys(contact)).toEqual(["id", "username", "displayName"]);
+    expect(page.nextCursor).toBeNull();
   });
 });
 

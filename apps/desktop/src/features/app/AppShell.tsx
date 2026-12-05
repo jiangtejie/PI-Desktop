@@ -33,7 +33,7 @@ import { useAppStore } from "../../stores/app-store";
 import { LiveVoiceStatusHost } from "../voice/live/LiveVoiceStatusHost";
 import { AppOverlayHost } from "../startup/AppOverlayHost";
 import { ConversationsSurface } from "../wechat/conversations/ConversationsSurface";
-import { CustomersPlaceholder } from "../wechat/placeholders/CustomersPlaceholder";
+import { CustomersSurface } from "../wechat/customers/CustomersSurface";
 import { DataPlaceholder } from "../wechat/placeholders/DataPlaceholder";
 import { MonitorPlaceholder } from "../wechat/placeholders/MonitorPlaceholder";
 import { MoreMenu } from "../wechat/shell/MoreMenu";
@@ -362,7 +362,7 @@ export function AppShell() {
                   ) : page === "monitor" ? (
                     <MonitorPlaceholder />
                   ) : page === "customers" ? (
-                    <CustomersPlaceholder />
+                    <CustomersSurface settingsOpen={settingsOpen} />
                   ) : (
                     <DataPlaceholder />
                   )
