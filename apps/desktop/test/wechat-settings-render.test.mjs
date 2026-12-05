@@ -238,6 +238,50 @@ test("every WeChat status code has localized copy in every shipped catalog", () 
   }
 });
 
+test("the message-search index code maps to its own catalog copy", async () => {
+  // WECHAT_INDEX_NOT_READY is part of the shared WechatToolErrorCode union and
+  // must resolve through the literal copy table in every locale. The
+  // Conversations column keeps its own dedicated hint for this code, but the
+  // shared mapping must not fall through to `wechat.error.unknown`.
+  const server = await createServer({
+    root: ROOT,
+    configFile: false,
+    server: { middlewareMode: true, hmr: false, ws: false },
+    esbuild: { jsx: "automatic" },
+    appType: "custom",
+    optimizeDeps: { noDiscovery: true, include: [] },
+  });
+  try {
+    const { wechatErrorCopyKey } = await server.ssrLoadModule(
+      "/src/features/wechat/wechat-api.ts",
+    );
+    const key = wechatErrorCopyKey("WECHAT_INDEX_NOT_READY");
+    assert.equal(key, "wechat.error.WECHAT_INDEX_NOT_READY");
+    const english = flattenCatalog(catalogs.en);
+    assert.equal(english[key], "Message search is unavailable on this account.");
+    assert.equal(
+      flattenCatalog(catalogs["zh-CN"])[key],
+      "此账号暂不支持消息搜索。",
+    );
+    assert.equal(
+      flattenCatalog(catalogs["zh-TW"])[key],
+      "此帳號暫不支援訊息搜尋。",
+    );
+    for (const [locale, catalog] of Object.entries(catalogs)) {
+      const flat = flattenCatalog(catalog);
+      assert.equal(typeof flat[key], "string", `${locale} ${key}`);
+      assert.ok(flat[key].trim(), `${locale} ${key} must not be blank`);
+    }
+    assert.equal(
+      wechatErrorCopyKey(undefined),
+      "wechat.error.unknown",
+      "an absent code keeps the unknown fallback",
+    );
+  } finally {
+    await server.close();
+  }
+});
+
 test("a busy connect never disables the user-visible Cancel", async () => {
   const staged = {
     root: "D:\\WeChat\\account",

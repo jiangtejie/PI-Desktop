@@ -28,12 +28,15 @@ import { wechatTimeLabel } from "./wechat-time";
  * to re-read until the query or the account changes.
  *
  * A query splits the column into its two result kinds: the session rows under
- * a "Conversations" heading and, when the message-body search has hits, a
- * pending read, or a hint, the same list's "Messages" section. A hit is a
- * button (session title, sender, snippet, time) because selecting it opens
- * that session, not the message; the snippet is bounded by the service and
- * ellipsized by the border. Both sections share one scroll container, so the
- * column scrolls as a whole instead of growing a second scroller per section.
+ * their own "Conversations" section heading and, when the message-body search
+ * has hits, a pending read, or a hint, the same list's "Messages" section. A
+ * pending session read keeps its section too, with a quiet status line when
+ * nothing is retained yet, so arrived message hits never hide the other
+ * read's progress. A hit is a button (session title, sender, snippet, time)
+ * because selecting it opens that session, not the message; the snippet is
+ * bounded by the service and ellipsized by the border. Both sections share
+ * one scroll container, so the column scrolls as a whole instead of growing a
+ * second scroller per section.
  *
  * The message search owns its loading and failure fields. A hit, an in-flight
  * read, or a hint decides whether the Messages section exists; retained hits
@@ -106,14 +109,22 @@ export function ConversationList({
   const showMessagesSection =
     searching &&
     (messageHits.length > 0 || messageSearchLoading || messageSearchErrorCode !== null);
-  // The loading row is reserved for a read with nothing to retain: a retained
-  // message section keeps the column instead of hiding behind the row.
-  const showLoadingRow = loading && sessions.length === 0 && !showMessagesSection;
-  const showSessionSection = searching && sessions.length > 0;
+  // A pending session read under a query keeps the sessions section on screen
+  // with a status line instead of being suppressed, so it stays visible beside
+  // message hits that already arrived.
+  const showSessionsSection = searching && (sessions.length > 0 || loading);
+  const sessionsPending = searching && loading && sessions.length === 0;
+  // The loading row is reserved for an unqueried read with nothing to retain:
+  // a query renders its sections, including the pending-sessions status line.
+  const showLoadingRow = loading && sessions.length === 0 && !searching;
   // A miss is complete only when both reads finished without a result: a
   // pending read and a message-search hint each own their section instead.
   const showNoMatch =
-    searching && !showSessionSection && !showMessagesSection && errorCode === null && !loading;
+    searching &&
+    !showSessionsSection &&
+    !showMessagesSection &&
+    errorCode === null &&
+    !loading;
   // One row renderer for both bodies: the plain column and the searching
   // session section must never drift on markup, badges, or the time label.
   const renderSessionRow = (session: WechatSessionSummary) => {
@@ -176,22 +187,28 @@ export function ConversationList({
         <div className="private-domain-loading" role="status">
           {t("privateDomain.conversations.loading")}
         </div>
-      ) : searching && (showSessionSection || showMessagesSection) ? (
+      ) : searching && (showSessionsSection || showMessagesSection) ? (
         <div className="conversation-list-results">
-          {showSessionSection ? (
+          {showSessionsSection ? (
             <section
               className="conversation-list-section"
               aria-labelledby={SESSIONS_SECTION_ID}
             >
               <h3 className="conversation-list-section-title" id={SESSIONS_SECTION_ID}>
-                {t("privateDomain.conversations.title")}
+                {t("privateDomain.conversations.sessionsSection")}
               </h3>
-              <ul
-                className="conversation-list-items"
-                aria-busy={loading || undefined}
-              >
-                {sessions.map(renderSessionRow)}
-              </ul>
+              {sessionsPending ? (
+                <p className="conversation-list-section-status" role="status">
+                  {t("privateDomain.conversations.loading")}
+                </p>
+              ) : (
+                <ul
+                  className="conversation-list-items"
+                  aria-busy={loading || undefined}
+                >
+                  {sessions.map(renderSessionRow)}
+                </ul>
+              )}
             </section>
           ) : null}
           {showMessagesSection ? (

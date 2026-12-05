@@ -62,4 +62,11 @@ describe("WeChat P1-A contract", () => {
     const status: Pick<WechatConnectionStatus, "state"> = { state: "disconnected" };
     expect(status.state).toBe("disconnected");
   });
+
+  it("declares the message-search index code", () => {
+    // The data service reports a missing FTS index through messages.search;
+    // the shared union is where Main and the renderer learn the code.
+    const code: WechatToolErrorCode = "WECHAT_INDEX_NOT_READY";
+    expect(code).toBe("WECHAT_INDEX_NOT_READY");
+  });
 });

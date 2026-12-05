@@ -405,6 +405,9 @@ function createHandler({
       const messages = FIXTURE_MESSAGES.filter((message) =>
         String(message[4]).toLowerCase().includes(lowered),
       )
+        // The fixture mirrors the real reader's contract: newest hits first,
+        // so the limit keeps the newest fixtures too.
+        .sort((a, b) => b[5] - a[5])
         .slice(0, limit)
         .map(([, sessionId, sender, , text, createdAt]) => ({
           sessionId,

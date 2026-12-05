@@ -480,9 +480,11 @@
   white-space: nowrap;
 }
 
-/* The message search's own pending and failure copy: a quiet note inside the
-   section, because a missing FTS index is not a list failure. */
+/* Pending and failure copy inside a results section: a quiet note, because a
+   missing FTS index is not a list failure and a pending sessions read under a
+   query keeps its section instead of hiding behind the list's loading row. */
 
+.conversation-list-section-status,
 .conversation-message-search-note {
   margin: 0;
   padding: 2px 10px;

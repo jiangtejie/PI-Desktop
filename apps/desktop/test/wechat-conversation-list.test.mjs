@@ -303,6 +303,49 @@ test("a query whose only matches are message hits renders the hits, not a search
   });
 });
 
+test("a pending session read keeps the sessions section beside arrived hits", async () => {
+  await withListModules(({ render, ConversationList }) => {
+    // The sessions read can trail the message read: the hits arrive first, and
+    // the sessions section must stay on screen with a small status line
+    // instead of being suppressed until its rows land.
+    const html = render(
+      ConversationList,
+      listProps({
+        query: "nine",
+        loading: true,
+        messageHits: [HIT_GROUP],
+      }),
+    );
+    assert.match(html, /class="conversation-list-results"/, "both sections ride one scroller");
+    assert.match(html, /<h3[^>]*>Conversations<\/h3>/, "the sessions section keeps its heading");
+    assert.match(html, /<h3[^>]*>Messages<\/h3>/);
+    assert.ok(
+      html.indexOf("Conversations</h3>") < html.indexOf("Messages</h3>"),
+      "sessions precede the message hits",
+    );
+    assert.match(
+      html,
+      /<p class="conversation-list-section-status" role="status">Loading conversations…<\/p>/,
+      "the pending sessions read renders a small status line",
+    );
+    assert.doesNotMatch(
+      html,
+      /private-domain-loading/,
+      "the list's full loading row yields to the query's sections",
+    );
+    assert.match(html, /The studio opens at nine\./, "the arrived hits stay on screen");
+    assert.doesNotMatch(html, /No matching conversations/, "a pending sessions read is not a miss");
+
+    // Once the sessions read lands, the status line gives way to the rows.
+    const settled = render(
+      ConversationList,
+      listProps({ query: "nine", sessions: [DIRECT], messageHits: [HIT_GROUP] }),
+    );
+    assert.doesNotMatch(settled, /conversation-list-section-status/);
+    assert.match(settled, /Li Wei/);
+  });
+});
+
 test("an unavailable message index is a muted note, never the list alert", async () => {
   await withListModules(({ render, ConversationList }) => {
     const html = render(
@@ -557,6 +600,11 @@ test("the source wires row selection, typing, and the empty action to the caller
     "the error state stays on the shared notice",
   );
   assert.match(source, /<WechatActionErrorNotice[\s\S]*?actionError=\{errorCode\}[\s\S]*?busy=\{loading\}[\s\S]*?onRetry=\{onRetry\}/);
+  assert.match(
+    source,
+    /<h3 className="conversation-list-section-title" id=\{SESSIONS_SECTION_ID\}>\s*\{t\("privateDomain\.conversations\.sessionsSection"\)\}/,
+    "the sessions section has its own heading copy, not the page title",
+  );
   assert.match(source, /wechatTimeLabel\(session\.lastMessageAt, locale\)/);
   assert.doesNotMatch(source, /t\(`/, "copy keys are literals, never built from a template");
   assert.doesNotMatch(

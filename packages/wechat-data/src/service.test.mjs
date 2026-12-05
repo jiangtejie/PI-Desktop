@@ -517,21 +517,23 @@ test("searches fixture messages by text with their session titles", async () => 
     params: { query: "货", limit: 20 },
   });
   assert.equal(page.ok, true, JSON.stringify(page));
+  // The fixture mirrors the FTS contract: newest hits first, so the capped
+  // page below keeps the newest match.
   assert.deepEqual(page.data, {
     messages: [
-      {
-        sessionId: "group-product",
-        sessionTitle: "产品交流群",
-        sender: "客户 A",
-        snippet: "这个型号还有货吗？",
-        createdAt: 1_796_000_100_000,
-      },
       {
         sessionId: "group-product",
         sessionTitle: "产品交流群",
         sender: "客服",
         snippet: "有货，今天可以发。",
         createdAt: 1_796_000_200_000,
+      },
+      {
+        sessionId: "group-product",
+        sessionTitle: "产品交流群",
+        sender: "客户 A",
+        snippet: "这个型号还有货吗？",
+        createdAt: 1_796_000_100_000,
       },
     ],
     nextCursor: null,
@@ -541,7 +543,15 @@ test("searches fixture messages by text with their session titles", async () => 
     method: "messages.search",
     params: { query: "货", limit: 1 },
   });
-  assert.equal(capped.data.messages.length, 1);
+  assert.deepEqual(capped.data.messages, [
+    {
+      sessionId: "group-product",
+      sessionTitle: "产品交流群",
+      sender: "客服",
+      snippet: "有货，今天可以发。",
+      createdAt: 1_796_000_200_000,
+    },
+  ]);
 
   const blank = await handler.handle({
     method: "messages.search",
