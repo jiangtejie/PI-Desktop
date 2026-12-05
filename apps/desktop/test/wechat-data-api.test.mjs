@@ -58,6 +58,25 @@ test("omitted limits default to the initial workbench page", async () => {
   }
 });
 
+test("media reads go through the typed channel with the media id", async () => {
+  const calls = [];
+  globalThis.window = {
+    piDesktop: {
+      invoke: async (channel, params) => {
+        calls.push([channel, params]);
+        return { ok: true, data: { kind: "image", mime: "image/png", bytes: 1, dataUrl: "data:image/png;base64,AA==" } };
+      },
+    },
+  };
+  try {
+    const result = await wechatDataApi.media({ mediaId: "srv:1" });
+    assert.equal(result.kind, "image");
+    assert.deepEqual(calls, [[IPC.invoke.wechatMediaGet, { mediaId: "srv:1" }]]);
+  } finally {
+    delete globalThis.window;
+  }
+});
+
 test("data API preserves the stable WeChat error code", async () => {
   globalThis.window = {
     piDesktop: {

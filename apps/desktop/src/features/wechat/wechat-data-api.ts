@@ -1,13 +1,15 @@
 /**
- * Typed renderer access to the WeChat data service (sessions and messages).
+ * Typed renderer access to the WeChat data service (sessions, messages, media).
  *
  * Every call goes through the retained, sender-asserted data channels; the
  * connection channel family stays in `wechat-api`. Defaults match the initial
  * workbench page (50 conversations, 100 messages); the data service clamps the
- * limit to at most 100, so no caller can widen the read.
+ * limit to at most 100, so no caller can widen the read. Media reads name one
+ * message media id and return the decoded payload the host already produced.
  */
 import type {
   WechatConnectionStatus,
+  WechatMediaResult,
   WechatMessagePage,
   WechatSessionPage,
 } from "@pi-desktop/shared";
@@ -16,12 +18,14 @@ import { invokeWechat, wechatApi } from "./wechat-api";
 
 export type WechatSessionsQuery = { limit?: number };
 export type WechatMessagesQuery = { sessionId: string; limit?: number };
+export type WechatMediaQuery = { mediaId: string };
 
 export type WechatDataApi = {
   /** Explicit lazy-start edge; never call during passive boot. */
   ensureConnected(): Promise<WechatConnectionStatus>;
   sessions(query?: WechatSessionsQuery): Promise<WechatSessionPage>;
   messages(query: WechatMessagesQuery): Promise<WechatMessagePage>;
+  media(query: WechatMediaQuery): Promise<WechatMediaResult>;
 };
 
 export const wechatDataApi: WechatDataApi = {
@@ -34,5 +38,9 @@ export const wechatDataApi: WechatDataApi = {
     invokeWechat<WechatMessagePage>(IPC.invoke.wechatMessagesList, {
       sessionId: query.sessionId,
       limit: query.limit ?? 100,
+    }),
+  media: (query) =>
+    invokeWechat<WechatMediaResult>(IPC.invoke.wechatMediaGet, {
+      mediaId: query.mediaId,
     }),
 };

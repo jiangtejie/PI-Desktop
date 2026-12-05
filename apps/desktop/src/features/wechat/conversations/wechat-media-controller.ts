@@ -1,0 +1,80 @@
+/**
+ * Framework-free state for one message row's media load.
+ *
+ * The Conversations workbench renders images and voice notes per row, and each
+ * row owns exactly one media read: the controller starts idle, loads once on
+ * the row's first request, and keeps a stable failure code so the row can show
+ * the same copy the rest of the WeChat surface uses. A generation counter makes
+ * every in-flight answer stale the moment a newer attempt starts, so a slow
+ * earlier request can never overwrite a retry's outcome, and a disposed
+ * controller (the row unmounted because the session or message page changed)
+ * never publishes again and leaves no listener behind. `load` is injected so
+ * the controller stays free of the data API and of React.
+ */
+import type { WechatMediaResult } from "@pi-desktop/shared";
+import { readWechatErrorCode } from "../wechat-api";
+
+export type WechatMediaState = {
+  phase: "idle" | "loading" | "ready" | "error";
+  result: WechatMediaResult | null;
+  errorCode: string | null;
+};
+
+export type WechatMediaController = {
+  subscribe(listener: () => void): () => void;
+  getState(): WechatMediaState;
+  start(): void;
+  retry(): void;
+  dispose(): void;
+};
+
+export function createWechatMediaController(
+  mediaId: string,
+  load: (mediaId: string) => Promise<WechatMediaResult>,
+): WechatMediaController {
+  let state: WechatMediaState = { phase: "idle", result: null, errorCode: null };
+  let generation = 0;
+  let disposed = false;
+  const listeners = new Set<() => void>();
+  const publish = (next: WechatMediaState) => {
+    if (disposed) return;
+    state = next;
+    for (const listener of listeners) listener();
+  };
+  const run = () => {
+    if (disposed) return;
+    const token = ++generation;
+    publish({ phase: "loading", result: null, errorCode: null });
+    void load(mediaId)
+      .then((result) => {
+        if (disposed || token !== generation) return;
+        publish({ phase: "ready", result, errorCode: null });
+      })
+      .catch((error: unknown) => {
+        if (disposed || token !== generation) return;
+        publish({
+          phase: "error",
+          result: null,
+          errorCode: readWechatErrorCode(error) ?? "WECHAT_MEDIA_UNAVAILABLE",
+        });
+      });
+  };
+  return {
+    subscribe(listener) {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    getState: () => state,
+    start() {
+      if (state.phase === "idle") run();
+    },
+    retry() {
+      run();
+    },
+    dispose() {
+      disposed = true;
+      listeners.clear();
+      generation += 1;
+    },
+  };
+}
