@@ -218,6 +218,18 @@ async function listMessages(sessionId, limit) {
   return dbExplorer.getMessagesData(options, sessionId, limit);
 }
 
+/** Whether the account's message FTS database is present; search needs it. */
+async function hasMessageFts() {
+  const options = init();
+  return dbSession.withState(options, (state) => Boolean(dbSession.findFtsDb(state)));
+}
+
+/** Bounded message-body hits from the FTS index; no LIKE fallback here. */
+async function searchMessages(query, limit) {
+  const options = init();
+  return dbExplorer.searchMessagesData(options, query, limit);
+}
+
 function getMediaIndex(options) {
   const accountDir = path.dirname(options.dbStoragePath);
   if (mediaIndexAccount !== accountDir) {
@@ -563,6 +575,8 @@ module.exports = {
   status,
   listSessions,
   listMessages,
+  hasMessageFts,
+  searchMessages,
   mediaImage,
   mediaVideo,
   mediaVoice,

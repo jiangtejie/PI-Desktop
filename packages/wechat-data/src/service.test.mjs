@@ -256,6 +256,208 @@ test("returns an empty page for a query that matches nothing", async () => {
   assert.deepEqual(empty.data, { sessions: [], nextCursor: null });
 });
 
+function messageSearchPreflight({ requiredMessage = true, invalid = [], missing = [] } = {}) {
+  return {
+    layer: "db-keys",
+    matched: 3,
+    total: 3,
+    missing,
+    invalid,
+    skipped: [],
+    required: { session: true, contact: true, message: requiredMessage },
+    ok: requiredMessage,
+    partial: false,
+  };
+}
+
+/** Real-shaped adapter for `messages.search`: FTS availability plus hit rows. */
+async function connectedMessageSearchHandler({
+  rows = [],
+  preflight = messageSearchPreflight(),
+  hasMessageFts = true,
+} = {}) {
+  const calls = { searchMessages: [], hasMessageFts: 0, preflight: 0 };
+  const { instance } = fakeReal({
+    preflight() {
+      calls.preflight += 1;
+      return preflight;
+    },
+    async hasMessageFts() {
+      calls.hasMessageFts += 1;
+      return hasMessageFts;
+    },
+    async searchMessages(query, limit) {
+      calls.searchMessages.push([query, limit]);
+      return rows;
+    },
+  });
+  const handler = createHandler({ realFactory: () => instance });
+  const connected = await handler.handle({
+    method: "connection.connect",
+    params: connectionPayload(),
+  });
+  assert.equal(connected.ok, true, JSON.stringify(connected));
+  return { handler, calls };
+}
+
+test("message search maps FTS rows to stable hits", async () => {
+  const rows = [
+    {
+      time: 1_796_000_300,
+      sessionId: "产品交流群",
+      sessionIdRaw: "group-product",
+      sessionTitle: "产品交流群",
+      sender: "客户 B",
+      content: "帮我留两件。",
+    },
+    {
+      time: 1_796_000_200,
+      sessionId: "会话 4",
+      sessionIdRaw: "",
+      sessionTitle: "",
+      sender: "未知",
+      content: "这段没有会话标识",
+    },
+    {
+      time: 1_796_000_100,
+      sessionId: "客户 A",
+      sessionIdRaw: "direct-customer-a",
+      sessionTitle: "客户 A",
+      sender: "客户 A",
+      content: "长".repeat(250),
+    },
+  ];
+  const { handler, calls } = await connectedMessageSearchHandler({ rows });
+  const page = await handler.handle({
+    method: "messages.search",
+    params: { query: "  货  ", limit: 2 },
+  });
+  assert.equal(page.ok, true, JSON.stringify(page));
+  assert.deepEqual(calls.searchMessages, [["货", 2]]);
+  assert.equal(page.data.messages.length, 2);
+  assert.deepEqual(page.data.messages[0], {
+    sessionId: "group-product",
+    sessionTitle: "产品交流群",
+    sender: "客户 B",
+    snippet: "帮我留两件。",
+    createdAt: 1_796_000_300_000,
+  });
+  assert.equal(page.data.messages[1].sessionId, "direct-customer-a");
+  assert.equal(page.data.messages[1].snippet.length, 200);
+  assert.equal(page.data.messages[1].createdAt, 1_796_000_100_000);
+  assert.deepEqual(page.data.coverage, messageSearchPreflight());
+  assert.equal(page.data.nextCursor, null);
+});
+
+test("message search returns an empty page for an empty query without reading", async () => {
+  const { handler, calls } = await connectedMessageSearchHandler();
+  const page = await handler.handle({
+    method: "messages.search",
+    params: { query: "   ", limit: 5 },
+  });
+  assert.equal(page.ok, true, JSON.stringify(page));
+  assert.deepEqual(page.data, { messages: [], nextCursor: null });
+  assert.deepEqual(calls.searchMessages, []);
+  assert.equal(calls.hasMessageFts, 0);
+  assert.equal(calls.preflight, 0);
+});
+
+test("message search defaults the limit to 20 and clamps it at 50", async () => {
+  const { handler, calls } = await connectedMessageSearchHandler();
+  for (const params of [{ query: "货" }, { query: "货", limit: 999 }, { query: "货", limit: 3 }]) {
+    const page = await handler.handle({ method: "messages.search", params });
+    assert.equal(page.ok, true, JSON.stringify(page));
+  }
+  assert.deepEqual(calls.searchMessages, [
+    ["货", 20],
+    ["货", 50],
+    ["货", 3],
+  ]);
+});
+
+test("message search reports a missing FTS index instead of rows", async () => {
+  const { handler, calls } = await connectedMessageSearchHandler({ hasMessageFts: false });
+  const page = await handler.handle({ method: "messages.search", params: { query: "货" } });
+  assert.equal(page.ok, false);
+  assert.equal(page.error.code, "WECHAT_INDEX_NOT_READY");
+  // The hint stays generic: no database path or file name reaches the renderer.
+  assert.equal(JSON.stringify(page).includes("message_fts.db"), false);
+  assert.deepEqual(calls.searchMessages, []);
+});
+
+test("message search mirrors the message-key preflight of messages.list", async () => {
+  const invalid = await connectedMessageSearchHandler({
+    preflight: messageSearchPreflight({
+      requiredMessage: false,
+      invalid: ["message/message_0.db"],
+    }),
+  });
+  const invalidResult = await invalid.handler.handle({
+    method: "messages.search",
+    params: { query: "货" },
+  });
+  assert.equal(invalidResult.ok, false);
+  assert.equal(invalidResult.error.code, "WECHAT_KEY_INVALID");
+  assert.equal(invalid.calls.hasMessageFts, 0);
+  assert.deepEqual(invalid.calls.searchMessages, []);
+
+  const partial = await connectedMessageSearchHandler({
+    preflight: messageSearchPreflight({
+      requiredMessage: false,
+      missing: ["message/message_0.db"],
+    }),
+  });
+  const partialResult = await partial.handler.handle({
+    method: "messages.search",
+    params: { query: "货" },
+  });
+  assert.equal(partialResult.ok, false);
+  assert.equal(partialResult.error.code, "WECHAT_KEY_PARTIAL");
+  assert.equal(partial.calls.hasMessageFts, 0);
+  assert.deepEqual(partial.calls.searchMessages, []);
+});
+
+test("searches fixture messages by text with their session titles", async () => {
+  const handler = createHandler();
+  await handler.handle({ method: "connection.connect", params: { fixture: true } });
+  const page = await handler.handle({
+    method: "messages.search",
+    params: { query: "货", limit: 20 },
+  });
+  assert.equal(page.ok, true, JSON.stringify(page));
+  assert.deepEqual(page.data, {
+    messages: [
+      {
+        sessionId: "group-product",
+        sessionTitle: "产品交流群",
+        sender: "客户 A",
+        snippet: "这个型号还有货吗？",
+        createdAt: 1_796_000_100_000,
+      },
+      {
+        sessionId: "group-product",
+        sessionTitle: "产品交流群",
+        sender: "客服",
+        snippet: "有货，今天可以发。",
+        createdAt: 1_796_000_200_000,
+      },
+    ],
+    nextCursor: null,
+  });
+
+  const capped = await handler.handle({
+    method: "messages.search",
+    params: { query: "货", limit: 1 },
+  });
+  assert.equal(capped.data.messages.length, 1);
+
+  const blank = await handler.handle({
+    method: "messages.search",
+    params: { query: "  " },
+  });
+  assert.deepEqual(blank.data, { messages: [], nextCursor: null });
+});
+
 test("does not read key paths from the environment", async () => {
   process.env.PI_WECHAT_KEYS_FILE = "C:\\should-not-be-read.json";
   try {

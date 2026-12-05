@@ -77,6 +77,10 @@ export function wechatMessagesList(params?: unknown): Promise<unknown> {
   return callWechatService("messages.list", params, 60000);
 }
 
+export function wechatMessagesSearch(params?: unknown): Promise<unknown> {
+  return callWechatService("messages.search", params, 60000);
+}
+
 export function wechatScopeStatus(): Promise<unknown> {
   return callWechatService("scope.status");
 }

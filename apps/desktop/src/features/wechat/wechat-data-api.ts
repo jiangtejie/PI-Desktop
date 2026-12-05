@@ -4,15 +4,17 @@
  * Every call goes through the retained, sender-asserted data channels; the
  * connection channel family stays in `wechat-api`. Defaults match the initial
  * workbench page (50 conversations, 100 messages); the data service clamps the
- * limit to at most 100, so no caller can widen the read. Image/voice reads name
- * one message media id and return the decoded payload the host already
- * produced; a video read returns the host-minted stream URL instead of bytes
- * (ADR 0350), never a filesystem path.
+ * session limit to at most 100. Message search defaults to 20 hits, and the
+ * service clamps it to 1..50. Image/voice reads name one message media id and
+ * return the decoded payload the host already produced; a video read returns
+ * the host-minted stream URL instead of bytes (ADR 0350), never a filesystem
+ * path.
  */
 import type {
   WechatConnectionStatus,
   WechatMediaResult,
   WechatMessagePage,
+  WechatMessageSearchPage,
   WechatSessionPage,
   WechatVideoResult,
 } from "@pi-desktop/shared";
@@ -21,6 +23,7 @@ import { invokeWechat, wechatApi } from "./wechat-api";
 
 export type WechatSessionsQuery = { query?: string; limit?: number };
 export type WechatMessagesQuery = { sessionId: string; limit?: number };
+export type WechatMessageSearchQuery = { query: string; limit?: number };
 export type WechatMediaQuery = { mediaId: string };
 
 export type WechatDataApi = {
@@ -28,6 +31,7 @@ export type WechatDataApi = {
   ensureConnected(): Promise<WechatConnectionStatus>;
   sessions(query?: WechatSessionsQuery): Promise<WechatSessionPage>;
   messages(query: WechatMessagesQuery): Promise<WechatMessagePage>;
+  searchMessages(query: WechatMessageSearchQuery): Promise<WechatMessageSearchPage>;
   media(query: WechatMediaQuery): Promise<WechatMediaResult>;
   video(query: WechatMediaQuery): Promise<WechatVideoResult>;
 };
@@ -43,6 +47,11 @@ export const wechatDataApi: WechatDataApi = {
     invokeWechat<WechatMessagePage>(IPC.invoke.wechatMessagesList, {
       sessionId: query.sessionId,
       limit: query.limit ?? 100,
+    }),
+  searchMessages: (query) =>
+    invokeWechat<WechatMessageSearchPage>(IPC.invoke.wechatMessagesSearch, {
+      query: query.query,
+      limit: query.limit ?? 20,
     }),
   media: (query) =>
     invokeWechat<WechatMediaResult>(IPC.invoke.wechatMediaGet, {

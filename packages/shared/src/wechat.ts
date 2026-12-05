@@ -91,6 +91,26 @@ export type WechatMessagePage = {
   nextCursor: string | null;
 };
 
+/**
+ * D3: one message-body hit from WeChat's FTS index. `sessionId` is the raw
+ * session id that `sessions.list` also returns, so selecting a hit can open
+ * that thread; `snippet` is bounded message text (<= 200 chars). Message
+ * search has no cursor in this slice.
+ */
+export type WechatMessageSearchHit = {
+  sessionId: string;
+  sessionTitle: string;
+  sender: string;
+  snippet: string;
+  createdAt: number;
+};
+
+export type WechatMessageSearchPage = {
+  messages: WechatMessageSearchHit[];
+  coverage?: WechatKeyCoverage;
+  nextCursor: null;
+};
+
 /** P1-A: host-owned connection surface, independent of the P0 spike channels. */
 
 export type WechatConnectionState =
