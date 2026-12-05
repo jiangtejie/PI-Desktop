@@ -30,6 +30,7 @@ import {
 export type WechatConnectionBusy =
   | "load"
   | "refresh"
+  | "sync"
   | "chooseRoot"
   | "importKeyRing"
   | "importImageKeys"
@@ -57,8 +58,12 @@ export type WechatConnectionFlowState = {
 export type WechatConnectionFlow = {
   subscribe(listener: () => void): () => void;
   getState(): WechatConnectionFlowState;
+  /** Passive stored-state read (`get`): never starts the data service. */
   load(): Promise<void>;
+  /** Explicit Refresh/Retry (`status`): Settings is an allowed lazy start. */
   refresh(): Promise<void>;
+  /** Passive re-read when the surface becomes visible again; never starts the service. */
+  sync(): Promise<void>;
   setConsent(checked: boolean): void;
   chooseRoot(): Promise<void>;
   importKeyRing(): Promise<void>;
@@ -76,7 +81,11 @@ export type WechatConnectionFlow = {
 
 const FALLBACK_ERROR_CODE = "WECHAT_CONNECTION_INVALID";
 
-const READ_OPERATIONS: ReadonlySet<WechatConnectionBusy> = new Set(["load", "refresh"]);
+const READ_OPERATIONS: ReadonlySet<WechatConnectionBusy> = new Set([
+  "load",
+  "refresh",
+  "sync",
+]);
 
 function initialFlowState(): WechatConnectionFlowState {
   return {
@@ -126,19 +135,24 @@ export function createWechatConnectionFlow(api: WechatConnectionApi): WechatConn
    * The newest status read wins: starting another read (or an action) bumps the
    * generation, and an older answer can no longer apply its status or clear
    * `busy`.
+   *
+   * Only the explicit Refresh/Retry asks Main for `status`, which is the
+   * lazy-start entry. The mount load and the visibility re-read are passive:
+   * they read the stored snapshot (`get`) so opening the app never starts the
+   * data service (P1-A §4.4).
    */
-  const readStatus = async (operation: "load" | "refresh") => {
+  const readStatus = async (operation: "load" | "refresh" | "sync") => {
     if (disposed || mutationInFlight()) return;
     const token = ++generation;
     publish({ busy: operation, ...(operation === "load" ? { loading: true } : {}) });
     try {
-      const next = await api.status();
+      const next = operation === "refresh" ? await api.status() : await api.get();
       if (!current(token)) return;
       publish({
         ...statusPatch(next),
         // An explicit Refresh/Retry accepts the stored state as the answer to
         // the failure it was showing; the automatic re-read after a failed
-        // action does not clear the error.
+        // action does not clear the error, and neither does a passive sync.
         ...(operation === "refresh" ? { actionError: null } : {}),
       });
     } catch (error) {
@@ -362,6 +376,7 @@ export function createWechatConnectionFlow(api: WechatConnectionApi): WechatConn
       await readStatus("load");
     },
     refresh: () => readStatus("refresh"),
+    sync: () => readStatus("sync"),
     setConsent: (checked: boolean) => publish({ consentChecked: checked }),
     chooseRoot,
     importKeyRing,
@@ -373,18 +388,20 @@ export function createWechatConnectionFlow(api: WechatConnectionApi): WechatConn
     replace,
     discardStaged: () => {
       if (disposed) return;
-      // Leaving Settings while a candidate verifies (the renderer connect, or
-      // a status-triggered lazy start) or a selection is staged must release
-      // it. The page is unmounting, so the release is fire-and-forget;
-      // `dispose` drops any late publication.
-      const candidateInFlight =
-        state.busy === "connect" || state.status?.state === "verifying";
+      // Leaving the surface must release what this flow itself started: a
+      // renderer connect still in flight, or a staged selection. A candidate
+      // this flow only observed as `verifying` belongs to the surface or tool
+      // call that started it; cancelling it here would abort a connect the
+      // user began in Conversations and merely watched from Settings. The
+      // page is unmounting, so the release is fire-and-forget; `dispose` drops
+      // any late publication.
+      const ownConnect = state.busy === "connect";
       const staged =
         state.replacing ||
         state.staged.root !== null ||
         state.staged.keyRing !== null ||
         state.staged.imageKeys;
-      if (!candidateInFlight && !staged) return;
+      if (!ownConnect && !staged) return;
       void api.cancel().catch(() => undefined);
     },
     dispose: () => {

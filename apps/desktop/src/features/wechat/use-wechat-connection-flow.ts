@@ -11,9 +11,10 @@ import {
  *
  * Settings -> WeChat and the Conversations onboarding render the same card over
  * the same flow, so the create/subscribe/unmount-release wiring lives here: the
- * flow is created once per mount, `load` reads the stored state, and leaving the
- * surface releases a verifying candidate or a staged selection before dropping
- * any late answer.
+ * flow is created once per mount, `load` reads the stored snapshot without
+ * starting the data service (the boot surface must not spawn it), and leaving
+ * the surface releases a connect or a staged selection this flow started
+ * before dropping any late answer.
  */
 export function useWechatConnectionFlow(): {
   flow: WechatConnectionFlow;

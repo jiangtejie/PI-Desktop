@@ -190,7 +190,7 @@ test("the configured surface renders the P1-B-2 placeholder boundary", async () 
     assert.match(html, /class="conversations-ready-placeholder"/);
     assert.match(html, /role="status"/);
     assert.match(html, /Your conversations will appear here/);
-    assert.match(html, /The conversation list is the next product slice/);
+    assert.match(html, /The conversation list will be added in a later phase/);
   });
 });
 
@@ -256,6 +256,32 @@ test("Settings -> WeChat keeps its behavior on the shared hook", async () => {
   assert.match(
     hook,
     /discardStaged\(\);\s*\n\s*flow\.dispose\(\)/,
-    "unmount releases a verifying candidate or staged selection before dispose",
+    "unmount releases a connect or staged selection before dispose",
+  );
+});
+
+test("the shell reports the Settings overlay so the surface re-reads on close", async () => {
+  // Server rendering runs no effects, so the transition itself is covered by
+  // wechat-conversations-settings-refresh.test.mjs; this pins the wiring: the
+  // shell owns `settingsOpen` and the surface hands it to the transition hook.
+  const shell = await readFile(
+    new URL("../src/features/app/AppShell.tsx", import.meta.url),
+    "utf8",
+  );
+  assert.match(shell, /useAppStore\(\(s\) => s\.settingsOpen\)/);
+  assert.match(shell, /<ConversationsSurface settingsOpen=\{settingsOpen\} \/>/);
+
+  const surface = await readFile(
+    new URL(
+      "../src/features/wechat/conversations/ConversationsSurface.tsx",
+      import.meta.url,
+    ),
+    "utf8",
+  );
+  assert.match(surface, /useSettingsCloseRefresh\(flow, settingsOpen\)/);
+  assert.match(
+    surface,
+    /export function ConversationsSurface\(\{ settingsOpen = false \}/,
+    "the surface stays renderable without the shell (tests, future callers)",
   );
 });

@@ -53,6 +53,7 @@ function deferred() {
 function createFakeApi(overrides = {}) {
   const calls = [];
   const handlers = {
+    get: async () => status(),
     status: async () => status(),
     chooseRoot: async () => ({ canceled: true }),
     importKeyRing: async () => ({ canceled: true }),
@@ -103,9 +104,9 @@ function recordBusy(flow) {
   return transitions;
 }
 
-test("mount load publishes the stored status and settles loading and busy", async () => {
+test("mount load publishes the stored snapshot without starting the service", async () => {
   const pending = deferred();
-  const api = createFakeApi({ status: () => pending.promise });
+  const api = createFakeApi({ get: () => pending.promise });
   const flow = createWechatConnectionFlow(api);
 
   const load = flow.load();
@@ -120,7 +121,67 @@ test("mount load publishes the stored status and settles loading and busy", asyn
   assert.equal(state.status.state, "disconnected");
   assert.equal(state.loading, false);
   assert.equal(state.busy, null);
+  assert.equal(count(api, "get"), 1);
+  assert.equal(
+    count(api, "status"),
+    0,
+    "the mount load reads the stored snapshot and never asks for a lazy start",
+  );
+});
+
+test("passive reads stay on the stored snapshot and only Refresh asks for status", async () => {
+  const api = createFakeApi({
+    get: async () => status({ state: "disconnected", configured: true }),
+    status: async () => status({ state: "connected", configured: true }),
+  });
+  const flow = createWechatConnectionFlow(api);
+
+  await flow.load();
+  assert.equal(flow.getState().status.state, "disconnected");
+  assert.equal(flow.getState().status.configured, true);
+  assert.equal(count(api, "get"), 1);
+  assert.equal(count(api, "status"), 0, "the mount load never starts the service");
+
+  // The settings-overlay close re-reads through the same passive channel.
+  await flow.sync();
+  assert.equal(count(api, "get"), 2);
+  assert.equal(count(api, "status"), 0, "a visibility re-read never starts the service");
+  assert.equal(flow.getState().loading, false);
+  assert.equal(flow.getState().busy, null);
+
+  // Refresh is the explicit lazy-start entry and reads the live status.
+  await flow.refresh();
   assert.equal(count(api, "status"), 1);
+  assert.equal(flow.getState().status.state, "connected");
+});
+
+test("a passive sync keeps a visible action error and applies the new status", async () => {
+  const failure = Object.assign(new Error("invalid keys"), {
+    code: "WECHAT_KEY_INVALID",
+    errorCode: "WECHAT_KEY_INVALID",
+  });
+  let fail = true;
+  const api = createFakeApi({
+    get: async () => status(),
+    status: async () => {
+      if (fail) throw failure;
+      return status({ state: "connected", configured: true });
+    },
+  });
+  const flow = createWechatConnectionFlow(api);
+  await flow.load();
+  await flow.refresh();
+  assert.equal(flow.getState().actionError, "WECHAT_KEY_INVALID");
+
+  fail = false;
+  await flow.sync();
+  const state = flow.getState();
+  assert.equal(
+    state.actionError,
+    "WECHAT_KEY_INVALID",
+    "only an explicit Refresh/Retry accepts the stored state",
+  );
+  assert.equal(state.status.configured, false);
 });
 
 test("connect needs a staged folder and key ring and applies the returned status", async () => {
@@ -191,11 +252,10 @@ test("a rejected action keeps its error visible after the automatic status re-re
   assert.equal(state.actionError, null);
 });
 
-test("a stale status response is ignored when a newer read already answered", async () => {
+test("a stale read answer is ignored when a newer read already answered", async () => {
   const first = deferred();
   const second = deferred();
-  const answers = [first, second];
-  const api = createFakeApi({ status: () => answers.shift().promise });
+  const api = createFakeApi({ get: () => first.promise, status: () => second.promise });
   const flow = createWechatConnectionFlow(api);
 
   const older = flow.load();
@@ -260,7 +320,7 @@ test("overlapping actions are ignored while one is running", async () => {
   assert.equal(flow.getState().busy, "chooseRoot");
   await flow.importKeyRing();
   await flow.connect();
-  assert.deepEqual(api.calls, ["status", "chooseRoot"]);
+  assert.deepEqual(api.calls, ["get", "chooseRoot"]);
 
   picker.resolve({ path: "D:\\WeChat\\account" });
   await choosing;
@@ -300,7 +360,7 @@ test("disconnect applies the stored state and clears staging and consent", async
 
 test("dispose drops in-flight answers and a later load revives the flow", async () => {
   const pending = deferred();
-  const api = createFakeApi({ status: () => pending.promise });
+  const api = createFakeApi({ get: () => pending.promise });
   const flow = createWechatConnectionFlow(api);
   const load = flow.load();
   flow.dispose();
@@ -309,7 +369,7 @@ test("dispose drops in-flight answers and a later load revives the flow", async 
   assert.equal(flow.getState().status, null, "a disposed flow never publishes");
 
   const revived = deferred();
-  api.status = () => revived.promise;
+  api.get = () => revived.promise;
   const reload = flow.load();
   revived.resolve(status());
   await reload;
@@ -356,14 +416,9 @@ test("cancel during verification supersedes the in-flight connect result", async
 
 test("cancel preempts a verifying status read and invalidates its late answer", async () => {
   const refreshAnswer = deferred();
-  let reads = 0;
   const api = createFakeApi({
-    status: () => {
-      reads += 1;
-      return reads === 1
-        ? Promise.resolve(status({ state: "verifying", configured: true }))
-        : refreshAnswer.promise;
-    },
+    get: async () => status({ state: "verifying", configured: true }),
+    status: () => refreshAnswer.promise,
     cancel: async () => status(),
   });
   const flow = createWechatConnectionFlow(api);
@@ -392,7 +447,7 @@ test("cancel preempts a pending load instead of leaving it stuck", async () => {
   const reload = deferred();
   let reads = 0;
   const api = createFakeApi({
-    status: () => {
+    get: () => {
       reads += 1;
       return reads === 1
         ? Promise.resolve(status({ state: "verifying", configured: true }))
@@ -489,14 +544,39 @@ test("unmounting with a candidate or staging best-effort cancels without blockin
   assert.equal(count(staged, "cancel"), 1, "staged values are released on unmount");
   stagedFlow.dispose();
 
+  // Observed verification belongs to the surface or tool call that started
+  // it: closing a surface that merely watched "verifying" must not abort a
+  // connect the user began elsewhere (Conversations connect, Settings closed).
   const verifying = createFakeApi({
-    status: async () => status({ state: "verifying", configured: true }),
+    get: async () => status({ state: "verifying", configured: true }),
   });
   const verifyingFlow = createWechatConnectionFlow(verifying);
   await verifyingFlow.load();
   verifyingFlow.discardStaged();
-  assert.equal(count(verifying, "cancel"), 1, "a status-triggered candidate is released");
+  assert.equal(
+    count(verifying, "cancel"),
+    0,
+    "an observed verifying candidate is left to its owner",
+  );
   verifyingFlow.dispose();
+
+  const connecting = deferred();
+  const ownConnect = createFakeApi({
+    chooseRoot: async () => ({ path: "D:\\WeChat\\account" }),
+    importKeyRing: async () => ({ version: 2, keyCount: 20 }),
+    connect: () => connecting.promise,
+    cancel: async () => status(),
+  });
+  const connectingFlow = createWechatConnectionFlow(ownConnect);
+  await connectingFlow.load();
+  await connectingFlow.chooseRoot();
+  await connectingFlow.importKeyRing();
+  const pendingConnect = connectingFlow.connect();
+  connectingFlow.discardStaged();
+  assert.equal(count(ownConnect, "cancel"), 1, "the flow's own connect is released");
+  connectingFlow.dispose();
+  connecting.resolve(status({ state: "connected", configured: true }));
+  await pendingConnect;
 });
 
 test("stages acquired key metadata and enables the connect path", async () => {

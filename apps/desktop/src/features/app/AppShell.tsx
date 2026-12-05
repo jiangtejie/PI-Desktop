@@ -113,6 +113,7 @@ export function AppShell() {
     requestedWorkPanelWidth,
   } = useAppShellRuntime();
   const pluginViewRef = useAppStore((s) => s.pluginViewRef);
+  const settingsOpen = useAppStore((s) => s.settingsOpen);
   const setPage = useAppStore((s) => s.setPage);
   const openSettings = useAppStore((s) => s.openSettings);
   const [toastAnchor, setToastAnchor] = useState<HTMLElement | null>(null);
@@ -357,7 +358,7 @@ export function AppShell() {
                   </div>
                 ) : productPage ? (
                   page === "conversations" ? (
-                    <ConversationsSurface />
+                    <ConversationsSurface settingsOpen={settingsOpen} />
                   ) : page === "monitor" ? (
                     <MonitorPlaceholder />
                   ) : page === "customers" ? (

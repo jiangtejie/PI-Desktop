@@ -145,7 +145,7 @@ test("the Conversations ready boundary keeps one card in the same pattern", asyn
     const html = render(ConversationsReadyPlaceholder);
     assert.match(html, /class="conversations-ready-placeholder"[^>]*role="status"/);
     assert.match(html, /Your conversations will appear here/);
-    assert.match(html, /The conversation list is the next product slice/);
+    assert.match(html, /The conversation list will be added in a later phase/);
     assert.equal(
       html.match(/settings-card-block/g)?.length,
       1,

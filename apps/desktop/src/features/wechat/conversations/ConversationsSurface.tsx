@@ -4,6 +4,7 @@ import { useWechatConnectionFlow } from "../use-wechat-connection-flow";
 import type { WechatConnectionFlowState } from "../wechat-connection-flow";
 import { ConversationsOnboarding } from "./ConversationsOnboarding";
 import { ConversationsReadyPlaceholder } from "./ConversationsReadyPlaceholder";
+import { useSettingsCloseRefresh } from "./use-settings-close-refresh";
 
 /**
  * Which body the Conversations surface shows for one flow snapshot.
@@ -22,13 +23,21 @@ export function conversationsSurfaceView(
   return state.status.configured ? "ready" : "onboarding";
 }
 
+export type ConversationsSurfaceProps = {
+  /** Whether the Settings overlay currently covers this surface. */
+  settingsOpen?: boolean;
+};
+
 /**
  * The Conversations product page (P1-B-1 scope: onboarding and the connected
- * placeholder). It owns the connection-flow hook; the shell only routes to it.
+ * placeholder). It owns the connection-flow hook; the shell only routes to it
+ * and reports whether the Settings overlay is up, because that overlay keeps
+ * this surface mounted while Settings -> WeChat changes the connection.
  */
-export function ConversationsSurface() {
+export function ConversationsSurface({ settingsOpen = false }: ConversationsSurfaceProps) {
   const { t } = useTranslation();
   const { flow, state } = useWechatConnectionFlow();
+  useSettingsCloseRefresh(flow, settingsOpen);
   const view = conversationsSurfaceView(state);
 
   if (view === "loading") {

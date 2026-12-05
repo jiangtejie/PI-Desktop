@@ -104,7 +104,12 @@ test("product pages route to the Conversations surface and the placeholders", ()
   assert.match(appShell, /import \{ CustomersPlaceholder \} from "\.\.\/wechat\/placeholders\/CustomersPlaceholder"/);
   assert.match(appShell, /import \{ DataPlaceholder \} from "\.\.\/wechat\/placeholders\/DataPlaceholder"/);
 
-  assert.match(appShell, /page === "conversations" \? \(\s*<ConversationsSurface \/>/);
+  // The surface gets the overlay state so a connect or disconnect performed
+  // in Settings -> WeChat is re-read when that overlay closes.
+  assert.match(
+    appShell,
+    /page === "conversations" \? \(\s*<ConversationsSurface settingsOpen=\{settingsOpen\} \/>/,
+  );
   assert.match(appShell, /page === "monitor" \? \(\s*<MonitorPlaceholder \/>/);
   assert.match(appShell, /page === "customers" \? \(\s*<CustomersPlaceholder \/>/);
   assert.match(appShell, /: \(\s*<DataPlaceholder \/>/);

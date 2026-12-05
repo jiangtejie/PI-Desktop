@@ -106,7 +106,7 @@ export const ptBR = {
       dataTitle: "Data is not available yet",
       dataBody: "Export and archive tools will be added in a later phase.",
       conversationsReadyTitle: "Your conversations will appear here",
-      conversationsReadyBody: "The conversation list is the next product slice.",
+      conversationsReadyBody: "The conversation list will be added in a later phase.",
     },
   },
   app: {
