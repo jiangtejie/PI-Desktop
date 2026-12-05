@@ -276,6 +276,41 @@ test("rejects a symlink inside msg/video that escapes the cache", (t) => {
   );
 });
 
+test("rejects a junction under the video root that escapes the cache", (t) => {
+  const { base, account, videoDir, descriptor } = makeVideo(t);
+  const outsideDir = path.join(base, "outside-video");
+  fs.mkdirSync(outsideDir, { recursive: true });
+  const outside = path.join(outsideDir, "escape.mp4");
+  fs.writeFileSync(outside, PAYLOAD);
+  try {
+    // Directory junctions need no admin rights on Windows, so this case runs
+    // where the file-symlink variant above is skipped.
+    fs.symlinkSync(outsideDir, path.join(videoDir, "junction"), "junction");
+  } catch (error) {
+    if (
+      error?.code === "EPERM" ||
+      error?.code === "EACCES" ||
+      error?.code === "EINVAL" ||
+      error?.code === "ENOTSUP"
+    ) {
+      t.skip("junction creation is not available on this host");
+      return;
+    }
+    throw error;
+  }
+  const stat = fs.statSync(outside);
+  expectMediaCode(
+    () => validateWechatVideoDescriptor({
+      ...descriptor,
+      relativePath: "msg/video/2026-01/junction/escape.mp4",
+      bytes: stat.size,
+      mtimeMs: stat.mtimeMs,
+    }, account),
+    "WECHAT_PERMISSION_DENIED",
+    [base, outside],
+  );
+});
+
 // ---------------------------------------------------------------------------
 // Protocol handler
 // ---------------------------------------------------------------------------
@@ -355,6 +390,31 @@ test("open-ended and suffix ranges answer 206", async (t) => {
   assert.deepEqual(await bodyBytes(suffix), payload.subarray(size - 6));
 });
 
+test("a validated descriptor mints a token that streams the cached bytes", async (t) => {
+  // The IPC-chain tests below stub the validator and the token store; this
+  // test runs the real descriptor re-check, the real token store, and the real
+  // handler end to end over a synthetic cache tree.
+  const { account, file, payload, descriptor } = makeVideo(t);
+  const validated = validateWechatVideoDescriptor(descriptor, account);
+  assert.equal(validated.filePath, fs.realpathSync(file));
+
+  const tokens = createWechatMediaTokens();
+  const handler = createWechatMediaProtocol({ tokens, generation: () => 1 });
+  const minted = tokens.mint({ ...validated, generation: 1 });
+
+  const full = await handler(mediaRequest(minted.url));
+  assert.equal(full.status, 200);
+  assert.deepEqual(await bodyBytes(full), payload);
+
+  const slice = payload.subarray(3, 11);
+  const partial = await handler(mediaRequest(minted.url, {
+    headers: { range: `bytes=3-${3 + slice.length - 1}` },
+  }));
+  assert.equal(partial.status, 206);
+  assert.equal(partial.headers.get("content-range"), `bytes 3-10/${payload.length}`);
+  assert.deepEqual(await bodyBytes(partial), slice);
+});
+
 test("HEAD answers the GET headers without a body", async (t) => {
   const { handler, minted, payload } = mintedMedia(t);
   const response = await handler(mediaRequest(minted.url, { method: "HEAD" }));
@@ -374,6 +434,18 @@ test("an unsatisfiable range answers 416 without a path", async (t) => {
   assert.equal(response.headers.get("content-range"), `bytes */${payload.length}`);
   const body = await response.text();
   assert.ok(!body.includes(base) && !body.includes(".mp4"), "the 416 body discloses no path");
+});
+
+test("HEAD on an unsatisfiable range answers 416 with no body", async (t) => {
+  const { handler, minted, payload } = mintedMedia(t);
+  const response = await handler(mediaRequest(minted.url, {
+    method: "HEAD",
+    headers: { range: `bytes=${payload.length}-` },
+  }));
+
+  assert.equal(response.status, 416);
+  assert.equal(response.headers.get("content-range"), `bytes */${payload.length}`);
+  assert.equal((await bodyBytes(response)).length, 0, "a HEAD 416 carries no text body");
 });
 
 test("an unsupported range answers 200 with the full body", async (t) => {

@@ -419,7 +419,7 @@ function videoCandidate(accountRoot, file) {
   } catch {
     throw realError("WECHAT_MEDIA_UNAVAILABLE", "video file is not cached locally");
   }
-  if (!stat.isFile() || stat.size > VIDEO_MAX_BYTES) {
+  if (!stat.isFile() || stat.size <= 0 || stat.size > VIDEO_MAX_BYTES) {
     throw realError("WECHAT_MEDIA_UNAVAILABLE", "video file is unavailable or too large");
   }
   return {
@@ -537,25 +537,23 @@ async function mediaVideo(descriptor) {
     throw realError("WECHAT_MEDIA_UNAVAILABLE", "video media hint was not found");
   }
   // Try every MP4 candidate: one outside `msg/video` must not mask the cached
-  // video. Only when no candidate is valid does the last locator error
-  // surface (UNAVAILABLE when nothing matched at all).
-  let lastError = null;
+  // video. `videoCandidate` keeps the specific locator error for direct
+  // checks; once every candidate failed, the renderer only needs to know that
+  // no playable cached video exists.
   for (let attempt = 0; attempt < 2; attempt += 1) {
     for (const file of videoCandidates(options, hint)) {
       try {
         return videoCandidate(accountRoot, file);
-      } catch (error) {
-        lastError = error;
+      } catch {
+        // Rejecting one candidate must not hide the ones the index lists after
+        // it; the final failure below is the single "no cached video" verdict.
       }
     }
     // A video cached after the index was built is invisible until it is
     // rebuilt; refresh once per miss and retry before failing.
     if (attempt === 0) invalidateMediaIndex();
   }
-  if (!lastError) {
-    throw realError("WECHAT_MEDIA_UNAVAILABLE", "video file is not cached locally");
-  }
-  throw lastError;
+  throw realError("WECHAT_MEDIA_UNAVAILABLE", "video file is not cached locally");
 }
 
 module.exports = {

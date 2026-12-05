@@ -313,8 +313,8 @@ function forbidden(): Response {
   });
 }
 
-function rangeNotSatisfiable(size: number): Response {
-  return new Response("range not satisfiable", {
+function rangeNotSatisfiable(size: number, head: boolean): Response {
+  return new Response(head ? null : "range not satisfiable", {
     status: 416,
     headers: {
       "content-type": "text/plain",
@@ -433,7 +433,9 @@ export function createWechatMediaProtocol(
     const range = parseByteRange(rangeHeader, size);
     if (!range && isUnsatisfiableRange(rangeHeader, size)) {
       closeQuietly(fd);
-      return rangeNotSatisfiable(size);
+      // A HEAD response carries the 416 status and headers only; the small
+      // explanatory text belongs to GET.
+      return rangeNotSatisfiable(size, request.method === "HEAD");
     }
     const start = range?.start ?? 0;
     const end = range?.end ?? size - 1;

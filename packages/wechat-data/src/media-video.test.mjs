@@ -123,6 +123,48 @@ test("rejects a symlink inside msg/video that escapes the cache", (t) => {
   expectCode(() => videoCandidate(accountRoot, link), "WECHAT_PERMISSION_DENIED");
 });
 
+test("rejects a junction directory inside msg/video that escapes the cache", (t) => {
+  const { base, accountRoot } = makeAccount(t);
+  const outsideDir = path.join(base, "outside");
+  fs.mkdirSync(outsideDir, { recursive: true });
+  fs.writeFileSync(path.join(outsideDir, "escape.mp4"), "outside-bytes");
+  const junction = path.join(accountRoot, "msg", "video", "escape");
+  try {
+    // Directory junctions are creatable without admin rights on Windows; most
+    // POSIX hosts treat the type argument as a plain directory symlink.
+    fs.symlinkSync(outsideDir, junction, "junction");
+  } catch (error) {
+    if (
+      error?.code === "EPERM" ||
+      error?.code === "EACCES" ||
+      error?.code === "EINVAL" ||
+      error?.code === "ENOTSUP"
+    ) {
+      t.skip("junction creation is not available on this host");
+      return;
+    }
+    throw error;
+  }
+  expectCode(
+    () => videoCandidate(accountRoot, path.join(junction, "escape.mp4")),
+    "WECHAT_PERMISSION_DENIED",
+  );
+});
+
+test("rejects a zero-byte cached video", async (t) => {
+  const { accountRoot } = makeAccount(t);
+  const empty = path.join(accountRoot, "msg", "video", "2026-01", `${MD5_E}.mp4`);
+  fs.writeFileSync(empty, "");
+  expectCode(() => videoCandidate(accountRoot, empty), "WECHAT_MEDIA_UNAVAILABLE");
+
+  const real = freshReal();
+  connect(real, accountRoot);
+  await assert.rejects(
+    real.mediaVideo({ content: MD5_E }),
+    (error) => error?.code === "WECHAT_MEDIA_UNAVAILABLE",
+  );
+});
+
 test("reports a missing cached file", (t) => {
   const { accountRoot } = makeAccount(t);
   const missing = path.join(accountRoot, "msg", "video", "2026-01", `${"c".repeat(32)}.mp4`);
@@ -144,16 +186,19 @@ test("skips an attach MP4 that matches the hint before the cached video", async 
   assert.equal(descriptor.accountRoot, fs.realpathSync(accountRoot));
 });
 
-test("reports PERMISSION_DENIED only when no candidate is inside msg/video", async (t) => {
+test("reports UNAVAILABLE when every candidate is outside msg/video", async (t) => {
   const { accountRoot } = makeAccount(t);
   const decoy = path.join(accountRoot, "msg", "attach", `${MD5_E}.mp4`);
   fs.writeFileSync(decoy, "attach-only");
 
   const real = freshReal();
   connect(real, accountRoot);
+  // The renderer only distinguishes "no cached video"; the specific
+  // permission verdict stays on `videoCandidate` for direct checks.
+  expectCode(() => videoCandidate(accountRoot, decoy), "WECHAT_PERMISSION_DENIED");
   await assert.rejects(
     real.mediaVideo({ content: MD5_E }),
-    (error) => error?.code === "WECHAT_PERMISSION_DENIED",
+    (error) => error?.code === "WECHAT_MEDIA_UNAVAILABLE",
   );
 });
 
