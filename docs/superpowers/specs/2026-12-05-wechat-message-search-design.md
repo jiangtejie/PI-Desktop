@@ -1,6 +1,6 @@
 # Conversations Message-Content Search (D3) Design
 
-- Status: Proposed for implementation
+- Status: Implemented (D3)
 - Date: 2026-12-05
 - Related: [Session search](2026-12-05-wechat-session-search-design.md), [P1-B shell design](2026-12-05-wechat-p1b-private-domain-shell-design.md)
 
