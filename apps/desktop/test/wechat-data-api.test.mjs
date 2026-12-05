@@ -25,7 +25,7 @@ test("sessions and messages go through the typed channels with params", async ()
     await wechatDataApi.sessions({ limit: 50 });
     await wechatDataApi.messages({ sessionId: "group-1", limit: 100 });
     assert.deepEqual(calls, [
-      [IPC.invoke.wechatSessionsList, { limit: 50 }],
+      [IPC.invoke.wechatSessionsList, { query: "", limit: 50 }],
       [IPC.invoke.wechatMessagesList, { sessionId: "group-1", limit: 100 }],
     ]);
   } finally {
@@ -50,9 +50,27 @@ test("omitted limits default to the initial workbench page", async () => {
     await wechatDataApi.sessions();
     await wechatDataApi.messages({ sessionId: "group-1" });
     assert.deepEqual(calls, [
-      [IPC.invoke.wechatSessionsList, { limit: 50 }],
+      [IPC.invoke.wechatSessionsList, { query: "", limit: 50 }],
       [IPC.invoke.wechatMessagesList, { sessionId: "group-1", limit: 100 }],
     ]);
+  } finally {
+    delete globalThis.window;
+  }
+});
+
+test("sessions forwards an optional search query", async () => {
+  const calls = [];
+  globalThis.window = {
+    piDesktop: {
+      invoke: async (channel, params) => {
+        calls.push([channel, params]);
+        return { ok: true, data: { sessions: [], nextCursor: null } };
+      },
+    },
+  };
+  try {
+    await wechatDataApi.sessions({ query: "wang", limit: 25 });
+    assert.deepEqual(calls, [[IPC.invoke.wechatSessionsList, { query: "wang", limit: 25 }]]);
   } finally {
     delete globalThis.window;
   }
