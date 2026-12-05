@@ -6,12 +6,30 @@ import test from "node:test";
 import { createRequire } from "node:module";
 
 const require = createRequire(import.meta.url);
-const { videoCandidate } = require("./real.cjs");
+const REAL_MODULE = require.resolve("./real.cjs");
+const { videoCandidate, VIDEO_MAX_BYTES } = require("./real.cjs");
 
-// Mirrors the service cap; synthetic sparse files keep the fixture cheap.
-const VIDEO_MAX_BYTES = 512 * 1024 * 1024;
+// Synthetic 64-hex value only; no real account key.
+const KEY_A = "1".repeat(64);
 const MD5_A = "abcdef0123456789abcdef0123456789";
 const MD5_B = "bcdefa0123456789abcdef0123456789";
+const MD5_C = "cdefab0123456789abcdef0123456789";
+const MD5_D = "defabc0123456789abcdef0123456789";
+const MD5_E = "efabcd0123456789abcdef0123456789";
+
+/** A fresh adapter instance so cached options and the media index do not leak. */
+function freshReal() {
+  delete require.cache[REAL_MODULE];
+  return require(REAL_MODULE);
+}
+
+/** Configure a fresh adapter against the synthetic account tree. */
+function connect(real, accountRoot) {
+  real.configure({
+    dataRoot: accountRoot,
+    keyRing: { version: 1, keys: { "session/session.db": KEY_A } },
+  });
+}
 
 /** Synthetic account tree only; never a real account directory or video. */
 function makeAccount(t) {
@@ -109,4 +127,84 @@ test("reports a missing cached file", (t) => {
   const { accountRoot } = makeAccount(t);
   const missing = path.join(accountRoot, "msg", "video", "2026-01", `${"c".repeat(32)}.mp4`);
   expectCode(() => videoCandidate(accountRoot, missing), "WECHAT_MEDIA_UNAVAILABLE");
+});
+
+test("skips an attach MP4 that matches the hint before the cached video", async (t) => {
+  const { accountRoot } = makeAccount(t);
+  // Same MD5 under msg/attach is indexed before msg/video; taking the first
+  // candidate blindly would misreport the cached video as an escape.
+  const decoy = path.join(accountRoot, "msg", "attach", `${MD5_A}.mp4`);
+  fs.writeFileSync(decoy, "attach-decoy");
+  expectCode(() => videoCandidate(accountRoot, decoy), "WECHAT_PERMISSION_DENIED");
+
+  const real = freshReal();
+  connect(real, accountRoot);
+  const descriptor = await real.mediaVideo({ content: MD5_A });
+  assert.equal(descriptor.relativePath, `msg/video/2026-01/${MD5_A}.mp4`);
+  assert.equal(descriptor.accountRoot, fs.realpathSync(accountRoot));
+});
+
+test("reports PERMISSION_DENIED only when no candidate is inside msg/video", async (t) => {
+  const { accountRoot } = makeAccount(t);
+  const decoy = path.join(accountRoot, "msg", "attach", `${MD5_E}.mp4`);
+  fs.writeFileSync(decoy, "attach-only");
+
+  const real = freshReal();
+  connect(real, accountRoot);
+  await assert.rejects(
+    real.mediaVideo({ content: MD5_E }),
+    (error) => error?.code === "WECHAT_PERMISSION_DENIED",
+  );
+});
+
+test("reports UNAVAILABLE when no cached MP4 matches the hint", async (t) => {
+  const { accountRoot } = makeAccount(t);
+  const real = freshReal();
+  connect(real, accountRoot);
+
+  await assert.rejects(
+    real.mediaVideo({ content: MD5_D }),
+    (error) => error?.code === "WECHAT_MEDIA_UNAVAILABLE",
+  );
+  await assert.rejects(
+    real.mediaVideo({ content: "no media hint here" }),
+    (error) => error?.code === "WECHAT_MEDIA_UNAVAILABLE",
+  );
+
+  const oversized = path.join(accountRoot, "msg", "video", "2026-01", `${"f".repeat(32)}.mp4`);
+  fs.writeFileSync(oversized, "");
+  fs.truncateSync(oversized, VIDEO_MAX_BYTES + 1);
+  await assert.rejects(
+    real.mediaVideo({ content: "f".repeat(32) }),
+    (error) => error?.code === "WECHAT_MEDIA_UNAVAILABLE",
+  );
+});
+
+test("finds a video cached after the media index was built", async (t) => {
+  const { accountRoot } = makeAccount(t);
+  const real = freshReal();
+  connect(real, accountRoot);
+  // Warm the index with the existing video so the next lookup reads the cache.
+  await real.mediaVideo({ content: MD5_A });
+
+  const late = path.join(accountRoot, "msg", "video", "2026-01", `${MD5_C}.mp4`);
+  fs.writeFileSync(late, "late-bytes");
+  const descriptor = await real.mediaVideo({ content: MD5_C });
+  assert.equal(descriptor.relativePath, `msg/video/2026-01/${MD5_C}.mp4`);
+});
+
+test("a miss refreshes the index so a later cached video is visible", async (t) => {
+  const { accountRoot } = makeAccount(t);
+  const real = freshReal();
+  connect(real, accountRoot);
+  await real.mediaVideo({ content: MD5_A });
+
+  await assert.rejects(
+    real.mediaVideo({ content: MD5_D }),
+    (error) => error?.code === "WECHAT_MEDIA_UNAVAILABLE",
+  );
+  const late = path.join(accountRoot, "msg", "video", "2026-01", `${MD5_D}.mp4`);
+  fs.writeFileSync(late, "late-bytes");
+  const descriptor = await real.mediaVideo({ content: MD5_D });
+  assert.equal(descriptor.relativePath, `msg/video/2026-01/${MD5_D}.mp4`);
 });

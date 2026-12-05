@@ -227,6 +227,23 @@ function getMediaIndex(options) {
   return mediaIndexCache;
 }
 
+/** Drop the cached media index so the next lookup rebuilds it from disk. */
+function invalidateMediaIndex() {
+  mediaIndexCache = null;
+  mediaIndexAccount = null;
+}
+
+/**
+ * Cached MP4 candidates for a descriptor hint, in media-index order. The
+ * index spans several message roots, so entries outside `msg/video` can
+ * precede the cached video; callers must try every candidate.
+ */
+function videoCandidates(options, hint) {
+  return mediaIndex
+    .findMediaByPrefix(getMediaIndex(options), hint)
+    .filter((file) => /\.mp4$/i.test(file));
+}
+
 function datHint(descriptor) {
   if (descriptor.packedInfoBase64) {
     const packed = Buffer.from(descriptor.packedInfoBase64, "base64");
@@ -519,13 +536,26 @@ async function mediaVideo(descriptor) {
   if (!hint) {
     throw realError("WECHAT_MEDIA_UNAVAILABLE", "video media hint was not found");
   }
-  const files = mediaIndex
-    .findMediaByPrefix(getMediaIndex(options), hint)
-    .filter((file) => /\.mp4$/i.test(file));
-  if (!files.length) {
+  // Try every MP4 candidate: one outside `msg/video` must not mask the cached
+  // video. Only when no candidate is valid does the last locator error
+  // surface (UNAVAILABLE when nothing matched at all).
+  let lastError = null;
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    for (const file of videoCandidates(options, hint)) {
+      try {
+        return videoCandidate(accountRoot, file);
+      } catch (error) {
+        lastError = error;
+      }
+    }
+    // A video cached after the index was built is invisible until it is
+    // rebuilt; refresh once per miss and retry before failing.
+    if (attempt === 0) invalidateMediaIndex();
+  }
+  if (!lastError) {
     throw realError("WECHAT_MEDIA_UNAVAILABLE", "video file is not cached locally");
   }
-  return videoCandidate(accountRoot, files[0]);
+  throw lastError;
 }
 
 module.exports = {
@@ -541,4 +571,5 @@ module.exports = {
   videoCandidate,
   pickThumbnailCandidate,
   THUMBNAIL_MAX_BYTES,
+  VIDEO_MAX_BYTES,
 };
