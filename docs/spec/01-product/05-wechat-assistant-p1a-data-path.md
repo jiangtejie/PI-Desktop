@@ -1,0 +1,542 @@
+# 05. WeChat Assistant P1-A: Host-Owned Data Path
+
+- Status: Implemented (P1-A; merge pending)
+- Date: 2026-12-04
+- Product line: standalone WeChat private-domain assistant (thin fork of PI-Desktop)
+- Base: PI-Desktop `0.25.0-beta.2` (host protocol v11, storage schema v36)
+- P0 specification: [04-wechat-private-domain-assistant.md](04-wechat-private-domain-assistant.md)
+- ADRs: [ADR 0348](../../adr/0348-wechat-data-service-ownership.md), [ADR 0349](../../adr/0349-host-owned-wechat-tool-provider.md)
+- Scope: the P1-A assistant data path only. The Conversations workbench, native product shell, and first-run wizard are P1-B work.
+
+## 1. Summary
+
+P1-A turns the P0 spike into one product data path:
+
+1. The PI agent can call three read-only WeChat tools:
+   `wechat_list_sessions`, `wechat_get_messages`, and
+   `wechat_get_media`.
+2. A host-owned native tool family declares, classifies, and dispatches
+   those tools. Host-core remains the permission, approval, and audit
+   authority.
+3. The user connects a WeChat account in Settings: choose the data
+   root, import a `wdecode` key ring, optionally import image keys,
+   review consent, and run page-1 HMAC verification.
+4. Key material lives in the host `SecretStore`; the data service
+   receives the selected root and keys in memory, never through
+   environment variables or key files.
+5. The P0 spike plugin, plugin-tool probe, and spike environment
+   variables are removed from the product path.
+
+P1-A does not add a Conversations screen, search, contacts, video,
+sending, real-mode packaging, or performance baselines.
+
+## 2. Goals and non-goals
+
+### 2.1 Goals
+
+- A model-initiated tool call reaches the WeChat Data Service through
+  host-core policy and returns a bounded typed result.
+- The user grants access explicitly and can disconnect or replace the
+  connection.
+- Read-only behavior is enforced at the service boundary and by the
+  tool policy.
+- Failure is closed: no silent fallback to renderer file access, a
+  plaintext copy, or the spike environment path.
+- The existing PI runtime, plugin system, approvals, and sessions keep
+  working unchanged.
+
+### 2.2 Non-goals
+
+- Conversations, message bubbles, media playback, or native product
+  branding (P1-B).
+- Search, contacts, Moments, video decode, or sending.
+- A built-in WeChat key scanner. Key acquisition remains the external
+  MIT `wdecode` tool.
+- A second AI SDK, provider store, agent loop, or permission model.
+- OS keychain/DPAPI work. P1-A uses the existing host `SecretStore`
+  (`file_fallback`) with an explicit warning.
+- Real-mode packaging, clean-VM validation, and S7 performance.
+
+## 3. Architecture
+
+```text
+Renderer (Settings -> WeChat)
+  -> typed preload IPC (sender asserted)
+Electron Main
+  |-- connection staging, candidate service, live service generation
+  |-- host-core config and secrets (no key values in renderer)
+  `-- WeChat Data Service (Node utilityProcess)
+        |-- read-only WeChat DB access
+        |-- sessions / messages / media tool results
+        `-- no network, no AI, no sending
+
+PI agent (pi-ai / pi-agent-core)
+  -> agent-runtime wechat tool declarations
+  -> host-core tools.execute
+  -> host-core wechat tool family (risk / Plan gate / budget)
+  -> shared desktop-dispatch bridge
+  -> Main -> WeChat Data Service
+```
+
+Ownership:
+
+| Component | Owns | Must not own |
+|---|---|---|
+| Renderer | Settings UI, staged-path display, consent presentation | Keys, file reads, WeChat parsing, service access |
+| Electron Main | Picker tokens, candidate/live service lifecycle, generation fence, typed IPC | WeChat parsing, AI loop, host DB |
+| Rust host-core | PI app config/consent record, secret storage, tool policy/approval/audit | WeChat content |
+| Node pi sidecar | Agent loop, model-facing tool declarations | WeChat files/keys, final permission |
+| WeChat Data Service | Read-only WeChat access, parsing, bounded tool results, media decode | PI sessions/settings, AI, sending |
+
+No new SQLite schema or migration is required. The connection record
+is stored in the existing `kv` table under the `wechat` namespace. A
+service-owned `wechat.db` is deferred until search/index work exists.
+
+## 4. Connection, consent, and secrets
+
+### 4.1 State machine
+
+```text
+DISCONNECTED
+  -> ROOT_PICKED       Main directory picker; picker token held in Main
+  -> KEYS_STAGED       key ring and optional image keys held in Main memory
+  -> VERIFYING         candidate service runs page-1 HMAC preflight
+       -> verified     write versioned secrets + host config; promote
+       -> failed       kill candidate; old connection unchanged
+CONNECTED
+  -> REIMPORTING       old live service continues; candidate runs in parallel
+       -> verified     write new secrets/config; promote; clean old refs
+       -> failed       kill candidate; old live service unchanged
+  -> DISCONNECTING     stop live service; delete config and secrets
+  -> DISCONNECTED
+
+SERVICE_ERROR
+  -> CONNECTED         retry with the same config; fail closed while down
+```
+
+### 4.2 Picker and consent
+
+- The renderer never supplies a filesystem path or key value.
+- `connection.chooseRoot` opens the native directory picker in Main and
+  stores the selected WeChat account directory (or `db_storage`) for the
+  next connect; the renderer cannot supply a path. `connect` uses only
+  the staged selection and clears it after success or explicit cancel.
+  The service canonicalizes the root and resolves `db_storage`.
+- `connection.importKeyRing` and `connection.importImageKeys` open
+  native file pickers and read the files in Main. Their responses
+  contain metadata only (`version`, key count), never key values or
+  file contents.
+- `connection.connect` uses only the staged root and keys. Before any
+  verification it shows a default-deny native confirmation with the
+  consent copy below. The renderer cannot bypass this dialog.
+- The consent copy states:
+  - access is local and read-only;
+  - related message content may enter PI chat transcripts and be sent
+    to the AI provider the user configured;
+  - the data service does not send WeChat messages and does not make
+    network requests.
+- All new WeChat IPC handlers call `assertMainWindowSender`.
+
+### 4.3 Config and secret records
+
+Host config is stored in `kv('wechat', 'connection')`:
+
+```json
+{
+  "version": 1,
+  "dataRoot": "<selected account dir or db_storage>",
+  "consentedAt": "<ISO-8601>",
+  "keyRingSecretRef": "secret:app:wechat-key-ring-<generation>",
+  "imageKeysSecretRef": "secret:app:wechat-image-keys-<generation>",
+  "secretBackend": "file_fallback"
+}
+```
+
+- `imageKeysSecretRef` is `null` when the user does not import image
+  keys.
+- The record is device-local. It is not part of `AppSettings` and must
+  not be synchronized: a WeChat data root and its keys are specific to
+  one machine and account.
+- The key ring secret value is the imported `wdecode` JSON (v1 or v2).
+  The image-key secret value is `{ "xorKey": <number>, "aesKey":
+  "<16 chars>" }`.
+- Secret refs are versioned by a random generation id (for example a
+  UUID) so a failed switch never overwrites the live connection's
+  secrets.
+- On promotion, Main writes the new secrets, writes the new config,
+  promotes the candidate service, stops the old service, and deletes
+  the old secret refs. If the config write fails, Main deletes the new
+  secret refs, kills the candidate, and leaves the old
+  config/secrets/service untouched. If promotion fails after the config
+  write, Main restores the previous config (or clears it on first
+  connect), keeps the old service live, and deletes the new refs. If
+  old-ref cleanup fails, the orphaned encrypted files are never read and
+  the connection still succeeds; a future maintenance pass may remove
+  them. P1-A does not persist pending refs for an automatic retry.
+- On disconnect, Main stops the service, deletes both secret refs, and
+  clears the host config.
+- `secrets.set` returns the backend (`file_fallback`); the UI shows a
+  persistent warning that the keys are in a local encrypted file, not
+  an OS keychain.
+- No key value is returned to the renderer or written to logs. Secret
+  decryption failure is treated as missing and returns
+  `WECHAT_SECRET_UNAVAILABLE`.
+
+### 4.4 Candidate and live service lifecycle
+
+- Main forks a candidate `utilityProcess` from
+  `packages/wechat-data/src/service.cjs` with a minimal environment
+  (no user environment, no `PI_WECHAT_*`, no key paths).
+- The candidate receives `connection.connect` with the staged
+  `{ dataRoot, keyRing, imageKeys? }`, runs `keys.status`, and reports
+  coverage. It stays alive after verification.
+- Verification has a 60 s cap. A candidate that is not promoted when
+  the settings flow is cancelled, the app quits, or the cap elapses is
+  killed; the old connection is unaffected.
+- The candidate is not reachable from the renderer or the agent. Only
+  Main's supervisor can call it until promotion.
+- Promotion is an in-process supervisor state change: the candidate
+  becomes the live generation, and the old generation is stopped.
+- Pending calls from the old generation fail with
+  `WECHAT_RESTARTING`; no async result from the old process may be
+  written into the new generation.
+- On first connect, there is no old process; the verified candidate
+  becomes live.
+- On app startup, Main reads the config but does not start a service
+  until Settings or a WeChat tool call needs it. Missing or
+  undecryptable secrets produce `WECHAT_SECRET_UNAVAILABLE` and do not
+  fall back to fixture data.
+- The service starts idle. Fixture mode is reachable only from test
+  harnesses and never from renderer IPC.
+- WeChat features are Windows-gated. Other platforms show an explicit
+  unsupported state.
+
+### 4.5 IPC and RPC surface
+
+Renderer to Main (all sender-asserted):
+
+- `pi-desktop/wechat/connection.get`
+- `pi-desktop/wechat/connection.chooseRoot`
+- `pi-desktop/wechat/connection.importKeyRing`
+- `pi-desktop/wechat/connection.importImageKeys`
+- `pi-desktop/wechat/connection.connect`
+- `pi-desktop/wechat/connection.cancel`
+- `pi-desktop/wechat/connection.disconnect`
+- `pi-desktop/wechat/connection.status`
+
+Main to host-core:
+
+- `wechat.connection.get`, `wechat.connection.set`,
+  `wechat.connection.clear`
+- existing `secrets.set`, `secrets.delete`, `secrets.getForRuntime`
+
+Host-core to Main:
+
+- `wechat.execute` notification with `executionId`, `sessionId`,
+  `turnId`, `toolCallId`, `toolName`, `args`, and session `mode`
+- Main answers through `wechat.resolveExecution`; the pending map,
+  timeout, and turn-cancellation semantics are shared with the plugin
+  bridge rather than copied.
+
+Main to the data service:
+
+- `connection.connect`, `connection.disconnect`, `connection.status`
+- `tools.list_sessions`, `tools.get_messages`, `tools.get_media`
+- retained UI/test methods: `sessions.list`, `messages.list`,
+  `media.get`, `keys.status`, `scope.status`
+
+The product path removes `files.read` and the plugin-tool probe. The
+retained UI data channels are typed, sender-asserted, and unused by
+P1-A's Settings page except for status.
+
+## 5. Tool contracts
+
+### 5.1 Common shape
+
+- Tools are declared to the agent regardless of connection state. Calls
+  fail closed with `WECHAT_NOT_CONNECTED` and point the user to
+  Settings -> WeChat when no connection exists.
+- Tools are read-only. Results are content blocks: one text block with
+  compact JSON, plus an optional image block for a bounded thumbnail.
+- Tool text never contains a base64 data URL, key material, or a
+  filesystem path outside the selected root.
+- Text payloads are capped at 64 KiB. A truncated payload includes
+  `"truncated": true` and `deliveredCount`.
+- The service exposes agent-facing methods
+  (`tools.list_sessions`, `tools.get_messages`, `tools.get_media`) that
+  enforce the limits. They return `{ text, image? }`, where `image` is
+  `{ data, mimeType }`. Main maps that to `[{ type: "text", text },
+  { type: "image", data, mimeType }]` and does not parse WeChat domain
+  data.
+
+### 5.2 Tools
+
+| Tool | Parameters | Result | Risk | Contract-mode |
+|---|---|---|---|---|
+| `wechat_list_sessions` | `limit` 1–100, default 50 | sessions + coverage | low | Plan/Goal readable |
+| `wechat_get_messages` | `sessionId`; `limit` 1–50, default 20 | messages + coverage + `truncated` | low | Plan/Goal readable |
+| `wechat_get_media` | `mediaId` | metadata + optional image thumbnail | medium | Plan/Goal denied |
+
+`wechat_list_sessions` text example:
+
+```json
+{
+  "sessions": [
+    {
+      "id": "session-1",
+      "title": "Title",
+      "kind": "group",
+      "unread": 3,
+      "lastMessageAt": 1796000300000
+    }
+  ],
+  "coverage": { "layer": "db-keys", "matched": 20, "total": 20 },
+  "truncated": false
+}
+```
+
+- Session titles are truncated to 200 characters.
+- At most 100 sessions are returned; the default is 50.
+
+`wechat_get_messages` text example:
+
+```json
+{
+  "sessionId": "session-1",
+  "messages": [
+    {
+      "id": "srv:123",
+      "sender": "contact",
+      "kind": "text",
+      "text": "message text",
+      "createdAt": 1796000300000,
+      "mediaId": null,
+      "mediaKind": null
+    }
+  ],
+  "coverage": { "layer": "db-keys", "matched": 20, "total": 20 },
+  "deliveredCount": 20,
+  "truncated": false
+}
+```
+
+- Message text is truncated to 2000 characters per message.
+- At most 50 messages are returned; the default is 20.
+- `mediaId` and `mediaKind` are present for image, voice, and video
+  messages. Video remains unsupported.
+
+`wechat_get_media` behavior:
+
+- Image: returns metadata plus, when the service can decode a candidate
+  under the cap, an image block. The thumbnail is at most 256 KiB
+  decoded; the service prefers the highest-quality candidate under the
+  cap. When no candidate fits, it returns metadata with
+  `"delivered": "metadata-only"`.
+- Voice: returns metadata only (`"delivered": "metadata-only"`). Audio
+  is not sent to the model; full playback is a P1-B UI concern.
+- Video: returns `WECHAT_MEDIA_UNSUPPORTED`.
+- A `mediaId` is valid only after a `tools.get_messages` call in the
+  same live service generation. A service restart or a different
+  session must re-list messages before requesting media; otherwise the
+  tool returns `WECHAT_MEDIA_UNAVAILABLE`.
+- The image block is
+  `{ "type": "image", "data": "<base64>", "mimeType": "<mime>" }`.
+  The runtime drops it when the model has no vision capability; the
+  text metadata remains.
+- P1-A has no message pagination; `tools.get_messages` returns the most
+  recent page and the model can narrow the limit. Cursors are a later
+  extension.
+
+### 5.3 Policy mapping
+
+- Risk: list/get messages are low; get media is medium.
+- Plan/Goal: `wechat_list_sessions` and `wechat_get_messages` are added
+  to the contract-mode allowlist. `wechat_get_media` remains denied.
+- Budget: `wechat_*` tools use the read budget, not the plugin budget.
+- Host-core remains the final approval authority. The plugin
+  `planSafeActions` carve-out is not used for native WeChat tools.
+
+### 5.4 Errors
+
+Existing service codes are preserved:
+`WECHAT_NOT_CONNECTED`, `WECHAT_KEY_INVALID`, `WECHAT_KEY_PARTIAL`,
+`WECHAT_DB_UNSUPPORTED`, `WECHAT_DB_BUSY`, `WECHAT_MEDIA_UNAVAILABLE`,
+`WECHAT_MEDIA_UNSUPPORTED`, `WECHAT_IMAGE_KEY_REQUIRED`, and
+`WECHAT_PERMISSION_DENIED`.
+
+P1-A adds:
+
+- `WECHAT_SECRET_UNAVAILABLE`: a host secret is missing or cannot be
+  decrypted.
+- `WECHAT_RESTARTING`: a call was made while the service generation was
+  switching.
+- `WECHAT_TIMEOUT`: the desktop bridge or service timed out.
+- `WECHAT_CONNECTION_INVALID`: the config or imported key shape is
+  invalid.
+- `WECHAT_UNSUPPORTED`: the platform is not Windows.
+
+Errors contain a stable code and an actionable message. They never
+include key material, a path outside the selected root, a message body,
+or a raw service error. The renderer maps codes through i18n; the model
+receives the same code and a short instruction. The host-core desktop
+timeout maps to `WECHAT_TIMEOUT`; a turn that is no longer dispatchable
+maps to `TOOL_TURN_CANCELLED` as in the existing plugin bridge. Explicit
+in-flight aborts remain `TOOL_ABORTED`.
+
+### 5.5 Declaration parity
+
+- Rust definitions live in a new host-core `wechat_tools` module.
+- TypeScript declarations live in a new agent-runtime
+  `wechat-tools.ts` module.
+- A parity test asserts tool names, required parameters, defaults,
+  risk, and contract-mode visibility across the two declarations.
+- The three tools are fixed declarations, not deferred by ToolSearch.
+- `tools.list` includes the three tools.
+
+## 6. Data service changes
+
+- Start idle. Remove module-load reads of `PI_WECHAT_DATA_ROOT`,
+  `PI_WECHAT_KEYS_FILE`, `PI_WECHAT_IMAGE_KEYS_FILE`, and
+  `PI_WECHAT_REAL`.
+- Add `connection.connect`
+  `{ dataRoot, keyRing, imageKeys?, fixture? }` and
+  `connection.disconnect`.
+- Apply the key ring in memory with the vendored `dbKeys`
+  `setAccountPassphrase`/`registerKeyMap` APIs; never write a key file.
+- Read image keys from the in-memory connection payload.
+- Add `tools.list_sessions`, `tools.get_messages`, and
+  `tools.get_media` with the limits in §5.
+- Add a shared media-decoder delivery selection: `tools.get_media` uses
+  the bounded `tool` mode; `media.get` keeps `full` as its default for
+  the P1-B UI and existing acceptance compatibility.
+- Keep `scope.status` for the settings page and tests. Remove the
+  spike-only `files.read` product path unless a test still needs it.
+- The service receives no user environment and no key paths. It must
+  not log keys, message bodies, or paths outside the selected root.
+- Keep the existing fixture data for test harnesses only; production
+  connects with a real root and keys.
+
+## 7. Renderer UI
+
+P1-A adds a `Settings -> WeChat` destination. It does not add a
+Conversations page, sidebar destination, or first-run wizard.
+
+The page has four states:
+
+1. Disconnected: explanation, choose root, import key ring, optional
+   image keys, consent review, Connect.
+2. Verifying: candidate verification progress; failure shows the
+   stable error code and keeps any old connection.
+3. Connected: selected root, key layer/coverage, image-key status,
+   `file_fallback` warning, Refresh, Replace keys, Disconnect.
+4. Error: actionable message, retry, and a link back to the connection
+   actions.
+
+Implementation constraints:
+
+- Reuse `SettingsCard`, `SettingsRow`, `Button`, `Field`, and existing
+  settings primitives.
+- Add `features/wechat/wechat-api.ts` for typed IPC; do not call
+  `window.piDesktop.invoke` directly from components.
+- All strings, including error messages and `aria-*`, go through i18n
+  in all nine locales.
+- The renderer receives status and counts only. It never receives a
+  key, key-ring content, or image-key content.
+- The consent dialog is native and default-deny. The page's checkbox
+  is presentation only; Main remains authoritative.
+- The first-run onboarding and Conversations workbench are P1-B.
+
+## 8. Security and privacy
+
+- Read-only: no WeChat writes, no sending, no UI automation.
+- Least privilege: the service receives one selected root and in-memory
+  keys; no environment inheritance and no arbitrary path input.
+- Key material stays in host `SecretStore` and service memory. It never
+  enters the renderer, logs, tool results, or repository files.
+- Message content can enter the PI transcript and the configured AI
+  provider's request; the consent copy states this explicitly. The
+  service itself never calls a model or the network.
+- Logs are redacted and contain no message bodies, titles, paths
+  outside the selected root, or key material.
+- Windows-only capability; non-Windows builds show an unsupported
+  state.
+- The `file_fallback` secret backend is a documented limitation, not
+  an OS-keychain claim.
+
+## 9. Testing and acceptance
+
+### 9.1 Required tests
+
+| Level | Coverage |
+|---|---|
+| Rust unit | `wechat_tools` recognition/definitions; risk; Plan allowlist; read budget; shared desktop bridge turn cancellation/timeout |
+| Agent runtime | TS declarations; tool-list injection; TS/Rust parity; Plan visibility |
+| Service | in-memory key ring; scope; preflight; tool limits; media thumbnail cap; idle default; fixture test-only |
+| Main | picker token; sender assertion; candidate success/failure; versioned secret refs; generation fence; disconnect cleanup |
+| Model E2E | mock-provider tool call through host-core, shared bridge, Main, and a fixture service; assert result and cancellation/timeout |
+| Real account | authorized test account with v2 key ring and image keys; three tools; redacted counts only |
+| Regression | existing plugin/scheduled/plan-safe tests; i18n parity; style tokens; architecture check |
+
+### 9.2 Acceptance criteria
+
+- A model-initiated `wechat_list_sessions`, `wechat_get_messages`, and
+  `wechat_get_media` call returns the expected bounded result through
+  host-core.
+- Verification failure does not overwrite or stop an existing
+  connection.
+- Disconnect removes config, secrets, and the live service.
+- The renderer, logs, and tool results contain no keys or full media
+  data URLs.
+- An arbitrary renderer-supplied path is rejected; only the picker
+  result is accepted.
+- Plan/Goal allows the two read tools and denies media.
+- Media returns a thumbnail under 256 KiB or metadata only; voice and
+  video never return audio/video payloads.
+- The spike plugin, probe, and environment path are absent from the
+  product.
+- `cargo fmt --check`, `cargo test -p host-core --locked`,
+  `cargo clippy -p host-core --all-targets`, `pnpm build:js`,
+  desktop typecheck, lint, and relevant tests pass.
+
+## 10. Delivery sequence
+
+1. ADR 0349 and the product/RPC/security spec updates.
+2. Host-core config/consent record, versioned secret refs, native
+   `wechat_tools` module, and shared desktop-dispatch helper.
+3. Service idle/connect/verify, in-memory keys, tool methods, and
+   media delivery modes.
+4. Main candidate/live supervisor, generation fence, connection IPC,
+   native consent, and minimal service environment.
+5. Agent-runtime declarations, tool-list wiring, and parity tests.
+6. Renderer Settings -> WeChat page, typed API, i18n, and tests.
+7. Remove the spike plugin, probe, and environment path; update the P0
+   report/SOP and acceptance harnesses.
+8. Fixture, real-account, and regression acceptance.
+
+Each step must keep the build and targeted tests green. No push,
+merge, or cleanup happens without separate authorization.
+
+## 11. Decisions and open questions
+
+Decisions already made:
+
+- Native host-owned tool family, not a plugin-carrier tool.
+- Settings -> WeChat is the P1-A onboarding surface; the first-run
+  wizard is P1-B.
+- `file_fallback` host secrets with a visible warning; OS keychain is a
+  follow-up.
+- Plan/Goal may use the two read-only tools; media stays medium.
+- Media tool results are metadata plus a bounded thumbnail; voice and
+  video payloads are not sent to the model.
+
+Open follow-ups:
+
+- OS keychain/DPAPI backend and its migration.
+- Search and contacts tools; `wechat.db`/FTS.
+- P1-B Conversations UI, media playback, first-run onboarding, and
+  native branding.
+- Real-mode packaging, clean-VM validation, and S7 performance.
+
+## 12. Change log
+
+- 2026-12-04: Initial P1-A data-path design.
