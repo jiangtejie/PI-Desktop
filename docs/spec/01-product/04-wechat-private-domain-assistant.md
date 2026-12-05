@@ -351,6 +351,27 @@ Do not reuse:
   search/contacts, and FTS remain later slices. Six non-zh locales
   (de, es, fr, ko, pt-BR, tr) currently carry English copy for the new
   conversation keys; translation is a recorded deferred minor.
+- 2026-12-05: P1-B-3 assistant panel implemented. The configured
+  Conversations workbench now has a collapsible Assistant panel that
+  starts collapsed; its open state is React-local and not persisted.
+  A selected WeChat conversation maps to one dedicated PI session
+  titled `Assistant · <title>` (localized for zh-CN/zh-TW), recorded
+  in renderer localStorage keyed by connection identity and WeChat
+  session id. Activating the mapped session is in-place: the
+  Conversations page and navigation history do not change, and the
+  panel reuses the existing PI transcript, session runtime, tools,
+  permissions, and approvals. A minimal panel composer sends prompts
+  to that session and can stop its running turn. The prompt context is
+  a fixed English line containing only the WeChat session id and
+  title, prepended to the conversation's first user message; no
+  message bodies enter the prompt, and the model reads bodies with
+  `wechat_get_messages`. Collapsing the panel keeps the mapped session
+  active, and the full Assistant history under More uses the same PI
+  sessions. Media playback, older-message paging, attachments and
+  model controls in the panel, and a first-class context-message API
+  remain later work. Six non-zh locales also carry English copy for
+  the new assistant keys; translation stays a recorded deferred
+  minor.
 - 2026-12-05: P1-B-4 image and voice slice implemented. Image messages
   render a bounded preview from the existing `media.get` full image
   result (the service owns a decoded cap of 8 MB); voice messages render
