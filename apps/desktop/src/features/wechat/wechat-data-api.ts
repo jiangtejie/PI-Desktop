@@ -1,11 +1,3 @@
-import type {
-  WechatConnectionStatus,
-  WechatMessagePage,
-  WechatSessionPage,
-} from "@pi-desktop/shared";
-import { IPC } from "@pi-desktop/shared";
-import { invokeWechat, wechatApi } from "./wechat-api";
-
 /**
  * Typed renderer access to the WeChat data service (sessions and messages).
  *
@@ -14,6 +6,13 @@ import { invokeWechat, wechatApi } from "./wechat-api";
  * workbench page (50 conversations, 100 messages); the data service clamps the
  * limit to at most 100, so no caller can widen the read.
  */
+import type {
+  WechatConnectionStatus,
+  WechatMessagePage,
+  WechatSessionPage,
+} from "@pi-desktop/shared";
+import { IPC } from "@pi-desktop/shared";
+import { invokeWechat, wechatApi } from "./wechat-api";
 
 export type WechatSessionsQuery = { limit?: number };
 export type WechatMessagesQuery = { sessionId: string; limit?: number };
