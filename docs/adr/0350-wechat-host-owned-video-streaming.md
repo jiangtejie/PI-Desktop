@@ -57,13 +57,16 @@ Precedents to mirror:
    supplies one.
 3. **Tokens are opaque, short-lived, and connection-bound.** Main
    mints a 128-bit lowercase-hex token stored in a bounded map
-   (max 64 entries, FIFO prune). Each entry stores the real file
-   path, size, mtime, account root, the service supervisor
-   generation, and an expiry (30 minutes). Tokens are cleared on a
-   successful connect and on disconnect; the handler also rejects a
-   token whose generation no longer matches the live supervisor.
-   Tokens are never logged or returned anywhere except the renderer
-   video URL.
+   (max 64 entries, FIFO prune). Each entry stores the validated
+   canonical file path, size, mtime, the service supervisor
+   generation, and an expiry (30 minutes); the canonical path is
+   what binds the token to the connected account, so no separate
+   account-root field is stored. Tokens are cleared on every connect
+   completion (success or failure) and on disconnect; the handler
+   also rejects a token whose generation no longer matches the live
+   supervisor, and the generation advances on promotion, on
+   disconnect, and when the live service exits. Tokens are never
+   logged or returned anywhere except the renderer video URL.
 4. **The renderer receives only a URL.** The `pi-wechat-media`
    scheme is registered before app ready with `standard`, `secure`,
    and `stream` privileges (no CORS/fetch privileges), and its
@@ -121,9 +124,9 @@ Precedents to mirror:
   never leave the renderer DOM; a leaked URL is limited to one
   validated cached MP4 until expiry or reconnect.
 - Playback fails when a token expires, when the connection is
-  replaced, or when the cached file changes; the row falls back to
-  the stable error/Retry path. No token refresh is added in this
-  slice.
+  replaced, when the live service exits, or when the cached file
+  changes; the row falls back to the stable error/Retry path. No
+  token refresh is added in this slice.
 - Only cached MP4 is supported. No poster/thumbnail, no transcoding,
   no network fetch, and no real-account playback E2E without an
   authorized cached video.

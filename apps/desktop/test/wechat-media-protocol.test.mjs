@@ -385,6 +385,18 @@ test("an unsupported range answers 200 with the full body", async (t) => {
   }
 });
 
+test("a multi-range header is served whole instead of partially", async (t) => {
+  const { handler, minted, payload } = mintedMedia(t);
+  // Multipart ranges are not implemented. Answering 206 for one slice of a
+  // `bytes=0-1,5-6` request would silently mis-serve the player.
+  const response = await handler(mediaRequest(minted.url, { headers: { range: "bytes=0-1,5-6" } }));
+
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get("content-range"), null);
+  assert.equal(response.headers.get("content-length"), String(payload.length));
+  assert.deepEqual(await bodyBytes(response), payload);
+});
+
 test("a non-media URL shape is refused without disclosing anything", async (t) => {
   const { handler, minted, base } = mintedMedia(t);
   const cases = [
@@ -485,6 +497,18 @@ test("an mtime change after mint is refused", async (t) => {
   assert.equal(response.status, 404);
 });
 
+test("HEAD on a file changed after mint is refused without streaming", async (t) => {
+  const { handler, minted, file, payload } = mintedMedia(t);
+  fs.appendFileSync(file, "tampered");
+
+  const response = await handler(mediaRequest(minted.url, { method: "HEAD" }));
+
+  assert.equal(response.status, 404, "a changed file never advertises itself as playable");
+  assert.equal(response.headers.get("content-length"), null, "no file length is advertised");
+  const body = await bodyBytes(response);
+  assert.equal(body.includes(payload), false, "no cached video bytes are streamed");
+});
+
 test("a path replaced by a symlink after mint is refused", async (t) => {
   const { handler, minted, file, base } = mintedMedia(t);
   const outside = path.join(base, "outside.mp4");
@@ -507,6 +531,32 @@ test("a path replaced by a symlink after mint is refused", async (t) => {
   const response = await handler(mediaRequest(minted.url));
   assert.equal(response.status, 404);
   assert.ok(!(await response.text()).includes(base));
+});
+
+test("a non-canonical minted path is refused without symlink privileges", async (t) => {
+  const { videoDir, file } = makeVideo(t);
+  const tokens = createWechatMediaTokens();
+  const handler = createWechatMediaProtocol({ tokens, generation: () => 1 });
+  const canonical = fs.realpathSync(file);
+  const stat = fs.statSync(canonical);
+  // The same file spelled through `..` (string concatenation, because
+  // path.join would normalize it back to the canonical path). Size and mtime
+  // match, so only the handler's `realpathSync(filePath) === filePath`
+  // re-check can reject this entry.
+  const nonCanonical =
+    `${videoDir}${path.sep}..${path.sep}${path.basename(videoDir)}${path.sep}${path.basename(file)}`;
+  assert.notEqual(nonCanonical, canonical);
+  assert.equal(fs.realpathSync(nonCanonical), canonical, "the spelling still points at the minted file");
+
+  const minted = tokens.mint({
+    filePath: nonCanonical,
+    size: stat.size,
+    mtimeMs: stat.mtimeMs,
+    generation: 1,
+  });
+  const response = await handler(mediaRequest(minted.url));
+  assert.equal(response.status, 404);
+  assert.ok(!(await response.text()).includes(path.basename(file)));
 });
 
 // ---------------------------------------------------------------------------

@@ -89,9 +89,10 @@ export class WechatServiceSupervisor {
   }
 
   /**
-   * The live generation, advanced by every promotion and disconnect. Media
-   * tokens minted under an older generation stop resolving, so replacing or
-   * ending the connection invalidates every URL minted before it.
+   * The live generation, advanced by every promotion, disconnect, and live
+   * service exit. Media tokens minted under an older generation stop
+   * resolving, so replacing, ending, or losing the connection invalidates
+   * every URL minted before it.
    */
   get generation(): number {
     return this.currentGeneration;
@@ -284,7 +285,13 @@ export class WechatServiceSupervisor {
 
   private onExit(service: ServiceProcess): void {
     if (this.candidate === service) this.candidate = null;
-    if (this.live === service) this.live = null;
+    if (this.live === service) {
+      this.live = null;
+      // A crashed live process ends the connection its media tokens were
+      // minted under. Advance the fence so those URLs stop resolving now
+      // instead of lingering until their expiry.
+      this.currentGeneration += 1;
+    }
     this.rejectFor(service, "WECHAT_RESTARTING");
   }
 

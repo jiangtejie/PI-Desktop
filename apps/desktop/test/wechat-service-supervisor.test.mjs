@@ -15,8 +15,21 @@ import { pathToFileURL } from "node:url";
 import { join } from "node:path";
 
 register(pathToFileURL(join(import.meta.dirname, "helpers/ts-import-hooks.mjs")));
+// The token store lives beside the protocol module, whose only Electron import
+// is `protocol`; a stub module is enough to import the real store here.
+register(
+  `data:text/javascript,${encodeURIComponent(`
+    export async function resolve(specifier, context, next) {
+      if (specifier === "electron") return { url: "data:text/javascript,export const protocol = {};", shortCircuit: true };
+      return next(specifier, context);
+    }
+  `)}`,
+);
 const { WechatServiceSupervisor } = await import(
   "../electron/main/wechat-service-supervisor.ts"
+);
+const { createWechatMediaTokens } = await import(
+  "../electron/main/wechat-media-protocol.ts"
 );
 
 /** No key material: the supervisor only forwards the payload to the child. */
@@ -197,6 +210,43 @@ test("an unexpected live exit clears the connection", async () => {
   await assert.rejects(pending, /WECHAT_RESTARTING/);
   assert.equal(supervisor.status().state, "disconnected");
   await assert.rejects(supervisor.call("health"), /WECHAT_NOT_CONNECTED/);
+});
+
+test("a live exit advances the generation and invalidates minted video tokens", async () => {
+  const live = fakeProcess((message) =>
+    message.method === "sessions.list" ? null : connectReply(message),
+  );
+  const { supervisor } = createSupervisor([live]);
+
+  await supervisor.startCandidate(CONNECT);
+  supervisor.promoteCandidate();
+
+  // Mint exactly as the IPC handler does: the entry is bound to the
+  // generation that was live at mint time.
+  const tokens = createWechatMediaTokens();
+  const minted = tokens.mint({
+    filePath: "/synthetic/account/msg/video/2026-01/a.mp4",
+    size: 42,
+    mtimeMs: 1000,
+    generation: supervisor.generation,
+  });
+  const token = /^pi-wechat-media:\/\/([0-9a-f]{32})$/.exec(minted.url)?.[1];
+  assert.ok(token, "mint returns a token URL");
+  assert.ok(
+    tokens.resolve(token, supervisor.generation),
+    "the token resolves while the live service runs",
+  );
+
+  const before = supervisor.generation;
+  live.crash(1);
+
+  assert.ok(supervisor.generation > before, "a live exit advances the generation fence");
+  assert.equal(
+    tokens.resolve(token, supervisor.generation),
+    null,
+    "a token minted before the live exit no longer resolves",
+  );
+  assert.equal(supervisor.status().state, "disconnected");
 });
 
 test("a candidate that exits before promotion rejects verification", async () => {
