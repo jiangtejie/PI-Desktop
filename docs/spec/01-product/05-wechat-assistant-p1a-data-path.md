@@ -12,9 +12,11 @@
 
 P1-A turns the P0 spike into one product data path:
 
-1. The PI agent can call three read-only WeChat tools:
-   `wechat_list_sessions`, `wechat_get_messages`, and
-   `wechat_get_media`.
+1. The PI agent can call five read-only WeChat tools. P1-A shipped
+   three — `wechat_list_sessions`, `wechat_get_messages`, and
+   `wechat_get_media`; a later slice added `wechat_list_contacts` and
+   `wechat_search_messages` through the same host-owned provider path
+   (see the 2026-12-06 change-log entry).
 2. A host-owned native tool family declares, classifies, and dispatches
    those tools. Host-core remains the permission, approval, and audit
    authority.
@@ -27,8 +29,8 @@ P1-A turns the P0 spike into one product data path:
 5. The P0 spike plugin, plugin-tool probe, and spike environment
    variables are removed from the product path.
 
-P1-A does not add a Conversations screen, search, contacts, video,
-sending, real-mode packaging, or performance baselines.
+P1-A does not add a Conversations screen, search or contacts UI,
+video, sending, real-mode packaging, or performance baselines.
 
 ## 2. Goals and non-goals
 
@@ -67,7 +69,7 @@ Electron Main
   |-- host-core config and secrets (no key values in renderer)
   `-- WeChat Data Service (Node utilityProcess)
         |-- read-only WeChat DB access
-        |-- sessions / messages / media tool results
+        |-- sessions / messages / contacts / search / media tool results
         `-- no network, no AI, no sending
 
 PI agent (pi-ai / pi-agent-core)
@@ -532,7 +534,9 @@ Decisions already made:
 Open follow-ups:
 
 - OS keychain/DPAPI backend and its migration.
-- Search and contacts tools; `wechat.db`/FTS.
+- An FTS fallback for accounts without a searchable message index;
+  `wechat_search_messages` fails closed with `WECHAT_INDEX_NOT_READY`
+  today.
 - P1-B Conversations UI, media playback, first-run onboarding, and
   native branding.
 - Real-mode packaging, clean-VM validation, and S7 performance.
@@ -540,3 +544,21 @@ Open follow-ups:
 ## 12. Change log
 
 - 2026-12-04: Initial P1-A data-path design.
+- 2026-12-06: The two remaining product-contract read-only tools joined
+  the provider through the same host-owned path (design:
+  [2026-12-06 read-only contacts and message-search tools](../../superpowers/specs/2026-12-06-wechat-assistant-tools-design.md)).
+  `wechat_list_contacts` takes an optional `query` (1–200 chars,
+  matched case-insensitively against display name, remark, nickname,
+  alias, or username) and `limit` (default 20, max 50), and returns
+  text contacts as `{id, title, remark?}`. `wechat_search_messages`
+  requires `query` (1–200 chars), takes `limit` (default 10, max 20),
+  and returns newest-first FTS hits with the raw session id, session
+  title, sender, an at-most-200-char snippet, and epoch milliseconds;
+  a missing or undecryptable index is the stable
+  `WECHAT_INDEX_NOT_READY`. Both are low risk, join the Plan/Goal read
+  set, use the read tool budget, and dispatch through the same shared
+  desktop bridge and Main executor. No new permission, transport,
+  persistence, UI, or IPC channel is added, and media risk and the
+  Plan/Goal media denial are unchanged. `truncated` flags a saturated
+  window or a text-budget shrink, with `deliveredCount` whenever it is
+  set.
