@@ -349,3 +349,40 @@ test("the settings destination wires the page and no component calls invoke dire
     assert.doesNotMatch(source, /\.invoke\(/, `${path} must not invoke IPC`);
   }
 });
+
+test("offers key acquisition and renders its metadata without key material", async () => {
+  await withWechatRender((render) => {
+    const status = { state: "disconnected", configured: false, platformSupported: true };
+    const staged = { root: "D:\WeChat\account", keyRing: null, imageKeys: false };
+    const before = render(status, { staged, onAcquireKeys: () => undefined });
+    assert.match(before, /Get keys from WeChat/);
+    assert.match(before, /Read-only scan of the running WeChat process/);
+
+    const acquisition = {
+      version: 2,
+      keyCount: 20,
+      coverage: {
+        layer: "db-keys",
+        matched: 20,
+        total: 20,
+        missing: [],
+        invalid: [],
+        skipped: [],
+        required: { session: true, contact: true, message: true },
+        ok: true,
+        partial: false,
+      },
+      provider: { id: "config-cipher-2026", version: "1.0.0", wechatVersion: null },
+      candidates: 46,
+      versionUnknown: true,
+    };
+    const after = render(status, {
+      staged: { ...staged, keyRing: { version: 2, keyCount: 20 } },
+      acquisition,
+      onAcquireKeys: () => undefined,
+    });
+    assert.match(after, /20 keys from config-cipher-2026/);
+    assert.match(after, /WeChat version not detected/);
+    assert.doesNotMatch(after, /[0-9a-f]{32,}/i, "no key material may be rendered");
+  });
+});

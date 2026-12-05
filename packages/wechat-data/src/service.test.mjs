@@ -580,3 +580,58 @@ test("resets to idle when the real connection cannot be verified", async () => {
   const sessions = await handler.handle({ method: "sessions.list", params: {} });
   assert.equal(sessions.error.code, "WECHAT_NOT_CONNECTED");
 });
+
+test("routes keys.acquire through the injected orchestrator while idle", async () => {
+  const calls = [];
+  const handler = createHandler({
+    keyAcquirer: async (options) => {
+      calls.push(options);
+      return {
+        keyRing: {
+          version: 2,
+          keys: { "session/session.db": "a".repeat(64) },
+        },
+        coverage: {
+          layer: "db-keys",
+          matched: 1,
+          total: 1,
+          required: { session: true, contact: false, message: false },
+          ok: false,
+        },
+        provider: { id: "fake-config-cipher", version: "1.0.0" },
+        candidates: 1,
+        versionUnknown: false,
+      };
+    },
+  });
+  const result = await handler.handle({
+    method: "keys.acquire",
+    params: {
+      accountDir: "C:\account",
+      wechatVersion: "4.2.0.53",
+      timeoutMs: 2_000,
+    },
+  });
+  assert.equal(result.ok, true);
+  assert.equal(result.data.provider.id, "fake-config-cipher");
+  assert.equal(calls[0].accountDir, "C:\account");
+  assert.equal(calls[0].wechatVersion, "4.2.0.53");
+  assert.equal(calls[0].timeoutMs, 2_000);
+});
+
+test("returns a stable keys.acquire error without leaking key material", async () => {
+  const handler = createHandler({
+    keyAcquirer: async () => {
+      const error = new Error("scan failed");
+      error.code = "KEY_PROVIDER_ACQUIRE_FAILED";
+      throw error;
+    },
+  });
+  const result = await handler.handle({
+    method: "keys.acquire",
+    params: { accountDir: "C:\account" },
+  });
+  assert.equal(result.ok, false);
+  assert.equal(result.error.code, "KEY_PROVIDER_ACQUIRE_FAILED");
+  assert.equal(JSON.stringify(result).includes("a".repeat(64)), false);
+});

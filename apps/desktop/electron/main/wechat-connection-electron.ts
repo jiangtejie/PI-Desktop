@@ -10,7 +10,7 @@ import {
   wechatOpenDialogOptions,
   type WechatConnectionController,
 } from "./wechat-connection";
-import { wechatServiceSupervisor } from "./wechat-service";
+import { wechatKeysAcquire, wechatServiceSupervisor } from "./wechat-service";
 
 /**
  * Electron wiring for the WeChat connection controller.
@@ -51,6 +51,15 @@ export function createElectronWechatConnectionController(deps: {
         : await dialog.showMessageBox(options);
       return wechatConsentApproved(result.response);
     },
+    showAcquireConsent: async (request) => {
+      const options: MessageBoxOptions = wechatConsentDialogOptions(request);
+      const window = parentWindow();
+      const result = window
+        ? await dialog.showMessageBox(window, options)
+        : await dialog.showMessageBox(options);
+      return wechatConsentApproved(result.response);
+    },
+    acquireKeys: (params) => wechatKeysAcquire(params),
     readFile: async (path, maxBytes) => {
       const info = await stat(path);
       if (info.size > maxBytes) {

@@ -58,6 +58,9 @@ export function registerWechatIpc({
   handleConnection(IPC.invoke.wechatConnectionImportImageKeys, () =>
     controller.importImageKeys(),
   );
+  handleConnection(IPC.invoke.wechatConnectionAcquireKeys, () =>
+    controller.acquireKeys(),
+  );
   handleConnection(IPC.invoke.wechatConnectionConnect, () => controller.connect());
   handleConnection(IPC.invoke.wechatConnectionCancel, () => controller.cancel());
   handleConnection(IPC.invoke.wechatConnectionDisconnect, () => controller.disconnect());

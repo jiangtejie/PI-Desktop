@@ -99,6 +99,21 @@ export type WechatKeyImportMeta = {
   keyCount: number;
 };
 
+export type WechatKeyProviderRef = {
+  id: string;
+  version: string;
+  wechatVersion: string | null;
+};
+
+export type WechatKeyAcquisitionMeta = {
+  version: number;
+  keyCount: number;
+  coverage: WechatKeyCoverage;
+  provider: WechatKeyProviderRef;
+  candidates: number;
+  versionUnknown: boolean;
+};
+
 export type WechatToolName =
   | "wechat_list_sessions"
   | "wechat_get_messages"
@@ -118,7 +133,14 @@ export type WechatToolErrorCode =
   | "WECHAT_RESTARTING"
   | "WECHAT_TIMEOUT"
   | "WECHAT_CONNECTION_INVALID"
-  | "WECHAT_UNSUPPORTED";
+  | "WECHAT_UNSUPPORTED"
+  | "KEY_PROVIDER_UNSUPPORTED"
+  | "KEY_PROVIDER_PROBE_FAILED"
+  | "KEY_PROVIDER_ACQUIRE_FAILED"
+  | "KEY_PROVIDER_TIMEOUT"
+  | "KEY_PROVIDER_CANCELLED"
+  | "KEY_PROVIDER_INVALID_MANIFEST"
+  | "KEY_PROVIDER_VERIFICATION_FAILED";
 
 export type WechatConnectionStatus = {
   state: WechatConnectionState;

@@ -5,12 +5,14 @@
   "type": "module",
   "main": "./src/service.cjs",
   "scripts": {
-    "test": "node --test src/scope.test.mjs src/service.test.mjs src/real.test.mjs"
+    "test": "node --test src/scope.test.mjs src/service.test.mjs src/real.test.mjs src/key-provider-registry.test.mjs src/key-providers/config-cipher.test.mjs src/key-provider-verify.test.mjs src/key-provider-host.test.mjs src/key-provider-acquire.test.mjs"
   },
   "dependencies": {
     "better-sqlite3-multiple-ciphers": "13.0.3",
     "exceljs": "^4.4.0",
     "fzstd": "^0.1.1",
+    "koffi": "^2.16.4",
+    "semver": "^7.8.5",
     "silk-wasm": "^3.7.1"
   }
 }

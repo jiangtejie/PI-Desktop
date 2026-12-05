@@ -58,6 +58,13 @@ const COVERAGE = {
   ok: true,
   partial: false,
 };
+const ACQUISITION = {
+  keyRing: KEY_RING,
+  coverage: COVERAGE,
+  provider: { id: "config-cipher-2026", version: "1.0.0", wechatVersion: null },
+  candidates: 3,
+  versionUnknown: true,
+};
 const PREVIOUS = {
   version: 1,
   dataRoot: "D:\\old-account",
@@ -170,11 +177,21 @@ function createSupervisor({ state = "disconnected", connect, failPromote = false
   };
 }
 
-function createHarness({ platform = "win32", host, supervisor, ids, dialogResults } = {}) {
+function createHarness({
+  platform = "win32",
+  host,
+  supervisor,
+  ids,
+  dialogResults,
+  acquireKeys,
+  showAcquireConsent,
+} = {}) {
   const hostRpc = host ?? createHost();
   const service = supervisor ?? createSupervisor();
   const dialogCalls = [];
   const consentCalls = [];
+  const acquireConsentCalls = [];
+  const acquireCalls = [];
   const results = dialogResults ? [...dialogResults] : [];
   const idList = ids ? [...ids] : ["gen-test"];
   const state = { readFileText: JSON.stringify(KEY_RING) };
@@ -190,6 +207,14 @@ function createHarness({ platform = "win32", host, supervisor, ids, dialogResult
       consentCalls.push(request);
       return true;
     },
+    showAcquireConsent: async (request) => {
+      acquireConsentCalls.push(request);
+      return showAcquireConsent ? showAcquireConsent(request) : true;
+    },
+    acquireKeys: async (params) => {
+      acquireCalls.push(params);
+      return acquireKeys ? acquireKeys(params) : structuredClone(ACQUISITION);
+    },
     readFile: async (path, maxBytes) => {
       reads.push([path, maxBytes]);
       return state.readFileText;
@@ -203,7 +228,17 @@ function createHarness({ platform = "win32", host, supervisor, ids, dialogResult
     },
     now: () => new Date("2026-12-04T00:00:00.000Z"),
   });
-  return { controller, host: hostRpc, supervisor: service, dialogCalls, consentCalls, state, reads };
+  return {
+    controller,
+    host: hostRpc,
+    supervisor: service,
+    dialogCalls,
+    consentCalls,
+    acquireConsentCalls,
+    acquireCalls,
+    state,
+    reads,
+  };
 }
 
 function methods(host) {
@@ -1406,4 +1441,45 @@ test("every connection channel asserts the main-window sender before work", asyn
   }
   assert.equal(handlers.has("pi-desktop/wechat/files.read"), false);
   assert.equal(handlers.has("pi-desktop/wechat/pluginToolProbe"), false);
+});
+
+
+test("acquires verified keys into the staged connection without exposing key values", async () => {
+  const harness = createHarness();
+  await harness.controller.chooseRoot();
+  const meta = await harness.controller.acquireKeys();
+  assert.equal(meta.keyCount, 3);
+  assert.equal(meta.provider.id, "config-cipher-2026");
+  assert.equal(meta.versionUnknown, true);
+  assert.deepEqual(harness.acquireCalls, [{ accountDir: String.raw`C:\wechat` }]);
+  assert.equal(harness.acquireConsentCalls.length, 1);
+  assert.equal(JSON.stringify(meta).includes(KEY_HEX), false);
+  const connected = await harness.controller.connect();
+  assert.equal(connected.state, "connected");
+});
+
+test("requires a staged root before acquiring keys", async () => {
+  const harness = createHarness();
+  await assert.rejects(harness.controller.acquireKeys(), hasCode("WECHAT_CONNECTION_INVALID"));
+  assert.equal(harness.acquireConsentCalls.length, 0);
+  assert.equal(harness.acquireCalls.length, 0);
+});
+
+test("does not acquire keys when the native memory-scan consent is denied", async () => {
+  const harness = createHarness({ showAcquireConsent: async () => false });
+  await harness.controller.chooseRoot();
+  await assert.rejects(harness.controller.acquireKeys(), hasCode("WECHAT_PERMISSION_DENIED"));
+  assert.equal(harness.acquireCalls.length, 0);
+});
+
+test("maps a key-provider failure to a stable code", async () => {
+  const harness = createHarness({
+    acquireKeys: async () => {
+      const error = new Error("scan failed");
+      error.code = "KEY_PROVIDER_TIMEOUT";
+      throw error;
+    },
+  });
+  await harness.controller.chooseRoot();
+  await assert.rejects(harness.controller.acquireKeys(), hasCode("KEY_PROVIDER_TIMEOUT"));
 });

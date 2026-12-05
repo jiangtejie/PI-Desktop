@@ -3278,6 +3278,13 @@ export const ptBR = {
       deny: "Cancelar",
       allow: "Permitir e conectar",
     },
+    acquireConsent: {
+      title: "Read WeChat keys",
+      message: "Allow PI to scan the running WeChat process for this account's database keys?",
+      detail: "This is a read-only memory scan. Keys stay on this computer in the protected host secret store, and message content is not read. WeChat must be running and signed in.",
+      deny: "Cancel",
+      allow: "Allow and read keys",
+    },
     picker: {
       chooseRoot: "Selecione a pasta de dados da conta do WeChat",
       keyRing: "Selecione o arquivo JSON do chaveiro do WeChat",
@@ -3325,6 +3332,12 @@ export const ptBR = {
       fileFallbackWarning: "As chaves ficam em um arquivo criptografado local, não em um chaveiro do sistema (file_fallback).",
       consentLabel: "Entendo este acesso e concordo",
       consentNative: "Uma caixa de confirmação ainda aparece ao conectar; cancelá-la nega o acesso.",
+      acquireKeys: "Get keys from WeChat",
+      acquireAgain: "Get keys again",
+      acquireHint: "Read-only scan of the running WeChat process. Keys stay on this computer.",
+      keyRingAcquired: "Acquired ({{count}} keys)",
+      acquireSummary: "{{count}} keys from {{provider}} · {{matched}}/{{total}} matched",
+      acquireVersionUnknown: "WeChat version not detected; a compatible key provider was used.",
     },
     error: {
       title: "A conexão com o WeChat requer atenção",
@@ -3344,6 +3357,7 @@ export const ptBR = {
       WECHAT_TIMEOUT: "O serviço de dados do WeChat não respondeu a tempo. Tente novamente.",
       WECHAT_CONNECTION_INVALID: "O registro de conexão ou o arquivo importado é inválido. Escolha a pasta e as chaves novamente.",
       WECHAT_UNSUPPORTED: "O acesso aos dados do WeChat só está disponível no Windows.",
+      KEY_PROVIDER_FAILED: "Could not read keys from WeChat. Keep WeChat signed in and try again.",
     },
     unsupported: {
       detail: "O acesso aos dados do WeChat só está disponível no Windows. Este computador não pode conectar uma conta.",

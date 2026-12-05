@@ -1,4 +1,7 @@
-import type { WechatConnectionStatus } from "@pi-desktop/shared";
+import type {
+  WechatConnectionStatus,
+  WechatKeyAcquisitionMeta,
+} from "@pi-desktop/shared";
 import {
   EMPTY_WECHAT_STAGED,
   readWechatErrorCode,
@@ -30,6 +33,7 @@ export type WechatConnectionBusy =
   | "chooseRoot"
   | "importKeyRing"
   | "importImageKeys"
+  | "acquireKeys"
   | "connect"
   | "cancel"
   | "disconnect";
@@ -42,6 +46,8 @@ export type WechatConnectionFlowState = {
   /** Stable WeChat error code from a failed status read or action. */
   actionError: string | null;
   staged: WechatStagedSelection;
+  /** Keys read from the running WeChat process, metadata only. */
+  acquisition: WechatKeyAcquisitionMeta | null;
   /** Presentation-only review; Main asks for consent itself on connect. */
   consentChecked: boolean;
   /** A replacement is being staged while the live connection stays up. */
@@ -57,6 +63,7 @@ export type WechatConnectionFlow = {
   chooseRoot(): Promise<void>;
   importKeyRing(): Promise<void>;
   importImageKeys(): Promise<void>;
+  acquireKeys(): Promise<void>;
   connect(): Promise<void>;
   cancel(): Promise<void>;
   disconnect(): Promise<void>;
@@ -78,6 +85,7 @@ function initialFlowState(): WechatConnectionFlowState {
     busy: null,
     actionError: null,
     staged: EMPTY_WECHAT_STAGED,
+    acquisition: null,
     consentChecked: false,
     replacing: false,
   };
@@ -91,7 +99,7 @@ function initialFlowState(): WechatConnectionFlowState {
  */
 function statusPatch(next: WechatConnectionStatus): Partial<WechatConnectionFlowState> {
   return next.state === "connected" && !next.errorCode
-    ? { status: next, staged: EMPTY_WECHAT_STAGED, replacing: false }
+    ? { status: next, staged: EMPTY_WECHAT_STAGED, acquisition: null, replacing: false }
     : { status: next };
 }
 
@@ -171,7 +179,10 @@ export function createWechatConnectionFlow(api: WechatConnectionApi): WechatConn
     try {
       const selection = await api.chooseRoot();
       if (!current(token) || "canceled" in selection) return;
-      publish({ staged: { ...state.staged, root: selection.path } });
+      publish({
+        staged: { root: selection.path, keyRing: null, imageKeys: false },
+        acquisition: null,
+      });
     } catch (error) {
       if (!current(token)) return;
       publish({ actionError: errorCode(error) });
@@ -186,7 +197,10 @@ export function createWechatConnectionFlow(api: WechatConnectionApi): WechatConn
     try {
       const selection = await api.importKeyRing();
       if (!current(token) || "canceled" in selection) return;
-      publish({ staged: { ...state.staged, keyRing: selection } });
+      publish({
+        staged: { ...state.staged, keyRing: selection },
+        acquisition: null,
+      });
     } catch (error) {
       if (!current(token)) return;
       publish({ actionError: errorCode(error) });
@@ -202,6 +216,28 @@ export function createWechatConnectionFlow(api: WechatConnectionApi): WechatConn
       const selection = await api.importImageKeys();
       if (!current(token) || "canceled" in selection) return;
       publish({ staged: { ...state.staged, imageKeys: true } });
+    } catch (error) {
+      if (!current(token)) return;
+      publish({ actionError: errorCode(error) });
+    } finally {
+      settle(token);
+    }
+  };
+
+  const acquireKeys = async () => {
+    if (state.staged.root === null) return;
+    const token = startMutation("acquireKeys");
+    if (token === null) return;
+    try {
+      const meta = await api.acquireKeys();
+      if (!current(token)) return;
+      publish({
+        staged: {
+          ...state.staged,
+          keyRing: { version: meta.version, keyCount: meta.keyCount },
+        },
+        acquisition: meta,
+      });
     } catch (error) {
       if (!current(token)) return;
       publish({ actionError: errorCode(error) });
@@ -249,6 +285,7 @@ export function createWechatConnectionFlow(api: WechatConnectionApi): WechatConn
       publish({
         status: next,
         staged: EMPTY_WECHAT_STAGED,
+        acquisition: null,
         replacing: false,
         consentChecked: false,
       });
@@ -278,6 +315,7 @@ export function createWechatConnectionFlow(api: WechatConnectionApi): WechatConn
         publish({
           busy: null,
           staged: EMPTY_WECHAT_STAGED,
+          acquisition: null,
           replacing: false,
           consentChecked: false,
         });
@@ -296,6 +334,7 @@ export function createWechatConnectionFlow(api: WechatConnectionApi): WechatConn
       publish({
         status: next,
         staged: EMPTY_WECHAT_STAGED,
+        acquisition: null,
         consentChecked: false,
         replacing: true,
       });
@@ -326,6 +365,7 @@ export function createWechatConnectionFlow(api: WechatConnectionApi): WechatConn
     chooseRoot,
     importKeyRing,
     importImageKeys,
+    acquireKeys,
     connect,
     cancel,
     disconnect,

@@ -49,6 +49,7 @@ type ServiceResponse = {
 
 export const WECHAT_CONNECT_TIMEOUT_MS = 60_000;
 export const WECHAT_CALL_TIMEOUT_MS = 60_000;
+export const WECHAT_ACQUIRE_TIMEOUT_MS = 240_000;
 
 function serviceError(code: string, message = code): ServiceError {
   return Object.assign(new Error(message), { code, errorCode: code });
@@ -153,6 +154,64 @@ export class WechatServiceSupervisor {
     this.rejectAll("WECHAT_NOT_CONNECTED");
     live?.kill();
     if (candidate && candidate !== live) candidate.kill();
+  }
+
+  /**
+   * Runs one method in an isolated, idle service process and stops it after
+   * the answer. Used by `keys.acquire`: key discovery does not need or mutate
+   * a stored connection, and a crash cannot affect the live generation.
+   */
+  callOneShot<T>(
+    method: string,
+    params?: unknown,
+    timeoutMs = WECHAT_ACQUIRE_TIMEOUT_MS,
+  ): Promise<T> {
+    let service: ServiceProcess;
+    try {
+      service = this.deps.fork({});
+    } catch (error) {
+      return Promise.reject(error);
+    }
+    const id = this.nextId++;
+    return new Promise<T>((resolve, reject) => {
+      let settled = false;
+      const finish = (error?: Error, value?: unknown) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        try {
+          service.kill();
+        } catch {
+          // The process may already be gone.
+        }
+        if (error) reject(error);
+        else resolve(value as T);
+      };
+      const timer = setTimeout(
+        () => finish(serviceError("WECHAT_TIMEOUT")),
+        timeoutMs,
+      );
+      service.on("message", (message) => {
+        const response = readResponse(message);
+        if (!response || response.id !== id) return;
+        if (response.ok) finish(undefined, response.data);
+        else
+          finish(
+            serviceError(
+              response.code ?? "WECHAT_SERVICE_FAILED",
+              response.message,
+            ),
+          );
+      });
+      service.on("exit", () => finish(serviceError("WECHAT_NOT_CONNECTED")));
+      try {
+        service.postMessage({ id, method, params });
+      } catch (cause) {
+        const error = serviceError("WECHAT_RESTARTING");
+        error.cause = cause;
+        finish(error);
+      }
+    });
   }
 
   /** Sends a call to the live generation; `WECHAT_NOT_CONNECTED` otherwise. */

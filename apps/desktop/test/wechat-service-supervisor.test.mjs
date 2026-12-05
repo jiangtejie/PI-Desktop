@@ -195,3 +195,43 @@ test("a candidate that exits before promotion rejects verification", async () =>
   await assert.rejects(verifying, /WECHAT_RESTARTING/);
   assert.equal(supervisor.status().state, "disconnected");
 });
+
+test("one-shot key acquisition uses an isolated process and stops it", async () => {
+  const process = fakeProcess((message) => ({
+    id: message.id,
+    ok: true,
+    data: { provider: "config-cipher-2026" },
+  }));
+  const { supervisor, forked } = createSupervisor([process]);
+  const result = await supervisor.callOneShot(
+    "keys.acquire",
+    { accountDir: "/tmp/account" },
+    1000,
+  );
+  assert.deepEqual(result, { provider: "config-cipher-2026" });
+  assert.deepEqual(forked[0].env, {}, "the acquisition child receives no environment values");
+  assert.equal(forked[0].process.killed, true);
+  assert.equal(supervisor.status().state, "disconnected");
+});
+
+test("one-shot key acquisition fails closed on timeout or provider error", async () => {
+  const hung = fakeProcess(() => null);
+  const first = createSupervisor([hung]);
+  await assert.rejects(
+    first.supervisor.callOneShot("keys.acquire", {}, 20),
+    /WECHAT_TIMEOUT/,
+  );
+  assert.equal(hung.killed, true);
+
+  const failed = fakeProcess((message) => ({
+    id: message.id,
+    ok: false,
+    error: { code: "KEY_PROVIDER_UNSUPPORTED", message: "no provider" },
+  }));
+  const second = createSupervisor([failed]);
+  await assert.rejects(
+    second.supervisor.callOneShot("keys.acquire", {}, 1000),
+    (error) => error.code === "KEY_PROVIDER_UNSUPPORTED",
+  );
+  assert.equal(failed.killed, true);
+});

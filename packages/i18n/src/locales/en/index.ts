@@ -3454,6 +3454,13 @@ importConfirm: "Imported extensions run inside the agent process with the same a
       deny: "Cancel",
       allow: "Allow and connect",
     },
+    acquireConsent: {
+      title: "Read WeChat keys",
+      message: "Allow PI to scan the running WeChat process for this account's database keys?",
+      detail: "This is a read-only memory scan. Keys stay on this computer in the protected host secret store, and message content is not read. WeChat must be running and signed in.",
+      deny: "Cancel",
+      allow: "Allow and read keys",
+    },
     picker: {
       chooseRoot: "Select the WeChat account data folder",
       keyRing: "Select the WeChat key-ring JSON file",
@@ -3506,6 +3513,12 @@ importConfirm: "Imported extensions run inside the agent process with the same a
       consentLabel: "I understand and consent to this access",
       consentNative:
         "A confirmation dialog still appears when you connect; canceling it denies access.",
+      acquireKeys: "Get keys from WeChat",
+      acquireAgain: "Get keys again",
+      acquireHint: "Read-only scan of the running WeChat process. Keys stay on this computer.",
+      keyRingAcquired: "Acquired ({{count}} keys)",
+      acquireSummary: "{{count}} keys from {{provider}} · {{matched}}/{{total}} matched",
+      acquireVersionUnknown: "WeChat version not detected; a compatible key provider was used.",
     },
     error: {
       title: "WeChat connection needs attention",
@@ -3533,6 +3546,7 @@ importConfirm: "Imported extensions run inside the agent process with the same a
       WECHAT_CONNECTION_INVALID:
         "The connection record or imported file is invalid. Choose the folder and keys again.",
       WECHAT_UNSUPPORTED: "WeChat data access is only available on Windows.",
+      KEY_PROVIDER_FAILED: "Could not read keys from WeChat. Keep WeChat signed in and try again.",
     },
     unsupported: {
       detail:

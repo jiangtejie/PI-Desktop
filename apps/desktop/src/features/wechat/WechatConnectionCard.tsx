@@ -2,6 +2,7 @@ import { useTranslation } from "react-i18next";
 import type {
   WechatConnectionState,
   WechatConnectionStatus,
+  WechatKeyAcquisitionMeta,
   WechatKeyCoverage,
 } from "@pi-desktop/shared";
 import { Badge, Button, Checkbox } from "../../components/ui";
@@ -27,6 +28,8 @@ export type WechatConnectionCardProps = {
   status: WechatConnectionStatus;
   /** What Main currently holds in memory for the next connect. */
   staged?: WechatStagedSelection;
+  /** Metadata from a successful in-app key scan; never key material. */
+  acquisition?: WechatKeyAcquisitionMeta | null;
   /** Presentation-only consent review; Main's native dialog is authoritative. */
   consentChecked?: boolean;
   onConsentChange?: (checked: boolean) => void;
@@ -36,6 +39,7 @@ export type WechatConnectionCardProps = {
   onChooseRoot?: () => void;
   onImportKeyRing?: () => void;
   onImportImageKeys?: () => void;
+  onAcquireKeys?: () => void;
   onConnect?: () => void;
   onCancel?: () => void;
   onDisconnect?: () => void;
@@ -68,6 +72,7 @@ const STATE_TONE: Record<
 export function WechatConnectionCard({
   status,
   staged = EMPTY_WECHAT_STAGED,
+  acquisition = null,
   consentChecked = false,
   onConsentChange,
   busy = false,
@@ -75,6 +80,7 @@ export function WechatConnectionCard({
   onChooseRoot,
   onImportKeyRing,
   onImportImageKeys,
+  onAcquireKeys,
   onConnect,
   onCancel,
   onDisconnect,
@@ -230,13 +236,48 @@ export function WechatConnectionCard({
             </SettingsRow>
 
             <SettingsRow
+              title={t("wechat.connection.acquireKeys")}
+              detail={
+                acquisition
+                  ? t("wechat.connection.acquireSummary", {
+                      count: acquisition.keyCount,
+                      provider: acquisition.provider.id,
+                      matched: acquisition.coverage.matched,
+                      total: acquisition.coverage.total,
+                    })
+                  : t("wechat.connection.acquireHint")
+              }
+            >
+              <Button
+                variant="secondary"
+                disabled={disabled || staged.root === null}
+                onClick={onAcquireKeys ?? NOOP}
+              >
+                {t(
+                  acquisition
+                    ? "wechat.connection.acquireAgain"
+                    : "wechat.connection.acquireKeys",
+                )}
+              </Button>
+            </SettingsRow>
+            {acquisition?.versionUnknown ? (
+              <p className="settings-config-sync-note">
+                {t("wechat.connection.acquireVersionUnknown")}
+              </p>
+            ) : null}
+
+            <SettingsRow
               title={t("wechat.connection.keyRing")}
               detail={
                 staged.keyRing
-                  ? t("wechat.connection.keyRingImported", {
-                      count: staged.keyRing.keyCount,
-                      version: staged.keyRing.version,
-                    })
+                  ? acquisition
+                    ? t("wechat.connection.keyRingAcquired", {
+                        count: acquisition.keyCount,
+                      })
+                    : t("wechat.connection.keyRingImported", {
+                        count: staged.keyRing.keyCount,
+                        version: staged.keyRing.version,
+                      })
                   : t("wechat.connection.keyRingMissing")
               }
             >

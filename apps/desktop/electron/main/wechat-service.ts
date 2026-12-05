@@ -87,3 +87,8 @@ export function wechatKeyStatus(): Promise<unknown> {
 export function wechatMediaGet(params?: unknown): Promise<unknown> {
   return callWechatService("media.get", params, 60000);
 }
+
+/** Key discovery runs in an isolated idle service, not the live connection. */
+export function wechatKeysAcquire(params?: unknown): Promise<unknown> {
+  return wechatServiceSupervisor.callOneShot("keys.acquire", params);
+}

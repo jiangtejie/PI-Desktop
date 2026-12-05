@@ -1,4 +1,9 @@
-import type { Result, WechatConnectionStatus, WechatKeyImportMeta } from "@pi-desktop/shared";
+import type {
+  Result,
+  WechatConnectionStatus,
+  WechatKeyAcquisitionMeta,
+  WechatKeyImportMeta,
+} from "@pi-desktop/shared";
 import { IPC } from "@pi-desktop/shared";
 
 /**
@@ -86,6 +91,14 @@ export function wechatErrorCopyKey(code: string | undefined): string {
       return "wechat.error.WECHAT_CONNECTION_INVALID";
     case "WECHAT_UNSUPPORTED":
       return "wechat.error.WECHAT_UNSUPPORTED";
+    case "KEY_PROVIDER_UNSUPPORTED":
+    case "KEY_PROVIDER_PROBE_FAILED":
+    case "KEY_PROVIDER_ACQUIRE_FAILED":
+    case "KEY_PROVIDER_TIMEOUT":
+    case "KEY_PROVIDER_CANCELLED":
+    case "KEY_PROVIDER_INVALID_MANIFEST":
+    case "KEY_PROVIDER_VERIFICATION_FAILED":
+      return "wechat.error.KEY_PROVIDER_FAILED";
     default:
       return "wechat.error.unknown";
   }
@@ -109,6 +122,7 @@ export type WechatConnectionApi = {
   chooseRoot(): Promise<WechatRootSelection>;
   importKeyRing(): Promise<WechatKeyRingSelection>;
   importImageKeys(): Promise<WechatImageKeysSelection>;
+  acquireKeys(): Promise<WechatKeyAcquisitionMeta>;
   connect(): Promise<WechatConnectionStatus>;
   cancel(): Promise<WechatConnectionStatus>;
   disconnect(): Promise<WechatConnectionStatus>;
@@ -120,6 +134,7 @@ export const wechatApi: WechatConnectionApi = {
   chooseRoot: () => invokeWechat(IPC.invoke.wechatConnectionChooseRoot),
   importKeyRing: () => invokeWechat(IPC.invoke.wechatConnectionImportKeyRing),
   importImageKeys: () => invokeWechat(IPC.invoke.wechatConnectionImportImageKeys),
+  acquireKeys: () => invokeWechat(IPC.invoke.wechatConnectionAcquireKeys),
   connect: () => invokeWechat(IPC.invoke.wechatConnectionConnect),
   cancel: () => invokeWechat(IPC.invoke.wechatConnectionCancel),
   disconnect: () => invokeWechat(IPC.invoke.wechatConnectionDisconnect),
