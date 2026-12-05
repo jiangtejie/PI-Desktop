@@ -243,7 +243,8 @@ Host-core to Main:
 Main to the data service:
 
 - `connection.connect`, `connection.disconnect`, `connection.status`
-- `tools.list_sessions`, `tools.get_messages`, `tools.get_media`
+- `tools.list_sessions`, `tools.get_messages`, `tools.get_media`,
+  `tools.list_contacts`, `tools.search_messages`
 - retained UI/test methods: `sessions.list`, `messages.list`,
   `media.get`, `keys.status`, `scope.status`
 

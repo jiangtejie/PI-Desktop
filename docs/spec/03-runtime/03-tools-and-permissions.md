@@ -232,13 +232,15 @@ filesystem, network, timer, or module access.
 
 ### 2.3 Native WeChat tools (P1-A, ADR 0349)
 
-Three fixed declarations are offered in Agent mode and are never
+Five fixed declarations are offered in Agent mode and are never
 ToolSearch-deferred:
 
 | Tool | Parameters | Risk | Contract-mode |
 |---|---|---|---|
 | `wechat_list_sessions` | `limit` 1–100, default 50 | low | allowed |
 | `wechat_get_messages` | `sessionId`; `limit` 1–50, default 20 | low | allowed |
+| `wechat_list_contacts` | `query` 1–200; `limit` 1–50, default 20 | low | allowed |
+| `wechat_search_messages` | `query` 1–200; `limit` 1–20, default 10 | low | allowed |
 | `wechat_get_media` | `mediaId` | medium | denied |
 
 - Host-core owns recognition, risk, the Plan/Goal matrix, audit, and the
@@ -246,7 +248,7 @@ ToolSearch-deferred:
   desktop bridge (`wechat.execute` / `wechat.resolveExecution`); the plugin
   `planSafeActions` carve-out does not apply to these native tools.
 - `wechat_*` calls use the read budget, not the plugin/MCP budget.
-- The two reads join the contract-mode allowlist; `wechat_get_media` remains
+- The four reads join the contract-mode allowlist; `wechat_get_media` remains
   denied there through the same `_IN_PLAN` policy path as other unavailable
   tools, and `auto` cannot re-enable it.
 - Tools are declared regardless of connection state. Calls fail closed with a
@@ -980,9 +982,9 @@ an orphan snapshot. Legacy callers without a snapshot keep their existing behavi
   Write/Edit/Bash and registered plugin tools.
 - `contract` Bash may mutate workspace or scratch state when the user selected Auto;
   the UI must make that tradeoff visible.
-- Native WeChat reads (`wechat_list_sessions`, `wechat_get_messages`) are
-  allowed in `contract`; `wechat_get_media` stays denied there (ADR 0349,
-  §2.3).
+- Native WeChat reads (`wechat_list_sessions`, `wechat_get_messages`,
+  `wechat_list_contacts`, `wechat_search_messages`) are allowed in
+  `contract`; `wechat_get_media` stays denied there (ADR 0349, §2.3).
 - `Computer` and scheduled-task tools are available only in the builtin Agent
   mode, never in a user-defined mode.
 - Builtin Goal retains the session permission on its first and subsequent

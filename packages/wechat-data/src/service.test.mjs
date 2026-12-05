@@ -276,6 +276,7 @@ async function connectedMessageSearchHandler({
   preflight = messageSearchPreflight(),
   hasMessageFts = true,
   pageByLimit = false,
+  searchError = null,
 } = {}) {
   const calls = { searchMessages: [], hasMessageFts: 0, preflight: 0 };
   const { instance } = fakeReal({
@@ -289,6 +290,7 @@ async function connectedMessageSearchHandler({
     },
     async searchMessages(query, limit) {
       calls.searchMessages.push([query, limit]);
+      if (searchError) throw searchError;
       // `pageByLimit` mirrors the reader contract (at most `limit` rows);
       // otherwise the fake returns its whole recording regardless.
       return pageByLimit ? rows.slice(0, limit) : rows;
@@ -463,6 +465,25 @@ test("message search reports a missing FTS index instead of rows", async () => {
   // The hint stays generic: no database path or file name reaches the renderer.
   assert.equal(JSON.stringify(page).includes("message_fts.db"), false);
   assert.deepEqual(calls.searchMessages, []);
+});
+
+test("message search returns a stable envelope when the reader throws", async () => {
+  const { handler } = await connectedMessageSearchHandler({
+    searchError: Object.assign(new Error("reader exploded"), {
+      code: "WECHAT_DB_BUSY",
+    }),
+  });
+  const page = await handler.handle({
+    method: "messages.search",
+    params: { query: "货" },
+  });
+  assert.equal(page.ok, false);
+  assert.equal(page.error.code, "WECHAT_DB_BUSY");
+  assert.equal(
+    JSON.stringify(page).includes("reader exploded"),
+    false,
+    "the raw reader message never reaches the caller",
+  );
 });
 
 test("message search reports an undecryptable FTS index instead of searching", async () => {
