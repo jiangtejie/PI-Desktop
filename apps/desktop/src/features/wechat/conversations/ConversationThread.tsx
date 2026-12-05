@@ -22,8 +22,10 @@ import { WechatMessage } from "./WechatMessage";
  * not read as "no messages". Because the page arrives oldest first and the
  * list renders top-down, a fresh list starts pinned to its newest row.
  *
- * Rows render text only: media kinds stay placeholders until the media phase
- * (see `WechatMessage`), and message text never goes through HTML injection.
+ * Rows render their text and, for image and voice kinds that carry a media
+ * id, the per-row media boundary; video and file kinds stay placeholders until
+ * a later phase (see `WechatMessage`), and message text never goes through
+ * HTML injection.
  */
 export type ConversationThreadProps = {
   session: WechatSessionSummary | null;

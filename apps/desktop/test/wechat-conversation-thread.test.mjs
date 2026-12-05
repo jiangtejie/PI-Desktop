@@ -264,8 +264,15 @@ test("image and voice rows with a media id mount the media boundary below the me
     assert.match(items[0], /class="wechat-media-loading" role="status"/);
     assert.match(items[0], /Loading image…/);
     assert.doesNotMatch(items[0], /Loading voice…/);
+    // Both markers must exist before their order means anything: two -1
+    // indexes would compare as "ordered" on a row that dropped the caption.
+    assert.match(items[0], /Look at this\./, "the image row keeps its caption text");
+    const captionAt = items[0].indexOf("Look at this.");
+    const boundaryAt = items[0].indexOf('class="wechat-media"');
+    assert.ok(captionAt >= 0, "the caption text is present on the row");
+    assert.ok(boundaryAt >= 0, "the media boundary is present on the row");
     assert.ok(
-      items[0].indexOf("Look at this.") < items[0].indexOf('class="wechat-media"'),
+      captionAt < boundaryAt,
       "the message text leads and the media boundary follows",
     );
 
@@ -290,7 +297,7 @@ test("image and voice rows with a media id mount the media boundary below the me
   });
 });
 
-test("image and voice rows without a media id keep the pending copy", async () => {
+test("image and voice rows without a usable media id keep the pending copy", async () => {
   await withThreadModules(({ render, ConversationThread }) => {
     const html = render(
       ConversationThread,
@@ -298,14 +305,30 @@ test("image and voice rows without a media id keep the pending copy", async () =
         messages: [
           message({ id: "image-no-id", kind: "image", text: "", mediaKind: "image" }),
           message({ id: "voice-no-id", kind: "voice", text: "Voice note", mediaKind: "voice" }),
+          // An empty-string id is no id either: a falsy source must not mount
+          // a boundary that would fail its read.
+          message({
+            id: "image-empty-id",
+            kind: "image",
+            text: "",
+            mediaKind: "image",
+            mediaId: "",
+          }),
+          message({
+            id: "voice-null-id",
+            kind: "voice",
+            text: "",
+            mediaKind: "voice",
+            mediaId: null,
+          }),
         ],
       }),
     );
     const items = [...html.matchAll(/<li[^>]*>([\s\S]*?)<\/li>/g)].map((match) => match[1]);
-    assert.equal(items.length, 2);
+    assert.equal(items.length, 4);
     for (const item of items) {
       assert.match(item, /Media preview is not available yet/);
-      assert.doesNotMatch(item, /class="wechat-media"/, "no media boundary without a media id");
+      assert.doesNotMatch(item, /class="wechat-media"/, "no media boundary without a usable media id");
       assert.doesNotMatch(item, /Loading image…|Loading voice…/);
     }
     assert.match(items[1], /Voice note/, "the row text still renders next to the placeholder");
