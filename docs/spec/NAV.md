@@ -13,6 +13,7 @@
 - [02-non-goals.md](01-product/02-non-goals.md)
 - [LAN WebUI MVP](01-product/03-lan-webui-mvp.md)
 - [WeChat Private-Domain Assistant (P0)](01-product/04-wechat-private-domain-assistant.md)
+- [WeChat Assistant P1-A: Host-Owned Data Path](01-product/05-wechat-assistant-p1a-data-path.md)
 
 ## 2. Architecture
 - [README.md](02-architecture/README.md)

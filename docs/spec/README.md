@@ -1,7 +1,7 @@
 # PI-Desktop Spec
 
-> Frozen baseline: `0.4.20` · current app line: `0.14.x`
-> Updated: `2026-10-02`
+> Frozen baseline: `0.4.20` · current app line: `0.25.0-beta.2`
+> Updated: `2026-12-05`
 > Language: **English-first**
 > Stack: Electron + **Rust host core** + pi Agent Harness + user-installable plugins
 
@@ -10,7 +10,8 @@ feature in the current app. The current implementation adds Goal contracts,
 standalone MCP/Skills/Subagents, plugin marketplace and launcher flows, session
 import, scheduled tasks, next-turn composer configuration, and host-owned
 session collaboration messages. The host wire protocol is v11; storage schema
-is v16 (see `00-baseline.md`).
+is v36 (see `00-baseline.md` for the frozen baseline and the current schema
+migrations for the live version).
 
 ## Quick entry
 
@@ -22,6 +23,7 @@ is v16 (see `00-baseline.md`).
 | [01-product/00-overview.md](01-product/00-overview.md) | Overview |
 | [01-product/01-product-scope.md](01-product/01-product-scope.md) | Current product scope and operating modes |
 | [01-product/04-wechat-private-domain-assistant.md](01-product/04-wechat-private-domain-assistant.md) | Fork product P0: WeChat private-domain assistant |
+| [01-product/05-wechat-assistant-p1a-data-path.md](01-product/05-wechat-assistant-p1a-data-path.md) | P1-A: host-owned WeChat data path, consent/secrets, and agent tools |
 | [02-architecture/01-architecture.md](02-architecture/01-architecture.md) | Architecture |
 | [02-architecture/05-remote-agent-control.md](02-architecture/05-remote-agent-control.md) | Remote Agent Host and Gateway target |
 | [03-runtime/05-host-core-rust.md](03-runtime/05-host-core-rust.md) | Rust host core |
