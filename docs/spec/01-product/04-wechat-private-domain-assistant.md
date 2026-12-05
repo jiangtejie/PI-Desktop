@@ -442,7 +442,7 @@ Do not reuse:
   that row, and a search never cancels an in-flight message read. A
   non-empty query with no rows shows a dedicated no-match state instead
   of the empty-account state; clearing the field restores the latest
-  list, Retry repeats the query the rows belong to, and stale searches
+  list, Retry repeats the query the list currently holds, and stale searches
   and loads are generation-guarded so only the newest answer publishes.
   Selecting a row keeps the typed query in place. Message-content/FTS
   search, snippets, jump-to-message, and a model-facing search tool

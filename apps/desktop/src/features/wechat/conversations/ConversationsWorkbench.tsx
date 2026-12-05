@@ -3,8 +3,8 @@
  *
  * `ConversationsWorkbench` owns the controller hook: it loads on mount,
  * disposes on unmount, and forwards row selection and Retry. The two panes
- * retry at different scopes. The list's Retry repeats the query the list
- * currently belongs to (a failed search has no other way back) and falls back
+ * retry at different scopes. The list's Retry repeats the current query
+ * (a failed search has no other way back) and falls back
  * to the whole workbench reload — connect, the session page, then the active
  * thread (the controller keeps the selected session when the new page still
  * has it) — so a failed list read never leaves the user with a stuck spinner
@@ -145,7 +145,7 @@ export function ConversationsWorkbench({
     return () => window.clearTimeout(handle);
   }, [query, search]);
   // A failed search has no fresh page to fall back to, so the list Retry
-  // repeats the query the rows belong to; only a query-less list re-reads the
+  // repeats the query the list currently holds; only a query-less list re-reads the
   // whole workbench. The reading pane keeps its own derived retry.
   const retry = () => {
     if (state.query.trim().length > 0) {
