@@ -7,8 +7,9 @@
  * without the preload bridge or the controller. Server rendering runs no
  * effects, so this file never exercises async loading or stale-selection
  * behavior — that stays with the controller tests. Where the contract is an
- * event wiring (row selection, Retry) the assertion is an explicit source
- * check, not a simulated click, and it says so.
+ * event wiring (row selection, Retry, the 200 ms search debounce) the
+ * assertion is an explicit source check, not a simulated click or timer, and
+ * it says so.
  *
  * `conversationsConnectionKey` is the workbench's remount identity: a Settings
  * reconnect or key replacement changes the status fields it reads, so the
@@ -99,7 +100,13 @@ function conversationsState(overrides = {}) {
 }
 
 function viewProps(state) {
-  return { state, onSelect: () => undefined, onRetry: () => undefined };
+  return {
+    state,
+    searchQuery: "",
+    onSearchQueryChange: () => undefined,
+    onSelect: () => undefined,
+    onRetry: () => undefined,
+  };
 }
 
 async function withWorkbenchModules(run) {
@@ -174,6 +181,26 @@ test("the workbench renders the session column and the active thread from one sn
     assert.match(html, /<h2[^>]*>Li Wei<\/h2>/, "the active session heads the thread");
     assert.match(html, /See you at six\./);
     assert.doesNotMatch(html, /The studio opens at nine\./, "the inactive thread is not rendered");
+  });
+});
+
+test("the view threads the caller's search field into the session column", async () => {
+  await withWorkbenchModules(({ render, ConversationsWorkbenchView }) => {
+    // The view is the pass-through seam: the container owns the typed text,
+    // and the session column renders it as the controlled search value.
+    const html = render(ConversationsWorkbenchView, {
+      ...viewProps(
+        conversationsState({
+          sessions: [DIRECT, GROUP],
+          activeSessionId: DIRECT.id,
+          messages: [MESSAGE_DIRECT],
+        }),
+      ),
+      searchQuery: "li",
+    });
+    assert.match(html, /<input[^>]*value="li"/, "the field shows the container's text");
+    assert.match(html, /aria-label="Search conversations"/);
+    assert.doesNotMatch(html, /No matching conversations/, "retained rows are not a search miss");
   });
 });
 
@@ -394,12 +421,16 @@ test("each pane renders only its own failure through the shared notice with Retr
   });
 });
 
-test("the workbench forwards row selection, both retry scopes, and the per-pane errors", async () => {
-  // No DOM harness exists here: SSR markup carries no handlers, so this is an
-  // explicit wiring-expression check, not a simulated click. The row click and
-  // the two Retry scopes are pinned where they are declared: the session
-  // column reloads the whole workbench, the reading pane re-selects only the
-  // active session so a failed message read never moves the selection.
+test("the workbench forwards row selection, both retry scopes, the search field, and the per-pane errors", async () => {
+  // No DOM harness exists here: SSR markup carries no handlers and runs no
+  // effects, so this is an explicit wiring-expression check, not a simulated
+  // click or timer. The row click and the two Retry scopes are pinned where
+  // they are declared: the session column repeats the active query (else
+  // reloads the whole workbench), the reading pane re-selects only the active
+  // session so a failed message read never moves the selection. The search
+  // wiring is pinned the same way: the container owns the typed text, waits
+  // out the 200 ms debounce for subsequent queries (the hook's mount load
+  // already read the empty one), and never clears the text on selection.
   const source = await readFile(
     new URL(
       "../src/features/wechat/conversations/ConversationsWorkbench.tsx",
@@ -416,13 +447,39 @@ test("the workbench forwards row selection, both retry scopes, and the per-pane 
   );
   assert.match(
     source,
-    /onRetry=\{\(\) => void refresh\(\)\}/,
-    "the list Retry re-reads the whole workbench",
+    /const SEARCH_DEBOUNCE_MS = 200;/,
+    "the search debounce is 200 ms",
   );
   assert.match(
     source,
+    /const skipInitialSearch = useRef\(true\);/,
+    "the first frame is marked before any debounced search",
+  );
+  assert.match(
+    source,
+    /useEffect\(\(\) => \{\s*if \(skipInitialSearch\.current\) \{\s*skipInitialSearch\.current = false;\s*return;\s*\}\s*const handle = window\.setTimeout\(\(\) => \{\s*void search\(query\);\s*\}, SEARCH_DEBOUNCE_MS\);\s*return \(\) => window\.clearTimeout\(handle\);\s*\}, \[query, search\]\);/,
+    "the mount load owns the empty query; later typing reaches the controller after the debounce",
+  );
+  assert.match(
+    source,
+    /const retry = \(\) => \{\s*if \(state\.query\.trim\(\)\.length > 0\) \{\s*void search\(state\.query\);\s*return;\s*\}\s*void refresh\(\);\s*\};/,
+    "Retry repeats the query the list belongs to, else reloads the workbench",
+  );
+  assert.match(
+    source,
+    /onRetry=\{retry\}/,
+    "the view's Retry is the query-aware retry",
+  );
+  assert.match(
+    source,
+    /<ConversationsWorkbenchView[\s\S]*?searchQuery=\{query\}[\s\S]*?onSearchQueryChange=\{setQuery\}/,
+    "the container hands the view its local search text",
+  );
+  assert.doesNotMatch(source, /setQuery\(""\)/, "selecting a row never clears the query");
+  assert.match(
+    source,
     /<ConversationList[\s\S]*?onRetry=\{onRetry\}/,
-    "the session column keeps the full workbench reload",
+    "the session column keeps the view's query-aware retry",
   );
   assert.match(
     source,
@@ -446,6 +503,16 @@ test("the workbench forwards row selection, both retry scopes, and the per-pane 
   );
   const listBlock = source.match(/<ConversationList[\s\S]*?\/>/)?.[0] ?? "";
   assert.doesNotMatch(listBlock, /coverage=/, "the session column no longer owns coverage");
+  assert.match(
+    listBlock,
+    /query=\{searchQuery\}/,
+    "the view hands the session column the container's search text",
+  );
+  assert.match(
+    listBlock,
+    /onQueryChange=\{onSearchQueryChange\}/,
+    "typing in the session column reaches the container",
+  );
   const threadBlock = source.match(/<ConversationThread[\s\S]*?\/>/)?.[0] ?? "";
   assert.doesNotMatch(threadBlock, /coverage=/, "the reading pane no longer owns coverage");
 

@@ -2,13 +2,14 @@
  * Conversation list presentation.
  *
  * The list is presentational: it renders one controller snapshot (sessions,
- * selection, loading, error) and forwards user intent, so every state is
- * driven through Vite's SSR graph with synthetic sessions and the real English
- * catalog. Server rendering runs no handlers, so one case is a source-level
- * wiring check: it pins the callback expressions (row click forwards the id,
- * the empty action re-reads), not a simulated click, the same way the
- * onboarding surface test does. The partial-key coverage banner is
- * workbench-level now, so it is covered by the workbench test instead.
+ * selection, loading, error), the controlled search field the caller owns, and
+ * forwards user intent, so every state is driven through Vite's SSR graph with
+ * synthetic sessions and the real English catalog. Server rendering runs no
+ * handlers, so one case is a source-level wiring check: it pins the callback
+ * expressions (row click forwards the id, the empty action re-reads, typing
+ * forwards the field text), not a simulated click, the same way the onboarding
+ * surface test does. The partial-key coverage banner is workbench-level now,
+ * so it is covered by the workbench test instead.
  *
  * Only synthetic sessions are used; no account data, keys, or message bodies.
  */
@@ -77,6 +78,8 @@ function listProps(overrides = {}) {
     activeSessionId: null,
     loading: false,
     errorCode: null,
+    query: "",
+    onQueryChange: () => undefined,
     onSelect: () => undefined,
     onRetry: () => undefined,
     ...overrides,
@@ -150,6 +153,52 @@ test("an empty list explains itself and offers the refresh action", async () => 
     assert.match(html, /No conversations yet/);
     assert.match(html, /Open a conversation in WeChat and refresh\./);
     assert.match(html, /<button[^>]*>[\s\S]*?Refresh<\/button>/);
+  });
+});
+
+test("the list head carries a labeled search field with the controlled value", async () => {
+  await withListModules(({ render, ConversationList }) => {
+    const html = render(
+      ConversationList,
+      listProps({ sessions: [DIRECT], query: "li" }),
+    );
+    const head =
+      html.match(/<header class="conversation-list-head">([\s\S]*?)<\/header>/)?.[1] ?? "";
+    assert.ok(head, "the session column opens with its head");
+    assert.match(head, /<h2[^>]*>Conversations<\/h2>/);
+    assert.ok(
+      head.indexOf("Conversations</h2>") < head.indexOf("<input"),
+      "the field sits under the title, not beside it",
+    );
+    assert.match(head, /<input[^>]*type="search"/);
+    assert.match(head, /aria-label="Search conversations"/);
+    assert.match(head, /placeholder="Search conversations"/);
+    assert.match(head, /value="li"/, "the field renders the caller's controlled value");
+    assert.match(
+      head,
+      /class="field-input conversation-search"/,
+      "the shared Input primitive carries the search class",
+    );
+    // The rows still render under a query: the field narrows, never replaces.
+    assert.match(html, /Li Wei/);
+    assert.doesNotMatch(html, /No matching conversations/);
+  });
+});
+
+test("a non-empty query with no rows explains the search, not the account", async () => {
+  await withListModules(({ render, ConversationList }) => {
+    // A search that matched nothing is a successful read of an empty result:
+    // the account empty copy (open a conversation in WeChat) would mislead.
+    const html = render(ConversationList, listProps({ query: "wang" }));
+    assert.match(html, /No matching conversations/);
+    assert.match(html, /Try a different name or WeChat ID\./);
+    assert.doesNotMatch(html, /No conversations yet/);
+    assert.doesNotMatch(html, /Open a conversation in WeChat and refresh\./);
+
+    // Surrounding spaces are not a search: the field still holds no query.
+    const blank = render(ConversationList, listProps({ query: "   " }));
+    assert.match(blank, /No conversations yet/);
+    assert.doesNotMatch(blank, /No matching conversations/);
   });
 });
 
@@ -274,19 +323,51 @@ test("the error state reuses the shared notice with the stable code and Retry", 
     assert.match(withRows, /Li Wei/);
     assert.match(withRows, /Studio group/);
     assert.doesNotMatch(withRows, /No conversations yet/);
+
+    // A failed search with nothing retained shows the notice only: the
+    // search-empty copy must never read as a completed miss.
+    const failedSearch = render(
+      ConversationList,
+      listProps({ query: "wang", errorCode: "WECHAT_KEY_PARTIAL" }),
+    );
+    assert.match(failedSearch, /<code>WECHAT_KEY_PARTIAL<\/code>/);
+    assert.doesNotMatch(failedSearch, /No matching conversations/);
+    assert.doesNotMatch(failedSearch, /No conversations yet/);
   });
 });
 
-test("the source wires row selection and the empty action to the caller's callbacks", async () => {
+test("the source wires row selection, typing, and the empty action to the caller's callbacks", async () => {
   // No DOM harness exists here, so this is a wiring-expression check, not a
-  // simulated click: SSR markup carries no handlers, and the source pins that
-  // the row click must pass its own id and the empty action must re-read.
+  // simulated click or keystroke: SSR markup carries no handlers, and the
+  // source pins that the row click must pass its own id, typing must forward
+  // the field text, and the empty action must re-read.
   const source = await readFile(
     new URL("../src/features/wechat/conversations/ConversationList.tsx", import.meta.url),
     "utf8",
   );
   assert.match(source, /onClick=\{\(\) => onSelect\(session\.id\)\}/);
   assert.match(source, /onClick=\{onRetry\}/);
+  assert.match(
+    source,
+    /import \{ Badge, Button, Input \} from "\.\.\/\.\.\/\.\.\/components\/ui"/,
+    "the field is the shared Input primitive",
+  );
+  assert.match(source, /value=\{query\}/, "the search field stays controlled by the caller");
+  assert.match(
+    source,
+    /onChange=\{\(event\) => onQueryChange\(event\.target\.value\)\}/,
+    "typing forwards the field text to the caller",
+  );
+  assert.match(
+    source,
+    /aria-label=\{t\("privateDomain\.conversations\.searchLabel"\)\}/,
+    "the field keeps a localized accessible label",
+  );
+  assert.match(
+    source,
+    /placeholder=\{t\("privateDomain\.conversations\.searchPlaceholder"\)\}/,
+    "the field keeps localized placeholder copy",
+  );
   assert.match(
     source,
     /import \{ WechatActionErrorNotice \} from "\.\.\/WechatActionErrorNotice"/,

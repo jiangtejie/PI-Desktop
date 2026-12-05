@@ -259,8 +259,8 @@
 
 .conversation-list-head {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
+  flex-direction: column;
+  align-items: stretch;
   gap: 8px;
 }
 
@@ -270,6 +270,12 @@
   font-size: var(--text-md);
   font-weight: var(--font-weight-semibold);
   letter-spacing: var(--tracking-tight);
+}
+
+/* The shared field fills the session column (clamped to 220-320px); the head
+   owns the vertical spacing between the title and the field. */
+.conversation-search {
+  width: 100%;
 }
 
 /* The shared alert frame keeps its warning ink but loses its page margins

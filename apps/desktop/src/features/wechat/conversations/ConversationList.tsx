@@ -3,7 +3,7 @@ import type {
   WechatSessionKind,
   WechatSessionSummary,
 } from "@pi-desktop/shared";
-import { Badge, Button } from "../../../components/ui";
+import { Badge, Button, Input } from "../../../components/ui";
 import { IconRefresh } from "../../../components/icons";
 import { WechatActionErrorNotice } from "../WechatActionErrorNotice";
 import { wechatTimeLabel } from "./wechat-time";
@@ -18,6 +18,13 @@ import { wechatTimeLabel } from "./wechat-time";
  * never a section heading, because the list is the reading order the data
  * source already decided. Selecting a row asks the caller to load its thread.
  *
+ * The head carries the caller-controlled search field: the list owns no query
+ * state and issues no reads, it only renders the text and forwards typing. A
+ * non-blank query with no rows is a search miss, not an empty account, so it
+ * gets its own copy and never the "open a conversation in WeChat" guidance;
+ * the caller's query-aware Retry stays off that body because there is nothing
+ * to re-read until the query or the account changes.
+ *
  * A refresh keeps the previous sessions on screen (the controller retains
  * them), so `loading` with rows only marks the list `aria-busy` instead of
  * blanking it; the loading row is reserved for a load with nothing to retain.
@@ -30,6 +37,9 @@ export type ConversationListProps = {
   activeSessionId: string | null;
   loading: boolean;
   errorCode?: string | null;
+  /** The search text currently in the field, owned by the caller. */
+  query: string;
+  onQueryChange: (query: string) => void;
   onSelect: (sessionId: string) => void;
   onRetry: () => void;
 };
@@ -48,17 +58,28 @@ export function ConversationList({
   activeSessionId,
   loading,
   errorCode = null,
+  query,
+  onQueryChange,
   onSelect,
   onRetry,
 }: ConversationListProps) {
   const { t, i18n } = useTranslation();
   const locale = i18n.resolvedLanguage ?? i18n.language;
+  const searching = query.trim().length > 0;
   return (
     <section className="conversation-list" aria-labelledby={TITLE_ID}>
       <header className="conversation-list-head">
         <h2 className="conversation-list-title" id={TITLE_ID}>
           {t("privateDomain.conversations.title")}
         </h2>
+        <Input
+          className="conversation-search"
+          type="search"
+          value={query}
+          placeholder={t("privateDomain.conversations.searchPlaceholder")}
+          aria-label={t("privateDomain.conversations.searchLabel")}
+          onChange={(event) => onQueryChange(event.target.value)}
+        />
       </header>
       {errorCode === null ? null : (
         <WechatActionErrorNotice
@@ -113,14 +134,21 @@ export function ConversationList({
           })}
         </ul>
       ) : errorCode === null ? (
-        <div className="conversation-list-empty">
-          <h3>{t("privateDomain.conversations.emptyTitle")}</h3>
-          <p>{t("privateDomain.conversations.emptyBody")}</p>
-          <Button size="sm" variant="secondary" onClick={onRetry}>
-            <IconRefresh size={14} />
-            {t("privateDomain.conversations.emptyAction")}
-          </Button>
-        </div>
+        searching ? (
+          <div className="conversation-list-empty">
+            <h3>{t("privateDomain.conversations.searchEmptyTitle")}</h3>
+            <p>{t("privateDomain.conversations.searchEmptyBody")}</p>
+          </div>
+        ) : (
+          <div className="conversation-list-empty">
+            <h3>{t("privateDomain.conversations.emptyTitle")}</h3>
+            <p>{t("privateDomain.conversations.emptyBody")}</p>
+            <Button size="sm" variant="secondary" onClick={onRetry}>
+              <IconRefresh size={14} />
+              {t("privateDomain.conversations.emptyAction")}
+            </Button>
+          </div>
+        )
       ) : null}
     </section>
   );
