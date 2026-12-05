@@ -22,6 +22,21 @@
  * failed thread never paints as a failed list (and vice versa). A load start
  * clears both, and a message read start clears its own field, so a retry
  * cannot inherit the previous failure.
+ *
+ * Search reads the same bounded page with a typed query and owns the list
+ * through a separate list generation: a newer search, or a load, supersedes
+ * the list without touching the selected thread or its messages, so typing
+ * never cancels a message read and a refresh still wins over a stale answer.
+ * Rows and the typed query stay on screen while a search loads, and a failed
+ * search keeps the rows and reports its stable code on the list pane.
+ *
+ * The selected thread is carried as both its id and its summary. The list can
+ * be filtered to rows that no longer contain the open session (a search only
+ * changes the list), so the reading pane and the thread retry read the
+ * summary, never a lookup in the filtered rows: a load publishes the chosen
+ * summary (first or preserved), a selection publishes the row's summary, and
+ * re-selecting the open session keeps the summary it already has so the
+ * retry still targets the thread that is on screen.
  */
 import type {
   WechatKeyCoverage,
@@ -33,8 +48,15 @@ import type { WechatDataApi } from "../wechat-data-api";
 
 export type ConversationsState = {
   sessions: WechatSessionSummary[];
+  query: string;
   sessionsLoading: boolean;
   activeSessionId: string | null;
+  /**
+   * The open session's summary. Kept beside the id so the thread survives a
+   * filtered list that no longer contains its row (search changes only the
+   * list). `null` means the reading pane is neutral.
+   */
+  activeSession: WechatSessionSummary | null;
   messages: WechatMessageSummary[];
   messagesLoading: boolean;
   coverage: WechatKeyCoverage | null;
@@ -46,6 +68,7 @@ export type ConversationsController = {
   subscribe(listener: () => void): () => void;
   getState(): ConversationsState;
   load(): Promise<void>;
+  search(query: string): Promise<void>;
   selectSession(sessionId: string): Promise<void>;
   refresh(): Promise<void>;
   dispose(): void;
@@ -54,10 +77,12 @@ export type ConversationsController = {
 export function createConversationsController(api: WechatDataApi): ConversationsController {
   let state: ConversationsState = {
     sessions: [],
+    query: "",
     // The first frame renders before the mount load runs; starting in the
     // loading state avoids flashing the empty state at the user.
     sessionsLoading: true,
     activeSessionId: null,
+    activeSession: null,
     messages: [],
     messagesLoading: false,
     coverage: null,
@@ -65,6 +90,7 @@ export function createConversationsController(api: WechatDataApi): Conversations
     messagesErrorCode: null,
   };
   let generation = 0;
+  let listGeneration = 0;
   let disposed = false;
   const listeners = new Set<() => void>();
   const publish = (patch: Partial<ConversationsState>) => {
@@ -101,6 +127,9 @@ export function createConversationsController(api: WechatDataApi): Conversations
     // effect calls `load` again, so a dispose must not be terminal.
     disposed = false;
     const token = ++generation;
+    // The list has its own generation: a search started while this load is in
+    // flight owns the list from that moment on.
+    const listToken = ++listGeneration;
     // Starting a load supersedes every pending read, and their loading flags
     // would otherwise stay raised forever: the superseded answers fail the
     // generation check and never publish again. Both panes' failures belong to
@@ -115,6 +144,7 @@ export function createConversationsController(api: WechatDataApi): Conversations
       const status = await api.ensureConnected();
       if (disposed || token !== generation) return;
       if (status.state !== "connected") {
+        if (listToken !== listGeneration) return;
         publish({
           sessionsLoading: false,
           sessionsErrorCode: status.errorCode ?? "WECHAT_NOT_CONNECTED",
@@ -123,6 +153,9 @@ export function createConversationsController(api: WechatDataApi): Conversations
       }
       const page = await api.sessions({ limit: 50 });
       if (disposed || token !== generation) return;
+      // A search started while the page was pending owns the list now: this
+      // load must not publish its page or open a thread from it.
+      if (listToken !== listGeneration) return;
       // A refresh keeps the reading position: the selected session survives
       // when the new page still has it, and only a vanished selection falls
       // back to the first row (or none).
@@ -132,9 +165,14 @@ export function createConversationsController(api: WechatDataApi): Conversations
         null;
       publish({
         sessions: page.sessions,
+        query: "",
         sessionsLoading: false,
         coverage: page.coverage ?? null,
         activeSessionId: next?.id ?? null,
+        // The summary travels with the id, so a preserved selection re-reads
+        // the new page's row (a search may have removed it from the list) and
+        // a vanished selection clears the reading pane with the thread.
+        activeSession: next,
         // With no sessions nothing is selected any more, so the previous
         // thread and its loading flag must not survive on screen.
         ...(next === null ? { messages: [], messagesLoading: false } : {}),
@@ -142,6 +180,29 @@ export function createConversationsController(api: WechatDataApi): Conversations
       if (next) await loadMessages(next.id, token);
     } catch (error) {
       if (disposed || token !== generation) return;
+      if (listToken !== listGeneration) return;
+      publish({
+        sessionsLoading: false,
+        sessionsErrorCode: readWechatErrorCode(error) ?? "WECHAT_CONNECTION_INVALID",
+      });
+    }
+  };
+  const search = async (query: string) => {
+    const token = ++listGeneration;
+    // The rows stay while the new page loads; the previous list failure
+    // belongs to the superseded read. Only the list fields change: search
+    // never moves the selected thread or cancels its message read.
+    publish({ sessionsLoading: true, sessionsErrorCode: null, query });
+    try {
+      const page = await api.sessions({ query, limit: 50 });
+      if (disposed || token !== listGeneration) return;
+      publish({
+        sessions: page.sessions,
+        sessionsLoading: false,
+        coverage: page.coverage ?? state.coverage,
+      });
+    } catch (error) {
+      if (disposed || token !== listGeneration) return;
       publish({
         sessionsLoading: false,
         sessionsErrorCode: readWechatErrorCode(error) ?? "WECHAT_CONNECTION_INVALID",
@@ -153,6 +214,13 @@ export function createConversationsController(api: WechatDataApi): Conversations
     // Selecting during a pending load ends that load's list spinner here; the
     // late answer is stale and can never clear it itself.
     if (state.sessionsLoading) publish({ sessionsLoading: false });
+    // The summary follows the id. A row selection reads it from the list; the
+    // thread retry re-selects the open session, which a filtered list may no
+    // longer hold, so the current summary survives when the ids match.
+    const summary =
+      state.sessions.find((session) => session.id === sessionId) ??
+      (state.activeSession?.id === sessionId ? state.activeSession : null);
+    publish({ activeSession: summary });
     await loadMessages(sessionId, token);
   };
   return {
@@ -162,6 +230,7 @@ export function createConversationsController(api: WechatDataApi): Conversations
     },
     getState: () => state,
     load,
+    search,
     selectSession,
     refresh: load,
     dispose() {

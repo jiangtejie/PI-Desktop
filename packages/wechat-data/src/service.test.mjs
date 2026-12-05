@@ -77,6 +77,185 @@ test("connects fixture data only when explicitly asked", async () => {
   assert.equal(after.error.code, "WECHAT_NOT_CONNECTED");
 });
 
+function sessionsPreflight() {
+  return {
+    layer: "db-keys",
+    matched: 2,
+    total: 2,
+    missing: [],
+    invalid: [],
+    skipped: [],
+    required: { session: true, contact: true, message: false },
+    ok: true,
+    partial: false,
+  };
+}
+
+function sessionRow(index, { id, title } = {}) {
+  return {
+    会话: id ?? `session-${index}`,
+    显示名: title ?? `Session ${index}`,
+    sessionType: "private",
+    未读: 0,
+    最后时间: 1_796_000_000 + index,
+  };
+}
+
+/** Real-shaped adapter for `sessions.list`: raw dbExplorer rows plus coverage. */
+async function connectedSessionHandler(rows) {
+  const calls = { listSessions: [] };
+  const { instance } = fakeReal({
+    preflight: sessionsPreflight,
+    async listSessions(limit) {
+      calls.listSessions.push(limit);
+      return rows.slice(0, limit);
+    },
+  });
+  const handler = createHandler({ realFactory: () => instance });
+  const connected = await handler.handle({
+    method: "connection.connect",
+    params: connectionPayload(),
+  });
+  assert.equal(connected.ok, true, JSON.stringify(connected));
+  return { handler, calls };
+}
+
+test("lists the latest sessions with the requested limit when no query is given", async () => {
+  const rows = [sessionRow(0), sessionRow(1), sessionRow(2)];
+  const { handler, calls } = await connectedSessionHandler(rows);
+  const page = await handler.handle({ method: "sessions.list", params: { limit: 2 } });
+  assert.equal(page.ok, true, JSON.stringify(page));
+  assert.deepEqual(calls.listSessions, [2]);
+  assert.deepEqual(
+    page.data.sessions.map((session) => session.id),
+    ["session-0", "session-1"],
+  );
+  assert.deepEqual(page.data.sessions[0], {
+    id: "session-0",
+    title: "Session 0",
+    kind: "direct",
+    unread: 0,
+    lastMessageAt: 1_796_000_000_000,
+  });
+  assert.deepEqual(page.data.coverage, sessionsPreflight());
+  assert.equal(page.data.nextCursor, null);
+
+  const fallback = await handler.handle({ method: "sessions.list", params: {} });
+  assert.deepEqual(calls.listSessions, [2, 10]);
+  assert.equal(fallback.data.sessions.length, 3);
+
+  const blank = await handler.handle({
+    method: "sessions.list",
+    params: { limit: 2, query: "   " },
+  });
+  assert.deepEqual(calls.listSessions, [2, 10, 2]);
+  assert.equal(blank.data.sessions.length, 2);
+});
+
+test("filters sessions by title or id case-insensitively", async () => {
+  const rows = [
+    { 会话: "GROUP-SALES", 显示名: "产品交流群", sessionType: "group", 未读: 3, 最后时间: 1_796_000_300 },
+    { 会话: "wm-abc123", 显示名: "Wang Lei", sessionType: "private", 未读: 1, 最后时间: 1_796_000_200 },
+    { 会话: "official-notice", 显示名: "公众号通知", sessionType: "official", 未读: 0, 最后时间: 1_796_000_100 },
+  ];
+  const { handler, calls } = await connectedSessionHandler(rows);
+  const byTitle = await handler.handle({
+    method: "sessions.list",
+    params: { query: "  WANG  " },
+  });
+  assert.equal(byTitle.ok, true, JSON.stringify(byTitle));
+  assert.deepEqual(
+    byTitle.data.sessions.map((session) => session.id),
+    ["wm-abc123"],
+  );
+  assert.deepEqual(byTitle.data.coverage, sessionsPreflight());
+
+  const byId = await handler.handle({ method: "sessions.list", params: { query: "group" } });
+  assert.deepEqual(
+    byId.data.sessions.map((session) => session.id),
+    ["GROUP-SALES"],
+  );
+
+  const byChineseTitle = await handler.handle({
+    method: "sessions.list",
+    params: { query: "公众号" },
+  });
+  assert.deepEqual(
+    byChineseTitle.data.sessions.map((session) => session.id),
+    ["official-notice"],
+  );
+
+  assert.deepEqual(calls.listSessions, [500, 500, 500]);
+});
+
+test("scans at most 500 sessions and filters before applying the limit", async () => {
+  const rows = Array.from({ length: 600 }, (_, index) =>
+    sessionRow(index, index === 3 || index === 7 ? { title: "needle team" } : undefined),
+  );
+  rows[550] = sessionRow(550, { title: "needle far away" });
+  const { handler, calls } = await connectedSessionHandler(rows);
+
+  const first = await handler.handle({
+    method: "sessions.list",
+    params: { query: "needle", limit: 1 },
+  });
+  assert.equal(first.ok, true, JSON.stringify(first));
+  assert.deepEqual(
+    first.data.sessions.map((session) => session.id),
+    ["session-3"],
+  );
+
+  const beyondScan = await handler.handle({
+    method: "sessions.list",
+    params: { query: "far" },
+  });
+  assert.equal(beyondScan.ok, true, JSON.stringify(beyondScan));
+  assert.deepEqual(beyondScan.data.sessions, []);
+  assert.deepEqual(calls.listSessions, [500, 500]);
+});
+
+test("filters fixture sessions by title or id", async () => {
+  const handler = createHandler();
+  await handler.handle({ method: "connection.connect", params: { fixture: true } });
+  const byTitle = await handler.handle({ method: "sessions.list", params: { query: "客户" } });
+  assert.equal(byTitle.ok, true, JSON.stringify(byTitle));
+  assert.deepEqual(byTitle.data, {
+    sessions: [
+      {
+        id: "direct-customer-a",
+        title: "客户 A",
+        kind: "direct",
+        unread: 1,
+        lastMessageAt: 1_796_000_200_000,
+      },
+    ],
+    nextCursor: null,
+  });
+
+  const byId = await handler.handle({ method: "sessions.list", params: { query: "OFFICIAL" } });
+  assert.deepEqual(
+    byId.data.sessions.map((session) => session.id),
+    ["official-notice"],
+  );
+});
+
+test("returns an empty page for a query that matches nothing", async () => {
+  const { handler } = await connectedSessionHandler([sessionRow(0), sessionRow(1)]);
+  const missed = await handler.handle({ method: "sessions.list", params: { query: "zzz" } });
+  assert.equal(missed.ok, true, JSON.stringify(missed));
+  assert.deepEqual(missed.data, {
+    sessions: [],
+    coverage: sessionsPreflight(),
+    nextCursor: null,
+  });
+
+  const fixture = createHandler();
+  await fixture.handle({ method: "connection.connect", params: { fixture: true } });
+  const empty = await fixture.handle({ method: "sessions.list", params: { query: "zzz" } });
+  assert.equal(empty.ok, true, JSON.stringify(empty));
+  assert.deepEqual(empty.data, { sessions: [], nextCursor: null });
+});
+
 test("does not read key paths from the environment", async () => {
   process.env.PI_WECHAT_KEYS_FILE = "C:\\should-not-be-read.json";
   try {

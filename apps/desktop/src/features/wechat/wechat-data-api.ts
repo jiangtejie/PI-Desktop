@@ -19,7 +19,7 @@ import type {
 import { IPC } from "@pi-desktop/shared";
 import { invokeWechat, wechatApi } from "./wechat-api";
 
-export type WechatSessionsQuery = { limit?: number };
+export type WechatSessionsQuery = { query?: string; limit?: number };
 export type WechatMessagesQuery = { sessionId: string; limit?: number };
 export type WechatMediaQuery = { mediaId: string };
 
@@ -36,6 +36,7 @@ export const wechatDataApi: WechatDataApi = {
   ensureConnected: () => wechatApi.status(),
   sessions: (query = {}) =>
     invokeWechat<WechatSessionPage>(IPC.invoke.wechatSessionsList, {
+      query: query.query ?? "",
       limit: query.limit ?? 50,
     }),
   messages: (query) =>

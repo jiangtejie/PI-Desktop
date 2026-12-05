@@ -23,6 +23,7 @@ const TOOL_MESSAGE_LIMIT_DEFAULT = 20;
 const TOOL_MESSAGE_LIMIT_MAX = 50;
 const TOOL_TITLE_MAX = 200;
 const TOOL_MESSAGE_TEXT_MAX = 2000;
+const SESSION_SEARCH_SCAN_MAX = 500;
 
 const FIXTURE_SESSIONS = [
   ["group-product", "产品交流群", "group", 3, 1_796_000_300_000],
@@ -114,6 +115,14 @@ function mapSession(row) {
     unread: Number(row["未读"] ?? 0),
     lastMessageAt: last > 0 && last < 1e12 ? last * 1000 : last,
   };
+}
+
+/** Session search matches the display title or the session id, case-insensitively. */
+function matchesSessionQuery(session, query) {
+  return (
+    String(session.title ?? "").toLowerCase().includes(query) ||
+    String(session.id ?? "").toLowerCase().includes(query)
+  );
 }
 
 function mapMessageKind(localType) {
@@ -299,11 +308,20 @@ function createHandler({
     }
   }
 
-  async function listSessions(limit) {
+  async function listSessions(limit, params) {
+    // A search reads a bounded window of the account's sessions, filters,
+    // then applies the caller's limit; an empty query keeps the latest page.
+    const query = String(params.query ?? "").trim().toLowerCase();
+    const scanLimit = query ? SESSION_SEARCH_SCAN_MAX : limit;
     if (!real) {
+      const rows = ensureFixtureStore().listSessions(scanLimit);
+      const sessions = (query ? rows.filter((row) => matchesSessionQuery(row, query)) : rows).slice(
+        0,
+        limit,
+      );
       return {
         ok: true,
-        data: { sessions: ensureFixtureStore().listSessions(limit), nextCursor: null },
+        data: { sessions, nextCursor: null },
       };
     }
     const preflight = real.preflight();
@@ -316,10 +334,14 @@ function createHandler({
         "required WeChat database keys are not verified",
       );
     }
-    const rows = await real.listSessions(limit);
+    const rows = await real.listSessions(scanLimit);
+    const mapped = rows.slice(0, scanLimit).map(mapSession);
+    const sessions = (
+      query ? mapped.filter((session) => matchesSessionQuery(session, query)) : mapped
+    ).slice(0, limit);
     return {
       ok: true,
-      data: { sessions: rows.slice(0, limit).map(mapSession), coverage: preflight, nextCursor: null },
+      data: { sessions, coverage: preflight, nextCursor: null },
     };
   }
 
@@ -630,7 +652,7 @@ function createHandler({
           ? { ok: true, data: real.status() }
           : { ok: true, data: { mode: "fixture", configured: false } };
       case "sessions.list":
-        return listSessions(limit);
+        return listSessions(limit, params);
       case "messages.list":
         return listMessages(limit, params);
       case "media.get":

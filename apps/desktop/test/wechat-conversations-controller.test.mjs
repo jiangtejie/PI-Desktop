@@ -1,11 +1,17 @@
 /**
  * Conversations controller behavior: connect -> sessions -> active thread,
  * selection retention across refreshes, stale selection protection, per-pane
- * stable error codes, and dispose lifecycle.
+ * stable error codes, session search over a separate list generation, and
+ * dispose lifecycle.
  *
  * The session column and the reading pane own separate failure fields, so a
  * failed thread never paints as a failed list (and vice versa); the tests here
  * assert the field that owns each failure.
+ *
+ * The state carries the open session's summary beside its id: a filtered list
+ * that no longer holds the open session must not take the reading pane down
+ * with it, so a search leaves the summary alone and a thread retry re-reads
+ * the summary instead of a row.
  *
  * Only synthetic sessions and messages; no account data, keys, or real message
  * bodies are used anywhere in this file.
@@ -61,12 +67,14 @@ test("the initial snapshot starts in the list's loading state", () => {
   });
   const state = controller.getState();
   assert.deepEqual(state.sessions, []);
+  assert.equal(state.query, "", "the list starts on the empty query");
   assert.equal(
     state.sessionsLoading,
     true,
     "the workbench's first frame is the loading row, not a flash of the empty state",
   );
   assert.equal(state.activeSessionId, null);
+  assert.equal(state.activeSession, null, "nothing is selected on the first frame");
   assert.deepEqual(state.messages, []);
   assert.equal(state.messagesLoading, false);
   assert.equal(state.sessionsErrorCode, null);
@@ -100,6 +108,7 @@ test("load connects, lists sessions, then opens the first thread", async () => {
   assert.deepEqual(state.sessions, [SESSION_A, SESSION_B]);
   assert.equal(state.sessionsLoading, false);
   assert.equal(state.activeSessionId, "a");
+  assert.deepEqual(state.activeSession, SESSION_A, "the load publishes the chosen summary");
   assert.deepEqual(state.messages, [MESSAGE_A]);
   assert.equal(state.messagesLoading, false);
   assert.deepEqual(state.coverage, COVERAGE);
@@ -505,4 +514,331 @@ test("a load after dispose revives the controller", async () => {
   assert.equal(state.sessionsLoading, false);
   assert.equal(state.sessionsErrorCode, null);
   assert.equal(state.messagesErrorCode, null);
+});
+
+test("search updates the session list and never moves the open thread", async () => {
+  const searchGate = deferred();
+  const calls = [];
+  let sessionsCalls = 0;
+  const api = {
+    ensureConnected: async () => {
+      calls.push(["ensureConnected"]);
+      return CONNECTED;
+    },
+    sessions: (query) => {
+      calls.push(["sessions", query]);
+      sessionsCalls += 1;
+      if (sessionsCalls === 1) {
+        return Promise.resolve({
+          sessions: [SESSION_A, SESSION_B],
+          coverage: COVERAGE,
+          nextCursor: null,
+        });
+      }
+      return searchGate.promise;
+    },
+    messages: async (query) => {
+      calls.push(["messages", query]);
+      return { messages: [MESSAGE_A], nextCursor: null };
+    },
+  };
+  const controller = createConversationsController(api);
+  await controller.load();
+
+  const searching = controller.search("wang");
+  const atStart = controller.getState();
+  assert.equal(atStart.query, "wang", "the typed query is state");
+  assert.equal(atStart.sessionsLoading, true);
+  assert.equal(atStart.sessionsErrorCode, null);
+  assert.deepEqual(
+    atStart.sessions,
+    [SESSION_A, SESSION_B],
+    "rows stay on screen while the search loads",
+  );
+  assert.equal(atStart.activeSessionId, "a", "a search never changes the open thread");
+  assert.deepEqual(
+    atStart.activeSession,
+    SESSION_A,
+    "a search never drops the open session's summary",
+  );
+  assert.deepEqual(atStart.messages, [MESSAGE_A]);
+  assert.equal(atStart.messagesLoading, false);
+
+  const SEARCH_COVERAGE = { ...COVERAGE, matched: 1 };
+  searchGate.resolve({ sessions: [SESSION_B], coverage: SEARCH_COVERAGE, nextCursor: null });
+  await searching;
+
+  const state = controller.getState();
+  assert.deepEqual(state.sessions, [SESSION_B]);
+  assert.deepEqual(state.coverage, SEARCH_COVERAGE, "the search page carries its coverage");
+  assert.equal(state.query, "wang");
+  assert.equal(state.sessionsLoading, false);
+  assert.equal(state.activeSessionId, "a");
+  assert.deepEqual(
+    state.activeSession,
+    SESSION_A,
+    "the filtered-out open session keeps its summary for the reading pane",
+  );
+  assert.deepEqual(state.messages, [MESSAGE_A]);
+  assert.equal(state.messagesLoading, false);
+  assert.deepEqual(
+    calls.at(-1),
+    ["sessions", { query: "wang", limit: 50 }],
+    "the search reads the bounded page with the typed query",
+  );
+});
+
+test("a thread retry after a filtered search still targets the open session", async () => {
+  const messageReads = [];
+  const api = {
+    ensureConnected: async () => CONNECTED,
+    sessions: async (query) =>
+      query.query === "studio"
+        ? { sessions: [SESSION_B], nextCursor: null }
+        : { sessions: [SESSION_A, SESSION_B], nextCursor: null },
+    messages: async (query) => {
+      messageReads.push(query.sessionId);
+      return query.sessionId === "a"
+        ? { messages: [MESSAGE_A], nextCursor: null }
+        : { messages: [MESSAGE_B], nextCursor: null };
+    },
+  };
+  const controller = createConversationsController(api);
+  await controller.load();
+  await controller.search("studio");
+  const filtered = controller.getState();
+  assert.deepEqual(filtered.sessions, [SESSION_B], "the search filtered the open session out");
+  assert.equal(filtered.activeSessionId, "a");
+  assert.deepEqual(filtered.activeSession, SESSION_A);
+
+  // The reading pane's Retry re-selects the open session by id. The filtered
+  // rows no longer contain it, so the summary must come from the open session
+  // itself and the read must still target it.
+  await controller.selectSession("a");
+  const state = controller.getState();
+  assert.equal(state.activeSessionId, "a");
+  assert.deepEqual(state.activeSession, SESSION_A, "the retry keeps the open summary");
+  assert.deepEqual(state.messages, [MESSAGE_A], "the retry re-reads the open session");
+  assert.equal(messageReads.at(-1), "a", "the retry never reads a filtered row");
+
+  // A row from the filtered page still opens its own summary.
+  await controller.selectSession("b");
+  assert.equal(controller.getState().activeSessionId, "b");
+  assert.deepEqual(controller.getState().activeSession, SESSION_B);
+});
+
+test("a newer search wins over a slow earlier search", async () => {
+  const slowWang = deferred();
+  const api = {
+    ensureConnected: async () => CONNECTED,
+    sessions: (query) =>
+      query.query === "wang"
+        ? slowWang.promise
+        : Promise.resolve({ sessions: [SESSION_B], nextCursor: null }),
+    messages: async () => ({ messages: [], nextCursor: null }),
+  };
+  const controller = createConversationsController(api);
+
+  const stale = controller.search("wang");
+  const newest = controller.search("li");
+  await newest;
+  assert.equal(controller.getState().query, "li");
+  assert.deepEqual(controller.getState().sessions, [SESSION_B]);
+  assert.equal(controller.getState().sessionsLoading, false);
+
+  slowWang.resolve({ sessions: [SESSION_A], nextCursor: null });
+  await stale;
+  const state = controller.getState();
+  assert.deepEqual(state.sessions, [SESSION_B], "the stale search answer is dropped");
+  assert.equal(state.query, "li");
+  assert.equal(state.sessionsLoading, false);
+});
+
+test("loads and searches supersede each other's list publish", async () => {
+  // A load started after a pending search owns the list: its fresh page and
+  // cleared query win, and the late search answer is dropped.
+  const pendingSearch = deferred();
+  const api = {
+    ensureConnected: async () => CONNECTED,
+    sessions: (query) =>
+      query.query === "wang"
+        ? pendingSearch.promise
+        : Promise.resolve({
+            sessions: [SESSION_A, SESSION_B],
+            coverage: COVERAGE,
+            nextCursor: null,
+          }),
+    messages: async () => ({ messages: [MESSAGE_A], nextCursor: null }),
+  };
+  const controller = createConversationsController(api);
+  const searching = controller.search("wang");
+  assert.equal(controller.getState().query, "wang");
+
+  await controller.load();
+  let state = controller.getState();
+  assert.equal(state.query, "", "the load publishes the empty-query list");
+  assert.deepEqual(state.sessions, [SESSION_A, SESSION_B]);
+  assert.equal(state.activeSessionId, "a");
+  assert.deepEqual(state.messages, [MESSAGE_A]);
+
+  pendingSearch.resolve({ sessions: [SESSION_B], nextCursor: null });
+  await searching;
+  state = controller.getState();
+  assert.deepEqual(
+    state.sessions,
+    [SESSION_A, SESSION_B],
+    "the superseded search never overwrites the load",
+  );
+  assert.equal(state.query, "");
+  assert.equal(state.sessionsLoading, false);
+  assert.equal(state.activeSessionId, "a");
+  assert.deepEqual(state.messages, [MESSAGE_A]);
+
+  // A search started after the load's session fetch owns the list: the late
+  // load page must not publish and must not start a thread read.
+  const loadPage = deferred();
+  const searchPage = deferred();
+  let sessionsCalls = 0;
+  let messageCalls = 0;
+  const racing = createConversationsController({
+    ensureConnected: async () => CONNECTED,
+    sessions: () => {
+      sessionsCalls += 1;
+      return sessionsCalls === 1 ? loadPage.promise : searchPage.promise;
+    },
+    messages: async () => {
+      messageCalls += 1;
+      return { messages: [MESSAGE_A], nextCursor: null };
+    },
+  });
+  const loading = racing.load();
+  await flush(); // the load is now waiting on its session page
+  const raced = racing.search("wang");
+  searchPage.resolve({ sessions: [SESSION_B], nextCursor: null });
+  await raced;
+  loadPage.resolve({
+    sessions: [SESSION_A, SESSION_B],
+    coverage: COVERAGE,
+    nextCursor: null,
+  });
+  await loading;
+  state = racing.getState();
+  assert.deepEqual(state.sessions, [SESSION_B], "the search result stands");
+  assert.equal(state.query, "wang");
+  assert.equal(state.sessionsLoading, false);
+  assert.equal(state.activeSessionId, null, "the superseded load starts no thread");
+  assert.deepEqual(state.messages, []);
+  assert.equal(messageCalls, 0, "the superseded load never reads a thread");
+});
+
+test("a search error keeps the rows and lands its stable code on the list", async () => {
+  let failing = false;
+  const api = {
+    ensureConnected: async () => CONNECTED,
+    sessions: async () => {
+      if (failing) {
+        throw Object.assign(new Error("db busy"), {
+          code: "WECHAT_DB_BUSY",
+          errorCode: "WECHAT_DB_BUSY",
+        });
+      }
+      return { sessions: [SESSION_A, SESSION_B], nextCursor: null };
+    },
+    messages: async () => ({ messages: [MESSAGE_A], nextCursor: null }),
+  };
+  const controller = createConversationsController(api);
+  await controller.load();
+  failing = true;
+  await controller.search("wang");
+  const state = controller.getState();
+  assert.deepEqual(state.sessions, [SESSION_A, SESSION_B], "a failed search keeps the rows");
+  assert.equal(state.sessionsLoading, false);
+  assert.equal(state.sessionsErrorCode, "WECHAT_DB_BUSY");
+  assert.equal(state.query, "wang", "the typed query stays for retry");
+  assert.equal(state.activeSessionId, "a", "a failed search never moves the thread");
+  assert.deepEqual(state.activeSession, SESSION_A);
+  assert.deepEqual(state.messages, [MESSAGE_A]);
+  assert.equal(state.messagesErrorCode, null);
+});
+
+test("search('') restores the empty-query list", async () => {
+  const calls = [];
+  const api = {
+    ensureConnected: async () => CONNECTED,
+    sessions: async (query) => {
+      calls.push(query);
+      return query.query === "wang"
+        ? { sessions: [SESSION_B], nextCursor: null }
+        : { sessions: [SESSION_A, SESSION_B], coverage: COVERAGE, nextCursor: null };
+    },
+    messages: async () => ({ messages: [MESSAGE_A], nextCursor: null }),
+  };
+  const controller = createConversationsController(api);
+  await controller.load();
+  await controller.search("wang");
+  assert.deepEqual(controller.getState().sessions, [SESSION_B]);
+
+  await controller.search("");
+  const state = controller.getState();
+  assert.deepEqual(calls.at(-1), { query: "", limit: 50 });
+  assert.deepEqual(state.sessions, [SESSION_A, SESSION_B]);
+  assert.deepEqual(state.coverage, COVERAGE);
+  assert.equal(state.query, "");
+  assert.equal(state.sessionsLoading, false);
+  assert.equal(state.activeSessionId, "a", "clearing the query leaves the open thread alone");
+  assert.deepEqual(state.messages, [MESSAGE_A]);
+});
+
+test("dispose drops a late search answer", async () => {
+  const slow = deferred();
+  let sessionsCalls = 0;
+  const api = {
+    ensureConnected: async () => CONNECTED,
+    sessions: () => {
+      sessionsCalls += 1;
+      return sessionsCalls === 1
+        ? Promise.resolve({ sessions: [SESSION_A], nextCursor: null })
+        : slow.promise;
+    },
+    messages: async () => ({ messages: [MESSAGE_A], nextCursor: null }),
+  };
+  const controller = createConversationsController(api);
+  let notified = 0;
+  controller.subscribe(() => {
+    notified += 1;
+  });
+  await controller.load();
+
+  const pending = controller.search("wang");
+  const atDispose = controller.getState();
+  assert.equal(atDispose.sessionsLoading, true);
+  assert.equal(atDispose.query, "wang");
+  const notifiedAtDispose = notified;
+
+  controller.dispose();
+  slow.resolve({ sessions: [SESSION_B], nextCursor: null });
+  await pending;
+
+  assert.deepEqual(controller.getState(), atDispose);
+  assert.equal(notified, notifiedAtDispose, "a disposed controller has no listeners");
+});
+
+test("search never starts the service connection", async () => {
+  let ensureCalls = 0;
+  const api = {
+    ensureConnected: async () => {
+      ensureCalls += 1;
+      return CONNECTED;
+    },
+    sessions: async () => ({ sessions: [SESSION_B], nextCursor: null }),
+    messages: async () => ({ messages: [], nextCursor: null }),
+  };
+  const controller = createConversationsController(api);
+  await controller.search("wang");
+  assert.equal(ensureCalls, 0, "the workbench load already ensured the connection");
+  const state = controller.getState();
+  assert.deepEqual(state.sessions, [SESSION_B]);
+  assert.equal(state.query, "wang");
+  assert.equal(state.sessionsLoading, false);
+  assert.equal(state.sessionsErrorCode, null);
 });
