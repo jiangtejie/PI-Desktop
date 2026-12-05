@@ -443,4 +443,4 @@ git history.
 | bounded-session-context-restoration | [Bounded session context restoration](bounded-session-context-restoration.md) | Accepted |
 | 0348 | [A dedicated read-only WeChat Data Service owns WeChat domain data](0348-wechat-data-service-ownership.md) | Proposed (P0; implementation gated by the P0 spike) |
 | 0349 | [Host-owned WeChat tools dispatch through a shared desktop bridge](0349-host-owned-wechat-tool-provider.md) | Accepted (P1-A implementation complete; merge pending) |
-| 0350 | [WeChat video streams through a host-owned media protocol](0350-wechat-host-owned-video-streaming.md) | Accepted (P1-B-5 implementation in progress) |
+| 0350 | [WeChat video streams through a host-owned media protocol](0350-wechat-host-owned-video-streaming.md) | Accepted |

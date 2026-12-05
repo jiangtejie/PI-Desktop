@@ -1,6 +1,6 @@
 # ADR 0350: WeChat video streams through a host-owned media protocol
 
-- Status: Accepted (P1-B-5 implementation in progress)
+- Status: Accepted
 - Date: 2026-12-05
 - Related: [P1-B design](../superpowers/specs/2026-12-05-wechat-p1b-private-domain-shell-design.md), [ADR 0348](0348-wechat-data-service-ownership.md), [ADR 0349](0349-host-owned-wechat-tool-provider.md), [P1-A data path](../spec/01-product/05-wechat-assistant-p1a-data-path.md)
 

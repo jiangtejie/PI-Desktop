@@ -372,9 +372,11 @@ Do not reuse:
 - 2026-12-05: P1-B-5 cached video slice implemented. Video messages play
   a locally cached MP4 through a host-owned token URL; nothing else is
   playable. The data service returns only
-  `{accountRoot, relativePath, mime, bytes, mtimeMs}` for a regular `.mp4`
-  under `<accountRoot>/msg/video`, at most 512 MiB, with no file bytes,
-  keys, or absolute path. Main re-validates the descriptor against the
+  `{kind:"video", accountRoot, relativePath, mime, bytes, mtimeMs}` for a
+  regular `.mp4` under `<accountRoot>/msg/video`, at most 512 MiB, with no
+  file bytes, keys, or absolute file path; the account root stays
+  host-side and is consumed by Main only. Main re-validates the
+  descriptor against the
   connected root (account-root match, `msg/video/**.mp4` relative path,
   `realpath` containment with a symlink guard, regular file, matching
   size and mtime) and mints a 32-hex token with a 30-minute expiry, at

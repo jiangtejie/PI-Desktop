@@ -287,8 +287,8 @@ Shipped in P1-B-4.
   `WECHAT_MEDIA_UNSUPPORTED`, and a failed row never sets `src`.
 - Host errors that do not carry a `WECHAT_*` code are normalized to
   `WECHAT_MEDIA_UNAVAILABLE`, so a row never renders an unmapped code.
-- Video and file rows keep the pending placeholder; cached video
-  streaming remains P1-B-5 (§8.2).
+- File rows keep the pending placeholder; video rows use the cached
+  streaming path in §8.2.
 - The renderer never receives image keys, database keys, or filesystem
   paths; image and voice rows only ever receive the service's bounded
   data URL.
@@ -302,9 +302,10 @@ reads the separate `media.video` method:
 
 1. The data service locates the cached MP4 for the message's media hint
    and returns only a bounded descriptor
-   `{accountRoot, relativePath, mime:"video/mp4", bytes, mtimeMs}`: a
-   regular `.mp4` under `<accountRoot>/msg/video`, at most 512 MiB, with
-   no file bytes, keys, or absolute path.
+   `{kind:"video", accountRoot, relativePath, mime:"video/mp4", bytes,
+   mtimeMs}`: a regular `.mp4` under `<accountRoot>/msg/video`, at most
+   512 MiB, with no file bytes, keys, or absolute file path; the account
+   root stays host-side and is consumed by Main only.
 2. Main re-validates the descriptor against the connected root: the
    account root must be the configured `dataRoot` (or its parent when
    `dataRoot` is `db_storage`), the relative path must be a plain
