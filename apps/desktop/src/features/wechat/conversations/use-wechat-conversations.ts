@@ -1,0 +1,36 @@
+/**
+ * React binding for the Conversations controller.
+ *
+ * One controller per data API instance; `useSyncExternalStore` reads its
+ * snapshot, the mount effect starts the first load once, and leaving the
+ * surface disposes the controller so a late answer cannot reach an unmounted
+ * page.
+ */
+import { useEffect, useMemo, useSyncExternalStore } from "react";
+import { wechatDataApi, type WechatDataApi } from "../wechat-data-api";
+import {
+  createConversationsController,
+  type ConversationsState,
+} from "./conversations-controller";
+
+export function useWechatConversations(api: WechatDataApi = wechatDataApi): {
+  state: ConversationsState;
+  selectSession: (sessionId: string) => Promise<void>;
+  refresh: () => Promise<void>;
+} {
+  const controller = useMemo(() => createConversationsController(api), [api]);
+  const state = useSyncExternalStore(
+    controller.subscribe,
+    controller.getState,
+    controller.getState,
+  );
+  useEffect(() => {
+    void controller.load();
+    return () => controller.dispose();
+  }, [controller]);
+  return {
+    state,
+    selectSession: controller.selectSession,
+    refresh: controller.refresh,
+  };
+}
