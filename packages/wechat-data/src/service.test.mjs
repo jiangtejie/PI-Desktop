@@ -349,6 +349,83 @@ test("message search maps FTS rows to stable hits", async () => {
   assert.equal(page.data.nextCursor, null);
 });
 
+test("message search orders merged FTS hits newest first before the limit", async () => {
+  // The FTS reader returns each content table oldest-first and concatenates
+  // the tables, so the newest hits can sit behind older ones when the limit
+  // truncates the merged window.
+  const rows = [
+    {
+      time: 1_796_000_100,
+      sessionId: "客户 A",
+      sessionIdRaw: "direct-customer-a",
+      sessionTitle: "客户 A",
+      sender: "客户 A",
+      content: "最早的一条命中",
+    },
+    {
+      time: 1_796_000_200,
+      sessionId: "会话 4",
+      sessionIdRaw: "",
+      sessionTitle: "",
+      sender: "未知",
+      content: "没有会话标识的行不占窗口",
+    },
+    {
+      time: 1_796_000_500,
+      sessionId: "产品交流群",
+      sessionIdRaw: "group-product",
+      sessionTitle: "产品交流群",
+      sender: "客户 B",
+      content: "最新的一条命中",
+    },
+    {
+      time: 1_796_000_400,
+      sessionId: "客户 C",
+      sessionIdRaw: "direct-customer-c",
+      sessionTitle: "客户 C",
+      sender: "客户 C",
+      content: "次新的一条命中",
+    },
+    {
+      time: 1_796_000_300,
+      sessionId: "客户 D",
+      sessionIdRaw: "direct-customer-d",
+      sessionTitle: "客户 D",
+      sender: "客户 D",
+      content: "第三条命中",
+    },
+  ];
+  const { handler, calls } = await connectedMessageSearchHandler({ rows });
+  const truncated = await handler.handle({
+    method: "messages.search",
+    params: { query: "货", limit: 2 },
+  });
+  assert.equal(truncated.ok, true, JSON.stringify(truncated));
+  assert.deepEqual(
+    truncated.data.messages.map((message) => message.sessionId),
+    ["group-product", "direct-customer-c"],
+    "the newest hits survive truncation regardless of FTS table order",
+  );
+  assert.deepEqual(
+    truncated.data.messages.map((message) => message.createdAt),
+    [1_796_000_500_000, 1_796_000_400_000],
+  );
+
+  const full = await handler.handle({
+    method: "messages.search",
+    params: { query: "货", limit: 50 },
+  });
+  assert.equal(full.ok, true, JSON.stringify(full));
+  assert.deepEqual(
+    full.data.messages.map((message) => message.createdAt),
+    [1_796_000_500_000, 1_796_000_400_000, 1_796_000_300_000, 1_796_000_100_000],
+  );
+  assert.deepEqual(calls.searchMessages, [
+    ["货", 2],
+    ["货", 50],
+  ]);
+});
+
 test("message search returns an empty page for an empty query without reading", async () => {
   const { handler, calls } = await connectedMessageSearchHandler();
   const page = await handler.handle({
@@ -383,6 +460,21 @@ test("message search reports a missing FTS index instead of rows", async () => {
   // The hint stays generic: no database path or file name reaches the renderer.
   assert.equal(JSON.stringify(page).includes("message_fts.db"), false);
   assert.deepEqual(calls.searchMessages, []);
+});
+
+test("message search reports an undecryptable FTS index instead of searching", async () => {
+  const invalidFts = await connectedMessageSearchHandler({
+    preflight: messageSearchPreflight({ invalid: ["message/message_fts.db"] }),
+  });
+  const page = await invalidFts.handler.handle({
+    method: "messages.search",
+    params: { query: "货" },
+  });
+  assert.equal(page.ok, false);
+  assert.equal(page.error.code, "WECHAT_INDEX_NOT_READY");
+  assert.equal(JSON.stringify(page).includes("message_fts.db"), false);
+  assert.equal(invalidFts.calls.hasMessageFts, 0);
+  assert.deepEqual(invalidFts.calls.searchMessages, []);
 });
 
 test("message search mirrors the message-key preflight of messages.list", async () => {

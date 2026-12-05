@@ -385,9 +385,9 @@ function createHandler({
   }
 
   /**
-   * Message-body search runs against WeChat's FTS index only. A missing index
-   * is a stable, generic `WECHAT_INDEX_NOT_READY` (no path); the caller shows
-   * a hint instead of retrying with a full-table scan.
+   * Message-body search runs against WeChat's FTS index only. A missing or
+   * undecryptable index is a stable, generic `WECHAT_INDEX_NOT_READY` (no
+   * path); the caller shows a hint instead of retrying with a full-table scan.
    */
   async function getMessageSearch(params) {
     const query = String(params.query ?? "").trim();
@@ -423,6 +423,15 @@ function createHandler({
         "message database keys are not verified",
       );
     }
+    // A present-but-undecryptable FTS database would make the reader throw;
+    // report the stable not-ready hint instead of a service failure. Other
+    // coverage gaps (missing keys, unreadable pages) keep their own codes.
+    const ftsIndexInvalid = preflight.invalid.some(
+      (label) => label === "message/message_fts.db" || label === "message_fts.db",
+    );
+    if (ftsIndexInvalid) {
+      return fail("WECHAT_INDEX_NOT_READY", "message search index is not available");
+    }
     if (!(await real.hasMessageFts())) {
       return fail("WECHAT_INDEX_NOT_READY", "message search index is not available");
     }
@@ -441,6 +450,10 @@ function createHandler({
       // Rows without a raw session id cannot open a thread, so they never
       // become hits.
       .filter((hit) => hit.sessionId.length > 0)
+      // Each FTS content table is read oldest-first and the tables are
+      // concatenated, so order the merged window newest-first and keep the
+      // newest hits when the limit truncates.
+      .sort((a, b) => b.createdAt - a.createdAt)
       .slice(0, limit);
     return {
       ok: true,
