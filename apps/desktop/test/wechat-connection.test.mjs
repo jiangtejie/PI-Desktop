@@ -184,6 +184,7 @@ function createHarness({
   ids,
   dialogResults,
   acquireKeys,
+  acquireImageKeys,
   showAcquireConsent,
 } = {}) {
   const hostRpc = host ?? createHost();
@@ -192,6 +193,7 @@ function createHarness({
   const consentCalls = [];
   const acquireConsentCalls = [];
   const acquireCalls = [];
+  const imageAcquireCalls = [];
   const results = dialogResults ? [...dialogResults] : [];
   const idList = ids ? [...ids] : ["gen-test"];
   const state = { readFileText: JSON.stringify(KEY_RING) };
@@ -215,6 +217,14 @@ function createHarness({
       acquireCalls.push(params);
       return acquireKeys ? acquireKeys(params) : structuredClone(ACQUISITION);
     },
+    ...(acquireImageKeys === undefined
+      ? {}
+      : {
+          acquireImageKeys: async (params) => {
+            imageAcquireCalls.push(params);
+            return acquireImageKeys(params);
+          },
+        }),
     readFile: async (path, maxBytes) => {
       reads.push([path, maxBytes]);
       return state.readFileText;
@@ -236,6 +246,7 @@ function createHarness({
     consentCalls,
     acquireConsentCalls,
     acquireCalls,
+    imageAcquireCalls,
     state,
     reads,
   };
@@ -1456,6 +1467,30 @@ test("acquires verified keys into the staged connection without exposing key val
   assert.equal(JSON.stringify(meta).includes(KEY_HEX), false);
   const connected = await harness.controller.connect();
   assert.equal(connected.state, "connected");
+});
+
+test("stages image keys from the optional local helper", async () => {
+  const harness = createHarness({ acquireImageKeys: async () => structuredClone(IMAGE_KEYS) });
+  await harness.controller.chooseRoot();
+  const meta = await harness.controller.acquireKeys();
+  assert.equal(meta.imageKeys, true);
+  assert.deepEqual(harness.imageAcquireCalls, [{ accountDir: String.raw`C:\wechat` }]);
+  const connected = await harness.controller.connect();
+  assert.equal(connected.state, "connected");
+  const start = harness.supervisor.events.find(([name]) => name === "startCandidate");
+  assert.deepEqual(start[1].imageKeys, IMAGE_KEYS);
+});
+
+test("keeps verified database keys when the image helper fails", async () => {
+  const harness = createHarness({
+    acquireImageKeys: async () => {
+      throw new Error("optional helper failed");
+    },
+  });
+  await harness.controller.chooseRoot();
+  const meta = await harness.controller.acquireKeys();
+  assert.equal(meta.keyCount, 3);
+  assert.equal(meta.imageKeys, false);
 });
 
 test("requires a staged root before acquiring keys", async () => {

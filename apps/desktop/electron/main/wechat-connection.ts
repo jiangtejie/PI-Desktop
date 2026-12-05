@@ -372,7 +372,22 @@ export function createWechatConnectionController(
       );
     }
     staged.keyRing = parsed.keyRing;
-    return parsed.meta;
+    if (deps.acquireImageKeys) {
+      try {
+        const imageKeys = await deps.acquireImageKeys({ accountDir: dataRoot });
+        if (cancelEpoch !== epoch || disconnectEpoch !== fence) {
+          throw controllerError("WECHAT_RESTARTING", "key discovery was cancelled");
+        }
+        if (imageKeys) staged.imageKeys = imageKeys;
+      } catch {
+        if (cancelEpoch !== epoch || disconnectEpoch !== fence) {
+          throw controllerError("WECHAT_RESTARTING", "key discovery was cancelled");
+        }
+        // Image keys are optional; a missing helper or a failed helper must
+        // not discard verified database keys.
+      }
+    }
+    return { ...parsed.meta, imageKeys: staged.imageKeys !== null };
   }
 
   async function startCandidate(

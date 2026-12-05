@@ -235,6 +235,7 @@ export function createWechatConnectionFlow(api: WechatConnectionApi): WechatConn
         staged: {
           ...state.staged,
           keyRing: { version: meta.version, keyCount: meta.keyCount },
+          imageKeys: meta.imageKeys === true ? true : state.staged.imageKeys,
         },
         acquisition: meta,
       });

@@ -11,6 +11,7 @@ import {
   type WechatConnectionController,
 } from "./wechat-connection";
 import { wechatKeysAcquire, wechatServiceSupervisor } from "./wechat-service";
+import { readWdecodeImageKeys } from "./wechat-wdecode-helper";
 
 /**
  * Electron wiring for the WeChat connection controller.
@@ -60,6 +61,7 @@ export function createElectronWechatConnectionController(deps: {
       return wechatConsentApproved(result.response);
     },
     acquireKeys: (params) => wechatKeysAcquire(params),
+    acquireImageKeys: ({ accountDir }) => readWdecodeImageKeys(accountDir),
     readFile: async (path, maxBytes) => {
       const info = await stat(path);
       if (info.size > maxBytes) {

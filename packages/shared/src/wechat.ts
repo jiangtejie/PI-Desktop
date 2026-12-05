@@ -112,6 +112,8 @@ export type WechatKeyAcquisitionMeta = {
   provider: WechatKeyProviderRef;
   candidates: number;
   versionUnknown: boolean;
+  /** True when an optional local helper supplied image keys for staging. */
+  imageKeys?: boolean;
 };
 
 export type WechatToolName =
