@@ -701,10 +701,16 @@ test("tool methods fail closed before connect", async () => {
       throw new Error("the real adapter must not be created");
     },
   });
-  for (const method of ["tools.list_sessions", "tools.get_messages", "tools.get_media"]) {
+  for (const method of [
+    "tools.list_sessions",
+    "tools.get_messages",
+    "tools.list_contacts",
+    "tools.search_messages",
+    "tools.get_media",
+  ]) {
     const result = await handler.handle({
       method,
-      params: { sessionId: "session-1", mediaId: "srv:1" },
+      params: { sessionId: "session-1", mediaId: "srv:1", query: "q" },
     });
     assert.equal(result.ok, false, method);
     assert.equal(result.error.code, "WECHAT_NOT_CONNECTED", method);
@@ -1524,4 +1530,558 @@ test("maps contact reader failures to a stable error without details", async () 
     JSON.stringify(unexpectedResult).includes("/tmp/private/path"),
     false,
   );
+});
+
+const TOOL_COVERAGE = { layer: "db-keys", matched: 2, total: 2 };
+const TOOL_CONTACT_LIMIT_DEFAULT = 20;
+const TOOL_CONTACT_LIMIT_MAX = 50;
+const TOOL_SEARCH_LIMIT_DEFAULT = 10;
+const TOOL_SEARCH_LIMIT_MAX = 20;
+const TOOL_QUERY_MAX = 200;
+const TOOL_SNIPPET_MAX = 200;
+
+test("serves contact tool payloads with only id, title, and remark", async () => {
+  const { handler, calls } = await connectedContactHandler({
+    rows: [
+      contactRow({
+        username: " wxid_alice ",
+        displayName: "Alice Display",
+        remark: " Alice Remark ",
+        nick_name: "Alice Nick",
+        alias: "alice-alias",
+        description: "never crosses the channel",
+        avatarUrl: "/api/avatar?user=wxid_alice",
+      }),
+      contactRow({
+        username: "wxid_bob",
+        displayName: "",
+        remark: "",
+        nick_name: "Bob Nick",
+        alias: "",
+      }),
+    ],
+  });
+  const result = await handler.handle({ method: "tools.list_contacts", params: {} });
+  const payload = toolPayload(result);
+  assert.deepEqual(payload.contacts, [
+    { id: "wxid_alice", title: "Alice Display", remark: "Alice Remark" },
+    { id: "wxid_bob", title: "Bob Nick" },
+  ]);
+  assert.equal(payload.truncated, false);
+  assert.equal(payload.deliveredCount, undefined);
+  assert.deepEqual(payload.coverage, TOOL_COVERAGE);
+  assert.equal(calls.listContacts, 1);
+  const serialized = result.data.text;
+  for (const leak of [
+    "never crosses the channel",
+    "avatar",
+    "description",
+    "nick_name",
+    "username",
+    "displayName",
+    "alias",
+    KEY_HEX,
+  ]) {
+    assert.equal(serialized.includes(leak), false, leak);
+  }
+});
+
+test("filters contact tool pages by query and clamps the limit", async () => {
+  const rows = Array.from({ length: 60 }, (_, index) =>
+    contactRow({ username: `wxid_c${index}`, displayName: `Contact ${index}` }),
+  );
+  const { handler, calls } = await connectedContactHandler({ rows });
+
+  const fallback = toolPayload(
+    await handler.handle({ method: "tools.list_contacts", params: {} }),
+  );
+  assert.equal(fallback.contacts.length, TOOL_CONTACT_LIMIT_DEFAULT);
+
+  const capped = toolPayload(
+    await handler.handle({ method: "tools.list_contacts", params: { limit: 999 } }),
+  );
+  assert.equal(capped.contacts.length, TOOL_CONTACT_LIMIT_MAX);
+
+  const floor = toolPayload(
+    await handler.handle({ method: "tools.list_contacts", params: { limit: 0 } }),
+  );
+  assert.equal(floor.contacts.length, 1);
+
+  const filtered = toolPayload(
+    await handler.handle({
+      method: "tools.list_contacts",
+      params: { query: "  CONTACT 59  ", limit: 1 },
+    }),
+  );
+  assert.deepEqual(
+    filtered.contacts.map((contact) => contact.id),
+    ["wxid_c59"],
+  );
+  assert.equal(filtered.truncated, false);
+  assert.equal(calls.listContacts, 4);
+});
+
+test("slices contact tool queries at 200 characters", async () => {
+  const displayName = `prefix${"z".repeat(300)}`;
+  const { handler } = await connectedContactHandler({
+    rows: [contactRow({ username: "wxid_long", displayName })],
+  });
+  const overlong = `prefix${"z".repeat(TOOL_QUERY_MAX - 6)}a${"z".repeat(10)}`;
+  assert.ok(overlong.length > TOOL_QUERY_MAX);
+  const payload = toolPayload(
+    await handler.handle({
+      method: "tools.list_contacts",
+      params: { query: `  ${overlong}  ` },
+    }),
+  );
+  // The slice keeps the first 200 trimmed characters, which still match.
+  assert.deepEqual(
+    payload.contacts.map((contact) => contact.id),
+    ["wxid_long"],
+  );
+});
+
+test("mirrors contact key errors on the contact tool", async () => {
+  const invalid = await connectedContactHandler({
+    rows: [contactRow({ username: "wxid_1", displayName: "Contact 1" })],
+    preflight: () =>
+      contactPreflight({
+        ok: false,
+        partial: true,
+        invalid: ["contact/contact.db"],
+        required: { session: true, contact: false, message: true },
+      }),
+  });
+  const invalidResult = await invalid.handler.handle({
+    method: "tools.list_contacts",
+    params: {},
+  });
+  assert.equal(invalidResult.ok, false);
+  assert.equal(invalidResult.error.code, "WECHAT_KEY_INVALID");
+  assert.equal(invalid.calls.listContacts, 0);
+
+  const missing = await connectedContactHandler({
+    rows: [contactRow({ username: "wxid_1", displayName: "Contact 1" })],
+    preflight: () =>
+      contactPreflight({
+        ok: false,
+        partial: true,
+        missing: ["contact/contact.db"],
+        required: { session: true, contact: false, message: true },
+      }),
+  });
+  const missingResult = await missing.handler.handle({
+    method: "tools.list_contacts",
+    params: {},
+  });
+  assert.equal(missingResult.ok, false);
+  assert.equal(missingResult.error.code, "WECHAT_KEY_PARTIAL");
+  assert.equal(missing.calls.listContacts, 0);
+});
+
+test("maps contact tool reader failures to a stable error without details", async () => {
+  const { handler } = await connectedContactHandler({
+    listContacts() {
+      const error = new Error(
+        "raw sqlite detail: /tmp/wechat-account/contact/contact.db is busy",
+      );
+      error.code = "WECHAT_DB_BUSY";
+      throw error;
+    },
+  });
+  const result = await handler.handle({ method: "tools.list_contacts", params: {} });
+  assert.equal(result.ok, false);
+  assert.equal(result.error.code, "WECHAT_DB_BUSY");
+  assert.equal(result.error.message, "WeChat contacts could not be read");
+  const serialized = JSON.stringify(result);
+  assert.equal(serialized.includes("raw sqlite detail"), false);
+  assert.equal(serialized.includes("/tmp/wechat-account"), false);
+});
+
+test("serves synthetic contacts from the fixture harness on the contact tool", async () => {
+  const handler = createHandler();
+  await handler.handle({ method: "connection.connect", params: { fixture: true } });
+  const payload = toolPayload(
+    await handler.handle({ method: "tools.list_contacts", params: {} }),
+  );
+  assert.deepEqual(payload, {
+    contacts: [
+      { id: "wxid_fixture_friend", title: "示例客户", remark: "示例客户" },
+      { id: "88888888@chatroom", title: "示例群聊" },
+      { id: "gh_fixture_official", title: "示例公众号" },
+    ],
+    truncated: false,
+  });
+  const filtered = toolPayload(
+    await handler.handle({ method: "tools.list_contacts", params: { query: "公众号" } }),
+  );
+  assert.deepEqual(
+    filtered.contacts.map((contact) => contact.id),
+    ["gh_fixture_official"],
+  );
+});
+
+test("caps contact tool text at 64 KiB with deliveredCount", async () => {
+  const rows = Array.from({ length: TOOL_CONTACT_LIMIT_MAX }, (_, index) =>
+    contactRow({ username: `wxid_${index}`, displayName: "客".repeat(4000) }),
+  );
+  const { handler } = await connectedContactHandler({ rows });
+  const result = await handler.handle({
+    method: "tools.list_contacts",
+    params: { limit: TOOL_CONTACT_LIMIT_MAX },
+  });
+  assert.equal(result.ok, true, JSON.stringify(result));
+  assert.ok(Buffer.byteLength(result.data.text, "utf8") <= TOOL_TEXT_CAP_BYTES);
+  const payload = JSON.parse(result.data.text);
+  assert.equal(payload.truncated, true);
+  assert.ok(payload.deliveredCount > 0);
+  assert.ok(payload.deliveredCount < TOOL_CONTACT_LIMIT_MAX);
+  assert.equal(payload.contacts.length, payload.deliveredCount);
+  assert.ok(payload.contacts.every((contact) => contact.title.length === 4000));
+});
+
+test("serves message-search tool payloads with mapped FTS hits", async () => {
+  const rows = [
+    {
+      time: 1_796_000_300,
+      sessionId: "产品交流群",
+      sessionIdRaw: "group-product",
+      sessionTitle: "产品交流群",
+      sender: "客户 B",
+      content: "帮我留两件。",
+    },
+    {
+      time: 1_796_000_200,
+      sessionId: "会话 4",
+      sessionIdRaw: "",
+      sessionTitle: "",
+      sender: "未知",
+      content: "这段没有会话标识",
+    },
+    {
+      time: 1_796_000_100,
+      sessionId: "客户 A",
+      sessionIdRaw: "direct-customer-a",
+      sessionTitle: "客户 A",
+      sender: "客户 A",
+      content: "长".repeat(250),
+    },
+  ];
+  const { handler, calls } = await connectedMessageSearchHandler({ rows });
+  const result = await handler.handle({
+    method: "tools.search_messages",
+    params: { query: "  货  ", limit: 2 },
+  });
+  const payload = toolPayload(result);
+  assert.deepEqual(calls.searchMessages, [["货", 2]]);
+  assert.equal(payload.messages.length, 2);
+  assert.deepEqual(payload.messages[0], {
+    sessionId: "group-product",
+    sessionTitle: "产品交流群",
+    sender: "客户 B",
+    text: "帮我留两件。",
+    createdAt: 1_796_000_300_000,
+  });
+  assert.equal(payload.messages[1].sessionId, "direct-customer-a");
+  assert.equal(payload.messages[1].text.length, TOOL_SNIPPET_MAX);
+  assert.equal(payload.messages[1].createdAt, 1_796_000_100_000);
+  assert.deepEqual(payload.coverage, TOOL_COVERAGE);
+  assert.equal(payload.truncated, false);
+  assert.equal(payload.deliveredCount, undefined);
+  const serialized = result.data.text;
+  for (const leak of ["sessionIdRaw", "content", "未知", KEY_HEX]) {
+    assert.equal(serialized.includes(leak), false, leak);
+  }
+});
+
+test("orders message-search tool hits newest first before the limit", async () => {
+  const rows = [
+    {
+      time: 1_796_000_100,
+      sessionId: "客户 A",
+      sessionIdRaw: "direct-customer-a",
+      sessionTitle: "客户 A",
+      sender: "客户 A",
+      content: "最早的一条命中",
+    },
+    {
+      time: 1_796_000_200,
+      sessionId: "会话 4",
+      sessionIdRaw: "",
+      sessionTitle: "",
+      sender: "未知",
+      content: "没有会话标识的行不占窗口",
+    },
+    {
+      time: 1_796_000_500,
+      sessionId: "产品交流群",
+      sessionIdRaw: "group-product",
+      sessionTitle: "产品交流群",
+      sender: "客户 B",
+      content: "最新的一条命中",
+    },
+    {
+      time: 1_796_000_400,
+      sessionId: "客户 C",
+      sessionIdRaw: "direct-customer-c",
+      sessionTitle: "客户 C",
+      sender: "客户 C",
+      content: "次新的一条命中",
+    },
+    {
+      time: 1_796_000_300,
+      sessionId: "客户 D",
+      sessionIdRaw: "direct-customer-d",
+      sessionTitle: "客户 D",
+      sender: "客户 D",
+      content: "第三条命中",
+    },
+  ];
+  const { handler, calls } = await connectedMessageSearchHandler({ rows });
+  const capped = toolPayload(
+    await handler.handle({
+      method: "tools.search_messages",
+      params: { query: "货", limit: 2 },
+    }),
+  );
+  assert.deepEqual(
+    capped.messages.map((message) => message.sessionId),
+    ["group-product", "direct-customer-c"],
+  );
+  assert.deepEqual(
+    capped.messages.map((message) => message.createdAt),
+    [1_796_000_500_000, 1_796_000_400_000],
+  );
+
+  const full = toolPayload(
+    await handler.handle({
+      method: "tools.search_messages",
+      params: { query: "货", limit: 20 },
+    }),
+  );
+  assert.deepEqual(
+    full.messages.map((message) => message.createdAt),
+    [1_796_000_500_000, 1_796_000_400_000, 1_796_000_300_000, 1_796_000_100_000],
+  );
+  assert.deepEqual(calls.searchMessages, [
+    ["货", 2],
+    ["货", 20],
+  ]);
+});
+
+test("returns an empty message-search tool text for an empty query without reading", async () => {
+  const { handler, calls } = await connectedMessageSearchHandler();
+  const payload = toolPayload(
+    await handler.handle({
+      method: "tools.search_messages",
+      params: { query: "   ", limit: 5 },
+    }),
+  );
+  assert.deepEqual(payload, { messages: [], truncated: false });
+  assert.deepEqual(calls.searchMessages, []);
+  assert.equal(calls.hasMessageFts, 0);
+  assert.equal(calls.preflight, 0);
+});
+
+test("clamps message-search tool limits and slices the query at 200 characters", async () => {
+  const { handler, calls } = await connectedMessageSearchHandler();
+  for (const params of [
+    { query: "货" },
+    { query: "货", limit: 999 },
+    { query: "货", limit: 0 },
+    { query: "货", limit: 3 },
+  ]) {
+    const page = await handler.handle({ method: "tools.search_messages", params });
+    assert.equal(page.ok, true, JSON.stringify(page));
+  }
+  const overlong = `${"搜".repeat(TOOL_QUERY_MAX + 50)}`;
+  const sliced = await handler.handle({
+    method: "tools.search_messages",
+    params: { query: `  ${overlong}  ` },
+  });
+  assert.equal(sliced.ok, true, JSON.stringify(sliced));
+  assert.deepEqual(calls.searchMessages, [
+    ["货", TOOL_SEARCH_LIMIT_DEFAULT],
+    ["货", TOOL_SEARCH_LIMIT_MAX],
+    ["货", 1],
+    ["货", 3],
+    ["搜".repeat(TOOL_QUERY_MAX), TOOL_SEARCH_LIMIT_DEFAULT],
+  ]);
+});
+
+test("reports a missing message-search index on the search tool", async () => {
+  const { handler, calls } = await connectedMessageSearchHandler({ hasMessageFts: false });
+  const result = await handler.handle({
+    method: "tools.search_messages",
+    params: { query: "货" },
+  });
+  assert.equal(result.ok, false);
+  assert.equal(result.error.code, "WECHAT_INDEX_NOT_READY");
+  // The hint stays generic: no database path or file name reaches the model.
+  assert.equal(JSON.stringify(result).includes("message_fts.db"), false);
+  assert.deepEqual(calls.searchMessages, []);
+});
+
+test("reports an undecryptable message-search index without searching on the search tool", async () => {
+  const { handler, calls } = await connectedMessageSearchHandler({
+    preflight: messageSearchPreflight({ invalid: ["message/message_fts.db"] }),
+  });
+  const result = await handler.handle({
+    method: "tools.search_messages",
+    params: { query: "货" },
+  });
+  assert.equal(result.ok, false);
+  assert.equal(result.error.code, "WECHAT_INDEX_NOT_READY");
+  assert.equal(JSON.stringify(result).includes("message_fts.db"), false);
+  assert.equal(calls.hasMessageFts, 0);
+  assert.deepEqual(calls.searchMessages, []);
+});
+
+test("mirrors the message-key preflight on the search tool", async () => {
+  const invalid = await connectedMessageSearchHandler({
+    preflight: messageSearchPreflight({
+      requiredMessage: false,
+      invalid: ["message/message_0.db"],
+    }),
+  });
+  const invalidResult = await invalid.handler.handle({
+    method: "tools.search_messages",
+    params: { query: "货" },
+  });
+  assert.equal(invalidResult.ok, false);
+  assert.equal(invalidResult.error.code, "WECHAT_KEY_INVALID");
+  assert.equal(invalid.calls.hasMessageFts, 0);
+  assert.deepEqual(invalid.calls.searchMessages, []);
+
+  const partial = await connectedMessageSearchHandler({
+    preflight: messageSearchPreflight({
+      requiredMessage: false,
+      missing: ["message/message_0.db"],
+    }),
+  });
+  const partialResult = await partial.handler.handle({
+    method: "tools.search_messages",
+    params: { query: "货" },
+  });
+  assert.equal(partialResult.ok, false);
+  assert.equal(partialResult.error.code, "WECHAT_KEY_PARTIAL");
+  assert.equal(partial.calls.hasMessageFts, 0);
+  assert.deepEqual(partial.calls.searchMessages, []);
+});
+
+test("maps message-search adapter failures to stable errors without details", async () => {
+  const failingFts = fakeReal({
+    preflight: messageSearchPreflight,
+    async hasMessageFts() {
+      const error = new Error("cannot open /tmp/wechat-account/message/message_fts.db");
+      error.code = "WECHAT_DB_BUSY";
+      throw error;
+    },
+  });
+  const ftsHandler = createHandler({ realFactory: () => failingFts.instance });
+  await ftsHandler.handle({ method: "connection.connect", params: connectionPayload() });
+  const ftsResult = await ftsHandler.handle({
+    method: "tools.search_messages",
+    params: { query: "货" },
+  });
+  assert.equal(ftsResult.ok, false);
+  assert.equal(ftsResult.error.code, "WECHAT_DB_BUSY");
+  assert.equal(JSON.stringify(ftsResult).includes("/tmp/wechat-account"), false);
+
+  const failingSearch = fakeReal({
+    preflight: messageSearchPreflight,
+    async hasMessageFts() {
+      return true;
+    },
+    async searchMessages() {
+      const error = new Error(
+        "raw sqlite detail at /tmp/wechat-account/message/message_0.db",
+      );
+      error.code = "WECHAT_DB_BUSY";
+      throw error;
+    },
+  });
+  const searchHandler = createHandler({ realFactory: () => failingSearch.instance });
+  await searchHandler.handle({ method: "connection.connect", params: connectionPayload() });
+  const searchResult = await searchHandler.handle({
+    method: "tools.search_messages",
+    params: { query: "货" },
+  });
+  assert.equal(searchResult.ok, false);
+  assert.equal(searchResult.error.code, "WECHAT_DB_BUSY");
+  assert.equal(searchResult.error.message, "WeChat data could not be read");
+  assert.equal(JSON.stringify(searchResult).includes("raw sqlite detail"), false);
+});
+
+test("serves fixture message-search tool hits with session titles", async () => {
+  const handler = createHandler();
+  await handler.handle({ method: "connection.connect", params: { fixture: true } });
+  const payload = toolPayload(
+    await handler.handle({
+      method: "tools.search_messages",
+      params: { query: "货", limit: 20 },
+    }),
+  );
+  assert.deepEqual(payload, {
+    messages: [
+      {
+        sessionId: "group-product",
+        sessionTitle: "产品交流群",
+        sender: "客服",
+        text: "有货，今天可以发。",
+        createdAt: 1_796_000_200_000,
+      },
+      {
+        sessionId: "group-product",
+        sessionTitle: "产品交流群",
+        sender: "客户 A",
+        text: "这个型号还有货吗？",
+        createdAt: 1_796_000_100_000,
+      },
+    ],
+    truncated: false,
+  });
+
+  const capped = toolPayload(
+    await handler.handle({
+      method: "tools.search_messages",
+      params: { query: "货", limit: 1 },
+    }),
+  );
+  assert.equal(capped.messages.length, 1);
+  assert.equal(capped.messages[0].createdAt, 1_796_000_200_000);
+
+  const blank = toolPayload(
+    await handler.handle({
+      method: "tools.search_messages",
+      params: { query: "  " },
+    }),
+  );
+  assert.deepEqual(blank, { messages: [], truncated: false });
+});
+
+test("caps message-search tool text at 64 KiB with deliveredCount", async () => {
+  const rows = Array.from({ length: TOOL_SEARCH_LIMIT_MAX }, (_, index) => ({
+    time: 1_796_000_000 + index,
+    sessionId: "展示名",
+    sessionIdRaw: `direct-${index}`,
+    sessionTitle: "题".repeat(4000),
+    sender: "sender",
+    content: "x".repeat(300),
+  }));
+  const { handler } = await connectedMessageSearchHandler({ rows });
+  const result = await handler.handle({
+    method: "tools.search_messages",
+    params: { query: "x", limit: TOOL_SEARCH_LIMIT_MAX },
+  });
+  assert.equal(result.ok, true, JSON.stringify(result));
+  assert.ok(Buffer.byteLength(result.data.text, "utf8") <= TOOL_TEXT_CAP_BYTES);
+  const payload = JSON.parse(result.data.text);
+  assert.equal(payload.truncated, true);
+  assert.ok(payload.deliveredCount > 0);
+  assert.ok(payload.deliveredCount < TOOL_SEARCH_LIMIT_MAX);
+  assert.equal(payload.messages.length, payload.deliveredCount);
+  // Newest hits survive the cap and every snippet stays bounded.
+  assert.equal(payload.messages[0].createdAt, 1_796_000_019_000);
+  assert.ok(payload.messages.every((message) => message.text.length <= TOOL_SNIPPET_MAX));
 });

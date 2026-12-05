@@ -23,6 +23,11 @@ const TOOL_MESSAGE_LIMIT_DEFAULT = 20;
 const TOOL_MESSAGE_LIMIT_MAX = 50;
 const TOOL_TITLE_MAX = 200;
 const TOOL_MESSAGE_TEXT_MAX = 2000;
+const TOOL_CONTACT_LIMIT_DEFAULT = 20;
+const TOOL_CONTACT_LIMIT_MAX = 50;
+const TOOL_SEARCH_LIMIT_DEFAULT = 10;
+const TOOL_SEARCH_LIMIT_MAX = 20;
+const TOOL_QUERY_MAX = 200;
 const SESSION_SEARCH_SCAN_MAX = 500;
 const MESSAGE_SEARCH_LIMIT_DEFAULT = 20;
 const MESSAGE_SEARCH_LIMIT_MAX = 50;
@@ -709,6 +714,154 @@ function createHandler({
     return { ok: true, data: { text } };
   }
 
+  /**
+   * Bounded contact tool page: map the raw rows to `{id, title, remark?}`,
+   * filter by the query across the display fields, then cap. Contact preflight
+   * mirrors `contacts.list`; fixture mode serves synthetic rows and no
+   * coverage.
+   */
+  async function toolListContacts(params) {
+    const query = truncateText(String(params.query ?? "").trim(), TOOL_QUERY_MAX).toLowerCase();
+    const limit = clampToolLimit(
+      params.limit,
+      TOOL_CONTACT_LIMIT_DEFAULT,
+      TOOL_CONTACT_LIMIT_MAX,
+    );
+    let rows;
+    if (!real) {
+      rows = FIXTURE_CONTACTS;
+    } else {
+      const preflight = real.preflight();
+      if (!preflight.required.contact) {
+        const contactInvalid = preflight.invalid.includes("contact/contact.db");
+        return fail(
+          contactInvalid ? "WECHAT_KEY_INVALID" : "WECHAT_KEY_PARTIAL",
+          "contact database keys are not verified",
+        );
+      }
+      try {
+        rows = await real.listContacts();
+      } catch (error) {
+        return toolError(error, "WeChat contacts could not be read");
+      }
+    }
+    const contacts = rows
+      .map(mapContact)
+      .filter((contact) => contact && contactMatches(contact, query))
+      .slice(0, limit)
+      .map((contact) => ({
+        id: contact.id,
+        title: contact.displayName,
+        ...(contact.remark ? { remark: contact.remark } : {}),
+      }));
+    const coveragePayload = toolCoverage();
+    const text = boundToolText((count, capped) => {
+      const payload = { contacts: contacts.slice(0, count) };
+      if (coveragePayload) payload.coverage = coveragePayload;
+      payload.truncated = capped;
+      if (capped) payload.deliveredCount = count;
+      return payload;
+    }, contacts.length);
+    return { ok: true, data: { text } };
+  }
+
+  /**
+   * Bounded message-body search tool page over WeChat's FTS index only. A
+   * missing or undecryptable index is the stable `WECHAT_INDEX_NOT_READY`
+   * hint; each hit keeps the raw session id so the model can open the thread
+   * with the messages tool.
+   */
+  async function toolSearchMessages(params) {
+    const query = truncateText(String(params.query ?? "").trim(), TOOL_QUERY_MAX);
+    if (!query) {
+      return { ok: true, data: { text: JSON.stringify({ messages: [], truncated: false }) } };
+    }
+    const limit = clampToolLimit(
+      params.limit,
+      TOOL_SEARCH_LIMIT_DEFAULT,
+      TOOL_SEARCH_LIMIT_MAX,
+    );
+    let hits;
+    if (!real) {
+      const lowered = query.toLowerCase();
+      const titles = new Map(FIXTURE_SESSIONS.map(([id, title]) => [id, title]));
+      hits = FIXTURE_MESSAGES.filter((message) =>
+        String(message[4]).toLowerCase().includes(lowered),
+      )
+        // The fixture mirrors the real reader's contract: newest hits first,
+        // so the limit keeps the newest fixtures too.
+        .sort((a, b) => b[5] - a[5])
+        .slice(0, limit)
+        .map(([, sessionId, sender, , text, createdAt]) => ({
+          sessionId,
+          sessionTitle: titles.get(sessionId) ?? sessionId,
+          sender,
+          text: truncateText(text, MESSAGE_SEARCH_SNIPPET_MAX),
+          createdAt,
+        }));
+    } else {
+      const preflight = real.preflight();
+      if (!preflight.required.message) {
+        const messageInvalid = preflight.invalid.some((label) => label.startsWith("message/"));
+        return fail(
+          messageInvalid ? "WECHAT_KEY_INVALID" : "WECHAT_KEY_PARTIAL",
+          "message database keys are not verified",
+        );
+      }
+      // A present-but-undecryptable FTS database would make the reader throw;
+      // report the stable not-ready hint instead of a service failure.
+      const ftsIndexInvalid = preflight.invalid.some(
+        (label) => label === "message/message_fts.db" || label === "message_fts.db",
+      );
+      if (ftsIndexInvalid) {
+        return fail("WECHAT_INDEX_NOT_READY", "message search index is not available");
+      }
+      let hasFts;
+      try {
+        hasFts = await real.hasMessageFts();
+      } catch (error) {
+        return toolError(error, "message search index is not available");
+      }
+      if (!hasFts) {
+        return fail("WECHAT_INDEX_NOT_READY", "message search index is not available");
+      }
+      let rows;
+      try {
+        rows = await real.searchMessages(query, limit);
+      } catch (error) {
+        return toolError(error);
+      }
+      hits = rows
+        .map((row) => {
+          const seconds = Number(row.time ?? 0);
+          return {
+            sessionId: String(row.sessionIdRaw ?? ""),
+            sessionTitle: String(row.sessionTitle ?? ""),
+            sender: String(row.sender ?? ""),
+            text: truncateText(row.content, MESSAGE_SEARCH_SNIPPET_MAX),
+            createdAt: Number.isFinite(seconds) ? seconds * 1000 : 0,
+          };
+        })
+        // Rows without a raw session id cannot open a thread, so they never
+        // become hits.
+        .filter((hit) => hit.sessionId.length > 0)
+        // Each FTS content table is read oldest-first and the tables are
+        // concatenated, so order the merged window newest-first and keep the
+        // newest hits when the limit truncates.
+        .sort((a, b) => b.createdAt - a.createdAt)
+        .slice(0, limit);
+    }
+    const coveragePayload = toolCoverage();
+    const text = boundToolText((count, capped) => {
+      const payload = { messages: hits.slice(0, count) };
+      if (coveragePayload) payload.coverage = coveragePayload;
+      payload.truncated = capped;
+      if (capped) payload.deliveredCount = count;
+      return payload;
+    }, hits.length);
+    return { ok: true, data: { text } };
+  }
+
   async function toolGetMedia(params) {
     const mediaId = String(params.mediaId ?? "").trim();
     if (!mediaId) {
@@ -844,6 +997,10 @@ function createHandler({
         return toolListSessions(params);
       case "tools.get_messages":
         return toolGetMessages(params);
+      case "tools.list_contacts":
+        return toolListContacts(params);
+      case "tools.search_messages":
+        return toolSearchMessages(params);
       case "tools.get_media":
         return toolGetMedia(params);
       case "scope.status": {
