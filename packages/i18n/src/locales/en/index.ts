@@ -122,6 +122,11 @@ export const en = {
       selectBody: "Choose a conversation on the left to read its messages.",
       messageTimeUnknown: "Time unavailable",
       mediaPending: "Media preview is not available yet",
+      mediaLoadingImage: "Loading image…",
+      mediaLoadingVoice: "Loading voice…",
+      mediaImageAlt: "Image from {{sender}}",
+      mediaVoiceLabel: "Voice message from {{sender}}",
+      mediaRetry: "Retry",
     },
   },
   app: {

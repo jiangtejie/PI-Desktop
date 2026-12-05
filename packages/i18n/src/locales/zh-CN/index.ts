@@ -124,6 +124,11 @@ export const zhCN = {
       selectBody: "从左侧选择一个对话来查看消息。",
       messageTimeUnknown: "时间未知",
       mediaPending: "暂不支持媒体预览",
+      mediaLoadingImage: "正在加载图片…",
+      mediaLoadingVoice: "正在加载语音…",
+      mediaImageAlt: "来自 {{sender}} 的图片",
+      mediaVoiceLabel: "来自 {{sender}} 的语音消息",
+      mediaRetry: "重试",
     },
   },
   app: {
