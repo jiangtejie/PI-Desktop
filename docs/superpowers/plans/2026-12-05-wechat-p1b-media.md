@@ -495,7 +495,7 @@ Do not run the full Windows desktop suite or `verify:ui:*`. Record residuals: no
 - [ ] **Step 3: Commit**
 
 ```bash
-git add docs/spec/01-product/04-wechat-private-domain-assistant.md docs/superpowers/specs/2026-12-05-wechat-p1b-private-shell-design.md docs/superpowers/plans/2026-12-05-wechat-p1b-media.md
+git add docs/spec/01-product/04-wechat-private-domain-assistant.md docs/superpowers/specs/2026-12-05-wechat-p1b-private-domain-shell-design.md docs/superpowers/plans/2026-12-05-wechat-p1b-media.md
 git commit -m "docs(wechat): record the P1-B-4 media slice"
 ```
 

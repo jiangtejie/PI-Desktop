@@ -373,3 +373,8 @@ adds a new Electron protocol and a data-service method.
   kind as a badge, and no older-message loading or scroll preservation
   yet. Older-page loading and scroll preservation follow in a later
   slice; media playback stays in P1-B-4/P1-B-5.
+- 2026-12-05: P1-B-4 alignment. Section 8.1 now describes the shipped
+  per-row visibility arming, bounded image preview, accessible WAV
+  player, UI-level late-result cancellation, and unavailable/oversized
+  fallbacks. Video and file rows stay placeholders; video streaming
+  remains P1-B-5.
