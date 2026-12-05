@@ -7,6 +7,8 @@
 
 .private-domain-nav {
   display: flex;
+  /* A fixed column: squeezing the main pane must never compress the icons. */
+  flex: 0 0 72px;
   flex-direction: column;
   width: 72px;
   min-width: 72px;
@@ -65,6 +67,63 @@
   .private-domain-brand span {
     display: none;
   }
+}
+
+/*
+  Product titlebar — the product pages' chrome band. It reuses the legacy
+  `main-titlebar` drag contract (opaque band, drag region) and only adds the
+  leading brand return and the page label; window controls stay in
+  `WindowControls`.
+*/
+
+.product-titlebar {
+  justify-content: flex-start;
+  gap: 6px;
+}
+
+.product-titlebar-brand {
+  /* The band is pointer-events: none so it can stay one drag surface; the
+     brand return opts back in like every other titlebar control. */
+  pointer-events: auto;
+  -webkit-app-region: no-drag;
+  app-region: no-drag;
+}
+
+.product-titlebar-title {
+  color: var(--ds-text-secondary);
+  font-size: var(--text-sm);
+  font-weight: var(--font-weight-medium);
+  letter-spacing: var(--tracking-tight);
+}
+
+.product-titlebar .window-chrome-drag {
+  align-self: stretch;
+  flex: 1;
+}
+
+/*
+  More popover — the rail's overflow menu. It paints on the sidebar surface
+  like the rail it belongs to and sits above the main pane.
+*/
+
+.private-domain-more-menu {
+  position: absolute;
+  bottom: 64px;
+  left: 80px;
+  z-index: 60;
+  display: flex;
+  min-width: 168px;
+  flex-direction: column;
+  padding: 6px;
+  gap: 2px;
+  border: 1px solid var(--ds-border-default);
+  border-radius: var(--radius-md);
+  background: var(--ds-bg-sidebar);
+  box-shadow: var(--ds-shadow-dialog);
+}
+
+.private-domain-more-menu .btn {
+  justify-content: flex-start;
 }
 
 /*

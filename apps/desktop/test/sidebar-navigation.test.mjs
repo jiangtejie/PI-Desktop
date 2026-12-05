@@ -55,14 +55,14 @@ test("home sidebar exposes only the supported destination entries", async () => 
   assert.doesNotMatch(sidebarSource + navigationSource, /t\("nav\.scheduled"\)/);
 });
 
-test("sidebar brand returns to the chat home", () => {
+test("sidebar brand returns to the Conversations product home", () => {
   const brandButton = sidebarSource.match(
     /<TooltipButton\s+type="button"\s+className="brand no-drag"[\s\S]*?<\/TooltipButton>/,
   )?.[0] ?? "";
 
   assert.match(brandButton, /data-nav="home"/);
   assert.match(brandButton, /ariaLabel=\{t\("nav\.home"\)\}/);
-  assert.match(brandButton, /onClick=\{\(\) => setPage\("chat"\)\}/);
+  assert.match(brandButton, /onClick=\{\(\) => setPage\("conversations"\)\}/);
   assert.match(brandButton, /<BrandLogo size=\{20\}/);
   assert.match(brandButton, /t\("app\.shellName"\)/);
 });

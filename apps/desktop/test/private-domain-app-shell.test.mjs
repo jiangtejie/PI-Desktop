@@ -1,0 +1,156 @@
+/**
+ * Private-domain shell integration.
+ *
+ * AppShell decides between the product rail (Conversations, Monitor,
+ * Customers, Data) and the legacy PI session sidebar. AppShell itself owns
+ * runtime hooks and cannot be server-rendered, so the route split is pinned as
+ * a source contract; the two new presentational pieces (ProductTitlebar,
+ * MoreMenu) render through the real Vite SSR graph, like the rail.
+ */
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import test from "node:test";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { createInstance } from "i18next";
+import { I18nextProvider } from "react-i18next";
+import { catalogs } from "@pi-desktop/i18n";
+import { createServer } from "vite";
+import { fileURLToPath } from "node:url";
+
+const ROOT = fileURLToPath(new URL("..", import.meta.url));
+
+const appShell = await readFile(
+  new URL("../src/features/app/AppShell.tsx", import.meta.url),
+  "utf8",
+);
+const sidebar = await readFile(
+  new URL("../src/components/Sidebar.tsx", import.meta.url),
+  "utf8",
+);
+
+// The titlebar renders the real BrandLogo, which reads the theme off the
+// document during render. Server rendering runs no effects: what these tests
+// see is the first frame of the mount, before any tooltip timer exists.
+const previousDocument = globalThis.document;
+globalThis.document = { documentElement: { dataset: {} } };
+test.after(() => {
+  globalThis.document = previousDocument;
+});
+
+async function withShell(run) {
+  const server = await createServer({
+    root: ROOT,
+    configFile: false,
+    logLevel: "silent",
+    server: { middlewareMode: true, hmr: false, ws: false },
+    esbuild: { jsx: "automatic" },
+    appType: "custom",
+    optimizeDeps: { noDiscovery: true, include: [] },
+  });
+  try {
+    const { ProductTitlebar } = await server.ssrLoadModule(
+      "/src/features/wechat/shell/ProductTitlebar.tsx",
+    );
+    const { MoreMenu } = await server.ssrLoadModule(
+      "/src/features/wechat/shell/MoreMenu.tsx",
+    );
+    const i18n = createInstance();
+    await i18n.init({ lng: "en", resources: { en: { translation: catalogs.en } } });
+    const render = (Component, props = {}) =>
+      renderToStaticMarkup(
+        createElement(I18nextProvider, { i18n }, createElement(Component, props)),
+      );
+    return await run({ render, ProductTitlebar, MoreMenu });
+  } finally {
+    await server.close();
+  }
+}
+
+const noop = () => undefined;
+
+test("AppShell separates the product rail from the More shell", () => {
+  assert.match(appShell, /import \{ PrivateDomainNav \} from "\.\.\/wechat\/shell\/PrivateDomainNav"/);
+  assert.match(appShell, /import \{ ProductTitlebar \} from "\.\.\/wechat\/shell\/ProductTitlebar"/);
+  assert.match(appShell, /import \{ MoreMenu \} from "\.\.\/wechat\/shell\/MoreMenu"/);
+  assert.match(appShell, /import \{ ConversationsSurface \} from "\.\.\/wechat\/conversations\/ConversationsSurface"/);
+  assert.match(appShell, /import \{ isPrivateDomainPage \} from "\.\.\/\.\.\/lib\/private-domain-pages"/);
+  assert.match(appShell, /const productPage = isPrivateDomainPage\(page\);/);
+
+  // The rail replaces the PI session sidebar for product pages; a product
+  // page never mounts the Sidebar, so the rail's and the footer's
+  // `data-nav="settings"` hooks can never be on screen at once.
+  assert.match(appShell, /\{productPage \? \(\s*<PrivateDomainNav/);
+  assert.match(
+    appShell,
+    /\{!productPage && \(!sidebarCollapsed \|\| sidebarExiting\) \? \(\s*<Sidebar/,
+  );
+});
+
+test("product pages route to the Conversations surface and the placeholders", () => {
+  assert.match(appShell, /import \{ MonitorPlaceholder \} from "\.\.\/wechat\/placeholders\/MonitorPlaceholder"/);
+  assert.match(appShell, /import \{ CustomersPlaceholder \} from "\.\.\/wechat\/placeholders\/CustomersPlaceholder"/);
+  assert.match(appShell, /import \{ DataPlaceholder \} from "\.\.\/wechat\/placeholders\/DataPlaceholder"/);
+
+  assert.match(appShell, /page === "conversations" \? \(\s*<ConversationsSurface \/>/);
+  assert.match(appShell, /page === "monitor" \? \(\s*<MonitorPlaceholder \/>/);
+  assert.match(appShell, /page === "customers" \? \(\s*<CustomersPlaceholder \/>/);
+  assert.match(appShell, /: \(\s*<DataPlaceholder \/>/);
+
+  // The More destinations keep their legacy routes and the lazily loaded
+  // chat surface.
+  assert.match(appShell, /page === "scheduled" \?/);
+  assert.match(appShell, /page === "plugins" \?/);
+  assert.match(appShell, /page === "pluginView" \?/);
+  assert.match(appShell, /<ChatSurface visible=\{page === "chat"\} \/>/);
+});
+
+test("More opens the existing PI destinations and the brand returns to Conversations", () => {
+  assert.match(appShell, /\{productPage && moreOpen \? \(\s*<MoreMenu/);
+  assert.match(appShell, /onNavigate=\{\(target\) => setPage\(target\)\}/);
+  assert.match(appShell, /onMore=\{\(\) => setMoreOpen\(\(open\) => !open\)\}/);
+  assert.match(
+    appShell,
+    /onReturnToConversations=\{\(\) => setPage\("conversations"\)\}/,
+  );
+  // The legacy Sidebar brand is the way back from the More destinations.
+  assert.match(sidebar, /data-nav="home"[\s\S]*?onClick=\{\(\) => setPage\("conversations"\)\}/);
+
+  // Window chrome, overlays, and search stay shell-level on every route.
+  assert.match(appShell, /<WindowControls \/>/);
+  assert.match(appShell, /<AppOverlayHost active=\{!showSplash\} \/>/);
+  assert.match(appShell, /<SearchDialog open=\{searchOpen\}/);
+});
+
+test("the product titlebar shows the page label with a branded return", async () => {
+  await withShell(({ render, ProductTitlebar }) => {
+    const html = render(ProductTitlebar, {
+      page: "monitor",
+      onReturnToConversations: noop,
+    });
+    assert.match(html, /class="main-titlebar product-titlebar"/);
+    assert.match(html, /data-nav="product-home"/);
+    assert.match(html, /aria-label="Conversations"/);
+    assert.match(html, /class="product-titlebar-title"[^>]*>Monitor</);
+    assert.match(html, /class="window-chrome-drag"/);
+    // Window controls stay in WindowControls; the product bar never copies
+    // them.
+    assert.doesNotMatch(html, /window-controls|Minimize|Maximize/);
+  });
+});
+
+test("More lists the PI destinations and Settings in one menu", async () => {
+  await withShell(({ render, MoreMenu }) => {
+    const html = render(MoreMenu, {
+      onNavigate: noop,
+      onOpenSettings: noop,
+      onClose: noop,
+    });
+    assert.match(html, /class="private-domain-more-menu"[^>]*role="menu"/);
+    assert.match(html, /aria-label="More"/);
+    const items = [...html.matchAll(/role="menuitem"[^>]*>([^<]+)</g)].map(
+      (match) => match[1],
+    );
+    assert.deepEqual(items, ["Assistant", "Scheduled", "Plugins", "Settings"]);
+  });
+});

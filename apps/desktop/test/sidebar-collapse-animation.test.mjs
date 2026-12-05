@@ -23,7 +23,12 @@ test("the sidebar forwards collapse-animation props to the aside element", () =>
 });
 
 test("collapsing keeps the sidebar mounted until its exit animation ends", () => {
-  assert.match(appSource, /!sidebarCollapsed \|\| sidebarExiting \?/);
+  // Product pages own the rail instead of the sidebar; the More routes keep
+  // the dock's exit-animation mount condition unchanged.
+  assert.match(
+    appSource,
+    /!productPage && \(!sidebarCollapsed \|\| sidebarExiting\) \?/,
+  );
   assert.match(appSource, /className=\{cx\(sidebarEntering && "is-entering", sidebarExiting && "is-exiting"\)\}/);
   assert.match(appSource, /onAnimationEnd=\{handleSidebarAnimationEnd\}/);
   assert.match(appSource, /event\.target !== event\.currentTarget/);
