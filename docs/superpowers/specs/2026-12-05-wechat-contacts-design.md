@@ -117,7 +117,12 @@ Request:
     `aria-busy` while a query loads;
   - semantic list of contacts: display name, secondary remark/nickname/
     username line; no contact is selectable in D1;
-  - empty state distinguishes "no contacts" from "no matches".
+  - empty state distinguishes "no contacts" from "no matches" under a
+    clean read (a failure with no rows shows only the notice), and the
+    variant follows the loaded query rather than the field text.
+  - browsing is capped at the service's 500-row page while narrower
+    results come only from the service-side search query; D1 has no
+    pagination (`nextCursor` stays null).
 - The page re-reads after Settings closes (same transition pattern as
   Conversations), so a reconnect or account change does not leave
   stale contacts.

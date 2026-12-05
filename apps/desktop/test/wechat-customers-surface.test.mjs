@@ -5,9 +5,12 @@
  * takes the local search text and one `ContactsState` and renders the header,
  * search field, the shared coverage banner, the shared failure notice, and the
  * list/empty/loading body, so every combined state is reachable without the
- * preload bridge or the controller. Server rendering runs no effects, so the
- * debounce and the Settings-close reload are pinned as explicit source checks
- * where the contract is an event wiring, and this file says so.
+ * preload bridge or the controller. The body keeps failure and emptiness
+ * apart: an error with no rows shows only the notice, and the empty variant
+ * follows the loaded query rather than the field text. Server rendering runs
+ * no effects, so the debounce and the Settings-close reload are pinned as
+ * explicit source checks where the contract is an event wiring, and this file
+ * says so.
  *
  * `customersSurfaceView` and `CustomersGateView` cover the connection gates —
  * including the failed first status read, which keeps the shared notice and
@@ -165,7 +168,8 @@ test("contact rows render the display name and the secondary line in source orde
     assert.equal(rows.length, 3, "every contact row renders");
     assert.match(rows[0], /Alpha/);
     assert.match(rows[0], /Al/, "the nickname is part of the secondary line");
-    assert.match(rows[0], /@wxid_alpha/, "the username is prefixed with @");
+    assert.match(rows[0], /wxid_alpha/, "the username renders raw");
+    assert.doesNotMatch(rows[0], /@wxid_alpha/, "the username is not dressed as a handle");
     assert.match(rows[1], /Gamma/);
     assert.match(rows[1], /Gamma Remark/);
     assert.match(rows[1], /Gam/);
@@ -182,6 +186,28 @@ test("contact rows render the display name and the secondary line in source orde
   });
 });
 
+test("group and official ids render raw, not as chat handles", async () => {
+  await withCustomersModules(({ render, CustomersView }) => {
+    const html = render(
+      CustomersView,
+      viewProps(
+        contactsState({
+          contacts: [
+            { id: "123@chatroom", username: "123@chatroom", displayName: "Project group" },
+            { id: "gh_abcdef", username: "gh_abcdef", displayName: "Example official" },
+          ],
+        }),
+      ),
+    );
+    const list = html.match(/<ul class="customers-list"[\s\S]*?<\/ul>/)?.[0] ?? "";
+    assert.ok(list, "the directory is one semantic list");
+    assert.match(list, /123@chatroom/, "a group id keeps its own @ separator");
+    assert.doesNotMatch(list, /@123@chatroom/, "the group id gets no second, leading @");
+    assert.match(list, /gh_abcdef/, "an official id renders as-is");
+    assert.doesNotMatch(list, /@gh_abcdef/, "the official id gets no handle prefix");
+  });
+});
+
 test("an empty directory distinguishes no contacts from no matches", async () => {
   await withCustomersModules(({ render, CustomersView }) => {
     const empty = render(CustomersView, viewProps(contactsState()));
@@ -194,12 +220,39 @@ test("an empty directory distinguishes no contacts from no matches", async () =>
       "the empty heading is an h2 under the page h1",
     );
 
-    const noMatch = render(CustomersView, viewProps(contactsState(), "wang"));
+    const noMatch = render(
+      CustomersView,
+      viewProps(contactsState({ query: "wang" }), "wang"),
+    );
     assert.match(noMatch, /No matching contacts/);
     assert.match(noMatch, /Try a different name, remark, or WeChat ID\./);
     assert.doesNotMatch(noMatch, /No contacts yet/);
     assert.doesNotMatch(noMatch, /Contacts from the connected WeChat account/);
     assert.match(noMatch, /<h2>No matching contacts<\/h2>/);
+  });
+});
+
+test("the empty variant follows the loaded query, not the field text", async () => {
+  await withCustomersModules(({ render, CustomersView }) => {
+    // The field is cleared, but the rows on screen still belong to the
+    // previous search: the no-match copy must not flip to "No contacts yet"
+    // while the empty query is still pending (or if it is never sent).
+    const cleared = render(
+      CustomersView,
+      viewProps(contactsState({ query: "wang" }), ""),
+    );
+    assert.match(cleared, /<input[^>]*value=""/, "the field shows the cleared text");
+    assert.match(cleared, /No matching contacts/);
+    assert.doesNotMatch(cleared, /No contacts yet/);
+
+    // A non-empty field whose loaded query is still the empty browse keeps
+    // the directory copy until that search actually answers.
+    const typing = render(
+      CustomersView,
+      viewProps(contactsState({ query: "" }), "wang"),
+    );
+    assert.match(typing, /No contacts yet/);
+    assert.doesNotMatch(typing, /No matching contacts/);
   });
 });
 
@@ -246,6 +299,32 @@ test("a failed read keeps its stable code and offers Retry above the rows", asyn
   });
 });
 
+test("a failed first read with no rows shows only the error notice", async () => {
+  await withCustomersModules(({ render, CustomersView }) => {
+    // The first contact read failed and retained nothing: the page must not
+    // read as an empty directory underneath the notice, for the browse query
+    // or for a search query.
+    for (const query of ["", "wang"]) {
+      const html = render(
+        CustomersView,
+        viewProps(contactsState({ errorCode: "WECHAT_KEY_PARTIAL", query }), query),
+      );
+      assert.equal((html.match(/role="alert"/g) ?? []).length, 1, `one notice for "${query}"`);
+      assert.match(html, /<code>WECHAT_KEY_PARTIAL<\/code>/);
+      assert.match(html, /Only some databases could be decrypted/);
+      assert.match(html, /<button[^>]*>[\s\S]*?Retry<\/button>/, "the notice offers Retry");
+      assert.doesNotMatch(html, /class="customers-empty"/, "no empty card under the failure");
+      assert.doesNotMatch(html, /No contacts yet/);
+      assert.doesNotMatch(
+        html,
+        /Contacts from the connected WeChat account will appear here\./,
+      );
+      assert.doesNotMatch(html, /No matching contacts/);
+      assert.doesNotMatch(html, /private-domain-loading/);
+    }
+  });
+});
+
 test("a query load keeps the retained rows and marks the list busy", async () => {
   await withCustomersModules(({ render, CustomersView }) => {
     const busy = render(
@@ -280,6 +359,15 @@ test("the loading body only appears when there is nothing to retain", async () =
     assert.match(html, /<div class="private-domain-loading" role="status">Loading contacts…<\/div>/);
     assert.doesNotMatch(html, /No contacts yet/, "loading never reads as an empty directory");
     assert.doesNotMatch(html, /class="customers-list"/);
+
+    // A pending search with no retained rows is a load, not a no-match
+    // result: the previous answer already has its empty copy.
+    const searching = render(
+      CustomersView,
+      viewProps(contactsState({ loading: true, query: "wang" }), "wang"),
+    );
+    assert.match(searching, /Loading contacts…/);
+    assert.doesNotMatch(searching, /No matching contacts/);
   });
 });
 
@@ -374,6 +462,11 @@ test("the gate view renders the loading status and the connect card", async () =
       onRetry: () => undefined,
     });
     assert.match(connect, /Connect WeChat first/);
+    assert.match(
+      connect,
+      /<h1>Connect WeChat first<\/h1>/,
+      "the gate card carries the page's h1, not a detached h2",
+    );
     assert.match(connect, /Open Conversations to connect your WeChat account\./);
     assert.match(
       connect,

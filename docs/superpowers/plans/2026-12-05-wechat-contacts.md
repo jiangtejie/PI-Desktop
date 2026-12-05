@@ -341,26 +341,29 @@ customers: {
   emptyBody: "Contacts from the connected WeChat account will appear here.",
   emptySearchTitle: "No matching contacts",
   emptySearchBody: "Try a different name, remark, or WeChat ID.",
-  retry: "Retry",
   connectTitle: "Connect WeChat first",
   connectBody: "Open Conversations to connect your WeChat account.",
   connectAction: "Go to Conversations",
 }
 ```
+The page has no bespoke retry key: Retry is the shared
+`wechat.error.retry` label rendered inside `WechatActionErrorNotice`.
 zh-CN: `客户`, `已连接账号的只读微信联系人。`, `搜索联系人`,
 `搜索联系人`, `正在加载联系人…`, `还没有联系人`,
 `已连接微信账号的联系人会显示在这里。`, `没有匹配的联系人`,
-`试试其他姓名、备注或微信号。`, `重试`, `请先连接微信`,
+`试试其他姓名、备注或微信号。`, `请先连接微信`,
 `打开“对话”连接你的微信账号。`, `前往对话`.
-zh-TW equivalent with 客戶/連線/聯絡人/載入/重試/開啟「對話」.
+zh-TW equivalent with 客戶/連線/聯絡人/載入/開啟「對話」.
 
 - [ ] **Step 2: Write the failing SSR tests**
 
 `CustomersView` with `en` i18n:
 - loading with no rows → loading copy, `role="status"`;
-- rows render display name plus remark/nickname/`@username`, in order;
-- empty (no query) → empty title/body; empty with a query → no-match
-  title/body;
+- rows render display name plus remark/nickname/username (raw, no `@`
+  prefix), in order;
+- empty (no query) → empty title/body; empty with a loaded search
+  query → no-match title/body; a failed read with no rows → the error
+  notice only, never the empty copy;
 - partial coverage → the shared notice;
 - error → stable code + Retry;
 - search input label/placeholder and value;

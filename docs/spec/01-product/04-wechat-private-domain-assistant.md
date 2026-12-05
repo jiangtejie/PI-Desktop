@@ -444,18 +444,20 @@ Do not reuse:
   The renderer receives only
   `{id, username, displayName, remark?, nickname?, alias?}` summaries —
   no description, avatar URL, database path, key material, or raw row.
-  Search is server-side and debounced at 200 ms. The page reuses the
-  Conversations connection flow (loading / connect card / ready)
-  through a framework-free contacts controller that runs the connect
-  edge first, keeps the previous rows visible while a newer query
-  loads and when a read fails (stable code plus Retry), and ignores the
-  answers of superseded queries and disposed controllers. The
-  configured directory has loading, empty, no-match, partial-coverage,
-  and error states, and re-reads after Settings closes so a reconnect
-  or account change never leaves stale contacts. No contact writes,
-  avatars, contact detail, Moments, model-facing contacts tool, or
-  message/session search and FTS exist in this slice; those follow as
-  later slices. Six non-zh locales (de, es, fr, ko, pt-BR, tr) currently
+  Search is server-side and debounced at 200 ms, and browsing without a
+  query is silently capped at that 500-row page; D1 has no pagination,
+  so a narrower result comes only from the service-side search. The
+  page reuses the Conversations connection flow (loading / connect card
+  / ready) through a framework-free contacts controller that runs the
+  connect edge first, keeps the previous rows visible while a newer
+  query loads and when a read fails (stable code plus Retry), and
+  ignores the answers of superseded queries and disposed controllers.
+  The configured directory has loading, empty, no-match,
+  partial-coverage, and error states, and re-reads after Settings
+  closes so a reconnect or account change never leaves stale contacts.
+  No contact writes, avatars, contact detail, Moments, model-facing
+  contacts tool, or message/session search and FTS exist in this slice;
+  those follow as later slices. Six non-zh locales (de, es, fr, ko, pt-BR, tr) currently
   carry English copy for the new customers keys; translation is a
   recorded deferred minor.
 - 2026-12-06: Conversations session search implemented. The Conversations

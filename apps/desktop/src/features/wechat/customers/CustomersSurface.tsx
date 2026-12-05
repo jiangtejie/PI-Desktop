@@ -8,8 +8,8 @@
  * notice of a failed first status read, or the connect card, and
  * `CustomersView` is the presentational SSR seam for the configured page — the
  * header, the search field, the shared coverage banner, the shared failure
- * notice, and the list/empty/loading body, driven only by the local query text
- * and one `ContactsState`.
+ * notice, and the list/empty/loading body, driven by one `ContactsState`; the
+ * field text only drives the input, never the empty copy.
  *
  * `CustomersSurface` owns the connection flow exactly like Conversations and
  * re-reads it when the Settings overlay closes, because Settings -> WeChat can
@@ -108,7 +108,7 @@ export function CustomersGateView({
   return (
     <div className="customers-connect">
       <Panel className="customers-connect-card">
-        <h2 className="customers-connect-title">{t("privateDomain.customers.connectTitle")}</h2>
+        <h1>{t("privateDomain.customers.connectTitle")}</h1>
         <p className="customers-connect-body">{t("privateDomain.customers.connectBody")}</p>
         <Button variant="primary" onClick={onConnect}>
           {t("privateDomain.customers.connectAction")}
@@ -126,9 +126,15 @@ export type CustomersViewProps = {
   onRetry: () => void;
 };
 
-/** The display name plus the first secondary identity parts that exist. */
+/**
+ * The display name plus the first secondary identity parts that exist.
+ *
+ * The username renders raw: a `wxid_` handle, a `gh_` official id, and a
+ * `...@chatroom` group id are identifiers, so a leading `@` would misread
+ * them as chat handles.
+ */
 function contactMeta(contact: WechatContactSummary): string {
-  return [contact.remark, contact.nickname, `@${contact.username}`]
+  return [contact.remark, contact.nickname, contact.username]
     .filter((part): part is string => Boolean(part))
     .join(" · ");
 }
@@ -139,10 +145,15 @@ function contactMeta(contact: WechatContactSummary): string {
  * failure) is reachable from one snapshot without the preload bridge.
  *
  * The failure renders above whatever body the snapshot has; a failed search
- * keeps the retained rows and a failed first read never reads as an empty
- * directory. While a newer query loads, the retained rows stay in place and
- * only the list is `aria-busy`; the loading body is reserved for a load with
- * nothing to retain. D1 rows are static metadata: no contact is selectable.
+ * keeps the retained rows, and a failed read with no rows shows only the
+ * notice — the empty directory copy is reserved for a clean, completed read.
+ * The empty variant describes the query the rows belong to (`state.query`),
+ * not the text still in the field, so clearing the field while a newer query
+ * is pending never flashes "No contacts yet" over a search's empty result.
+ * While a newer query loads, the retained rows stay in place and only the
+ * list is `aria-busy`; the loading body is reserved for a load with nothing
+ * to retain, and it never renders as empty copy. D1 rows are static metadata:
+ * no contact is selectable.
  */
 export function CustomersView({
   query,
@@ -151,7 +162,7 @@ export function CustomersView({
   onRetry,
 }: CustomersViewProps) {
   const { t } = useTranslation();
-  const searching = query.trim().length > 0;
+  const searching = state.query.trim().length > 0;
   return (
     <div className="customers-page">
       <header className="customers-header">
@@ -174,11 +185,7 @@ export function CustomersView({
           onRetry={onRetry}
         />
       )}
-      {state.loading && state.contacts.length === 0 ? (
-        <div className="private-domain-loading" role="status">
-          {t("privateDomain.customers.loading")}
-        </div>
-      ) : state.contacts.length > 0 ? (
+      {state.contacts.length > 0 ? (
         <ul className="customers-list" aria-busy={state.loading || undefined}>
           {state.contacts.map((contact) => (
             <li className="customers-row" key={contact.id}>
@@ -187,6 +194,10 @@ export function CustomersView({
             </li>
           ))}
         </ul>
+      ) : state.errorCode !== null ? null : state.loading ? (
+        <div className="private-domain-loading" role="status">
+          {t("privateDomain.customers.loading")}
+        </div>
       ) : (
         <div className="customers-empty">
           <h2>
