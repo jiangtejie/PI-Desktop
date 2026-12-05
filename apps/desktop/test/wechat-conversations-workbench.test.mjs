@@ -6,7 +6,10 @@
  * reading pane for the active session, so every combined state is reachable
  * without the preload bridge or the controller. The reading pane follows the
  * state's `activeSession` summary, not the filtered list: a search that hides
- * the open session narrows the column without taking the thread down. Server
+ * the open session narrows the column without taking the thread down. The
+ * session column also carries the message-body search results and their own
+ * loading and hint fields; selecting a hit opens its session through the
+ * container, which supplies the hit's title because a hit is not a list row. Server
  * rendering runs no effects, so this file never exercises async loading or
  * stale-selection behavior — that stays with the controller tests. Where the
  * contract is an event wiring (row selection, Retry, the 200 ms search
@@ -66,6 +69,16 @@ const MESSAGE_GROUP = {
   createdAt: Date.UTC(2026, 11, 4, 9, 20),
 };
 
+// A message-body hit from the FTS index: the hit carries its session pair and
+// the matched message's sender, snippet, and moment.
+const HIT_GROUP = {
+  sessionId: GROUP.id,
+  sessionTitle: GROUP.title,
+  sender: MESSAGE_GROUP.sender,
+  snippet: MESSAGE_GROUP.text,
+  createdAt: MESSAGE_GROUP.createdAt,
+};
+
 const COVERAGE = {
   layer: "db-keys",
   matched: 3,
@@ -98,6 +111,9 @@ function conversationsState(overrides = {}) {
     coverage: null,
     sessionsErrorCode: null,
     messagesErrorCode: null,
+    messageHits: [],
+    messageSearchLoading: false,
+    messageSearchErrorCode: null,
     ...overrides,
   };
 }
@@ -108,6 +124,7 @@ function viewProps(state) {
     searchQuery: "",
     onSearchQueryChange: () => undefined,
     onSelect: () => undefined,
+    onSelectMessageHit: () => undefined,
     onRetry: () => undefined,
   };
 }
@@ -206,6 +223,73 @@ test("the view threads the caller's search field into the session column", async
     assert.match(html, /<input[^>]*value="li"/, "the field shows the container's text");
     assert.match(html, /aria-label="Search conversations"/);
     assert.doesNotMatch(html, /No matching conversations/, "retained rows are not a search miss");
+  });
+});
+
+test("the view threads message hits into the session column, not the reading pane", async () => {
+  await withWorkbenchModules(({ render, ConversationsWorkbenchView }) => {
+    const html = render(
+      ConversationsWorkbenchView,
+      {
+        ...viewProps(
+          conversationsState({
+            sessions: [DIRECT, GROUP],
+            activeSessionId: DIRECT.id,
+            activeSession: DIRECT,
+            messages: [MESSAGE_DIRECT],
+            messageHits: [HIT_GROUP],
+          }),
+        ),
+        searchQuery: "nine",
+      },
+    );
+    const list = html.slice(
+      html.indexOf('class="conversation-list"'),
+      html.indexOf('class="conversation-thread'),
+    );
+    assert.ok(list, "the session column renders");
+    assert.match(list, /<h3[^>]*>Conversations<\/h3>/);
+    assert.match(list, /<h3[^>]*>Messages<\/h3>/);
+    assert.match(list, /Studio group/, "the hit names its session");
+    assert.match(list, /Chen Yu/, "the hit names the sender");
+    assert.match(list, /The studio opens at nine\./, "the hit renders its snippet");
+    assert.match(list, /class="conversation-list-results"/, "both sections ride one scroller");
+    // The hit belongs to the session column only; the reading pane keeps its
+    // own thread for the open session.
+    assert.doesNotMatch(
+      html.slice(html.indexOf('class="conversation-thread')),
+      /The studio opens at nine\./,
+      "the hit snippet never leaks into the reading pane",
+    );
+    assert.match(html, /See you at six\./);
+  });
+});
+
+test("a message-search failure stays a muted note in the session column", async () => {
+  await withWorkbenchModules(({ render, ConversationsWorkbenchView }) => {
+    const html = render(
+      ConversationsWorkbenchView,
+      {
+        ...viewProps(
+          conversationsState({
+            sessions: [DIRECT],
+            activeSessionId: DIRECT.id,
+            activeSession: DIRECT,
+            messages: [MESSAGE_DIRECT],
+            messageSearchErrorCode: "WECHAT_INDEX_NOT_READY",
+          }),
+        ),
+        searchQuery: "nine",
+      },
+    );
+    assert.match(html, /Message search is unavailable on this account\./);
+    assert.equal(
+      (html.match(/role="alert"/g) ?? []).length,
+      0,
+      "an index hint never paints as the list failure",
+    );
+    assert.match(html, /Li Wei/, "the session rows keep rendering");
+    assert.match(html, /See you at six\./, "the reading pane is untouched");
   });
 });
 
@@ -557,6 +641,31 @@ test("the workbench forwards row selection, both retry scopes, the search field,
     listBlock,
     /onQueryChange=\{onSearchQueryChange\}/,
     "typing in the session column reaches the container",
+  );
+  assert.match(
+    listBlock,
+    /messageHits=\{state\.messageHits\}/,
+    "the session column renders the snapshot's message hits",
+  );
+  assert.match(
+    listBlock,
+    /messageSearchLoading=\{state\.messageSearchLoading\}/,
+    "the session column owns the message search's busy state",
+  );
+  assert.match(
+    listBlock,
+    /messageSearchErrorCode=\{state\.messageSearchErrorCode\}/,
+    "the session column owns the message search's hint",
+  );
+  assert.match(
+    listBlock,
+    /onSelectMessageHit=\{onSelectMessageHit\}/,
+    "the view forwards hit selection to the session column",
+  );
+  assert.match(
+    source,
+    /onSelectMessageHit=\{\(hit\) =>\s*void selectSession\(hit\.sessionId, \{ id: hit\.sessionId, title: hit\.sessionTitle \}\)\s*\}/,
+    "a hit selection opens its session with the hit's own title",
   );
   const threadBlock = source.match(/<ConversationThread[\s\S]*?\/>/)?.[0] ?? "";
   assert.doesNotMatch(threadBlock, /coverage=/, "the reading pane no longer owns coverage");
