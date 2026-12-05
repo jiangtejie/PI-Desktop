@@ -9,7 +9,10 @@
  * earlier request can never overwrite a retry's outcome, and a disposed
  * controller (the row unmounted because the session or message page changed)
  * never publishes again and leaves no listener behind. `load` is injected so
- * the controller stays free of the data API and of React.
+ * the controller stays free of the data API and of React, and it is invoked
+ * through a promise hop so a synchronous throw is contained and lands on the
+ * same error path as a rejection instead of escaping the caller still showing
+ * `loading`.
  */
 import type { WechatMediaResult } from "@pi-desktop/shared";
 import { readWechatErrorCode } from "../wechat-api";
@@ -45,7 +48,8 @@ export function createWechatMediaController(
     if (disposed) return;
     const token = ++generation;
     publish({ phase: "loading", result: null, errorCode: null });
-    void load(mediaId)
+    void Promise.resolve()
+      .then(() => load(mediaId))
       .then((result) => {
         if (disposed || token !== generation) return;
         publish({ phase: "ready", result, errorCode: null });

@@ -1,14 +1,18 @@
 /**
  * Per-row WeChat media controller behavior: lazy start, ready/error outcomes,
- * retry after failure, stale-attempt protection, and the dispose lifecycle
- * that a session or message change triggers.
+ * synchronous loader throws contained as a normal error outcome, retry after
+ * failure, stale-attempt protection, and the dispose lifecycle that a session
+ * or message change triggers.
  *
  * The controller is framework-free: it owns one row's load state and calls the
  * injected loader with the media id it was created for. Only synthetic media
  * payloads; no account media, keys, paths, or message bodies appear here.
  *
- * Synchronization uses deferred promises and explicit microtask drains, never
- * sleeps, so every assertion observes a settled controller state.
+ * The `loading` publish happens synchronously, but the loader itself is
+ * invoked through a promise hop, so loader-call observations drain the
+ * microtask queue first. Synchronization uses deferred promises and explicit
+ * microtask drains, never sleeps, so every assertion observes a settled
+ * controller state.
  */
 import assert from "node:assert/strict";
 import { register } from "node:module";
@@ -51,9 +55,11 @@ test("start moves idle to loading once and never duplicates an in-flight load", 
   assert.equal(controller.getState().phase, "loading");
   assert.equal(controller.getState().result, null);
   assert.equal(controller.getState().errorCode, null);
-  assert.deepEqual(calls, ["srv:1"]);
   assert.equal(notified, 1);
+  await flush();
+  assert.deepEqual(calls, ["srv:1"]);
   controller.start();
+  await flush();
   assert.deepEqual(calls, ["srv:1"], "a second start while loading must not reload");
   load.resolve(IMAGE);
   await flush();
@@ -111,6 +117,43 @@ test("a rejection without a stable code falls back to WECHAT_MEDIA_UNAVAILABLE",
   assert.equal(nonError.getState().errorCode, "WECHAT_MEDIA_UNAVAILABLE");
 });
 
+test("a loader that throws synchronously lands in the error path instead of escaping", async () => {
+  const rejections = [];
+  const onRejection = (reason) => rejections.push(reason);
+  process.on("unhandledRejection", onRejection);
+  try {
+    const fromErrorCode = createWechatMediaController("srv:11", () => {
+      throw Object.assign(new Error("sync partial"), { errorCode: "WECHAT_KEY_PARTIAL" });
+    });
+    assert.doesNotThrow(() => fromErrorCode.start(), "a sync throw must not escape start()");
+    assert.equal(fromErrorCode.getState().phase, "loading");
+    await flush();
+    await flush();
+    assert.equal(fromErrorCode.getState().phase, "error");
+    assert.equal(fromErrorCode.getState().result, null);
+    assert.equal(fromErrorCode.getState().errorCode, "WECHAT_KEY_PARTIAL");
+
+    const bare = createWechatMediaController("srv:12", () => {
+      throw new Error("sync boom");
+    });
+    assert.doesNotThrow(() => bare.start(), "a sync throw must not escape start()");
+    await flush();
+    await flush();
+    assert.equal(bare.getState().phase, "error");
+    assert.equal(bare.getState().result, null);
+    assert.equal(bare.getState().errorCode, "WECHAT_MEDIA_UNAVAILABLE");
+    assert.doesNotThrow(() => bare.retry(), "a sync throw must not escape retry()");
+    assert.equal(bare.getState().phase, "loading");
+    await flush();
+    await flush();
+    assert.equal(bare.getState().phase, "error");
+    assert.equal(bare.getState().errorCode, "WECHAT_MEDIA_UNAVAILABLE");
+    assert.deepEqual(rejections, []);
+  } finally {
+    process.off("unhandledRejection", onRejection);
+  }
+});
+
 test("retry after an error starts a new load and the newer answer wins", async () => {
   const deferreds = [];
   const controller = createWechatMediaController("srv:7", () => {
@@ -119,16 +162,18 @@ test("retry after an error starts a new load and the newer answer wins", async (
     return next.promise;
   });
   controller.start();
+  await flush();
   assert.equal(deferreds.length, 1);
   deferreds[0].reject(Object.assign(new Error("partial"), { errorCode: "WECHAT_KEY_PARTIAL" }));
   await flush();
   assert.equal(controller.getState().phase, "error");
   assert.equal(controller.getState().errorCode, "WECHAT_KEY_PARTIAL");
   controller.retry();
-  assert.equal(deferreds.length, 2);
   assert.equal(controller.getState().phase, "loading");
   assert.equal(controller.getState().result, null);
   assert.equal(controller.getState().errorCode, null);
+  await flush();
+  assert.equal(deferreds.length, 2);
   deferreds[1].resolve(VOICE);
   await flush();
   assert.equal(controller.getState().phase, "ready");
@@ -144,6 +189,7 @@ test("a late failure from a superseded attempt cannot overwrite the newer one", 
   });
   controller.start();
   controller.retry();
+  await flush();
   assert.equal(deferreds.length, 2);
   deferreds[0].reject(Object.assign(new Error("stale"), { code: "WECHAT_TIMEOUT" }));
   await flush();
