@@ -85,6 +85,49 @@ test("MCP OAuth no-DCR recovery guidance is localized in every shipped catalog",
   }
 });
 
+test("the private-domain shell rail and placeholders are cataloged in every locale", () => {
+  const keys = [
+    "privateDomain.nav.label",
+    "privateDomain.nav.conversations",
+    "privateDomain.nav.monitor",
+    "privateDomain.nav.customers",
+    "privateDomain.nav.data",
+    "privateDomain.nav.more",
+    "privateDomain.more.assistant",
+    "privateDomain.more.scheduled",
+    "privateDomain.more.plugins",
+    "privateDomain.onboarding.title",
+    "privateDomain.onboarding.body",
+    "privateDomain.placeholders.monitorTitle",
+    "privateDomain.placeholders.monitorBody",
+    "privateDomain.placeholders.customersTitle",
+    "privateDomain.placeholders.customersBody",
+    "privateDomain.placeholders.dataTitle",
+    "privateDomain.placeholders.dataBody",
+  ];
+
+  for (const [id, catalog] of Object.entries(catalogs)) {
+    const flat = flattenCatalog(catalog);
+    for (const key of keys) {
+      assert.equal(typeof flat[key], "string", `${id} ${key}`);
+      assert.ok(flat[key].trim(), `${id} ${key} must not be blank`);
+    }
+  }
+
+  assert.equal(english["privateDomain.nav.label"], "Private-domain navigation");
+  assert.equal(english["privateDomain.nav.conversations"], "Conversations");
+  assert.equal(english["app.shellName"], "Private-Domain Assistant");
+
+  const chinese = flattenCatalog(zhCN);
+  const traditional = flattenCatalog(zhTW);
+  assert.equal(chinese["privateDomain.nav.label"], "私域导航");
+  assert.equal(chinese["privateDomain.nav.conversations"], "对话");
+  assert.equal(chinese["app.shellName"], "私域助手");
+  assert.equal(traditional["privateDomain.nav.label"], "私域導覽");
+  assert.equal(traditional["privateDomain.nav.conversations"], "對話");
+  assert.equal(traditional["app.shellName"], "私域助手");
+});
+
 test("canonical thinking levels are not translated catalog entries", () => {
   const levels = ["off", "minimal", "low", "medium", "high", "xhigh", "max"];
   const effortKeys = [

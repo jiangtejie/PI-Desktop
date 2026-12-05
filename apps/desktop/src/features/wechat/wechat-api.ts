@@ -104,12 +104,14 @@ export function wechatErrorCopyKey(code: string | undefined): string {
   }
 }
 
-async function invokeWechat<T>(channel: string): Promise<T> {
+export async function invokeWechat<T>(channel: string, params?: unknown): Promise<T> {
   const bridge = typeof window === "undefined" ? undefined : window.piDesktop;
   if (!bridge?.invoke) {
     throw wechatApiError("WECHAT_CONNECTION_INVALID", "the desktop bridge is unavailable");
   }
-  const result: Result<T> = await bridge.invoke<T>(channel);
+  const result: Result<T> = params === undefined
+    ? await bridge.invoke<T>(channel)
+    : await bridge.invoke<T>(channel, params);
   if (result.ok) return result.data;
   throw wechatApiError(result.error.code, result.error.message, result.error.details);
 }

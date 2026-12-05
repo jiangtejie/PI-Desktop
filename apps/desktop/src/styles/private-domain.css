@@ -1,0 +1,503 @@
+/*
+  Private-domain navigation rail — the four product destinations plus the
+  More/Settings footer. It sits at the left edge of the shell on the sidebar
+  surface, so it takes its paint from the shared surface tokens and never
+  pins a theme.
+*/
+
+.private-domain-nav {
+  display: flex;
+  /* A fixed column: squeezing the main pane must never compress the icons. */
+  flex: 0 0 72px;
+  flex-direction: column;
+  width: 72px;
+  min-width: 72px;
+  height: 100%;
+  padding: 16px 8px;
+  gap: 12px;
+  border-right: 1px solid var(--ds-border-default);
+  background: var(--ds-bg-sidebar);
+}
+
+/*
+  macOS paints the native traffic-light cluster over the window's top-left
+  corner (x16–76, y16), inside this rail's 72px column. Start the column below
+  that band so the brand lockup and the first destination never sit under the
+  native controls; fullscreen hides the lights, so the inset collapses back to
+  the ordinary padding.
+*/
+:root[data-platform="darwin"] .private-domain-nav {
+  padding-top: var(--ds-toolbar-height);
+}
+
+:root[data-platform="darwin"][data-fullscreen="true"] .private-domain-nav {
+  padding-top: 16px;
+}
+
+.private-domain-brand {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  color: var(--ds-text-primary);
+  font-size: var(--text-xs);
+  font-weight: var(--font-weight-semibold);
+  text-align: center;
+}
+
+.private-domain-items,
+.private-domain-footer {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+
+.private-domain-footer {
+  margin-top: auto;
+}
+
+.private-domain-nav [data-nav] {
+  width: 44px;
+  height: 40px;
+  border-radius: var(--radius-sm);
+  color: var(--ds-text-muted);
+  transition:
+    background var(--motion-duration-fast) var(--motion-ease-out),
+    color var(--motion-duration-fast) var(--motion-ease-out);
+}
+
+.private-domain-nav [data-nav]:hover {
+  background: var(--ds-bg-hover);
+  color: var(--ds-text-primary);
+}
+
+.private-domain-nav [data-nav].active {
+  background: var(--ds-bg-active);
+  color: var(--ds-text-primary);
+}
+
+/* Narrow windows keep the icons; the brand lockup collapses to the mark. */
+@media (max-width: 720px) {
+  .private-domain-brand span {
+    display: none;
+  }
+}
+
+/*
+  Product titlebar — the product pages' chrome band. It reuses the legacy
+  `main-titlebar` drag contract (opaque band, drag region) and only adds the
+  leading brand return and the page label; window controls stay in
+  `WindowControls`.
+*/
+
+.product-titlebar {
+  justify-content: flex-start;
+  gap: 6px;
+}
+
+.product-titlebar-brand {
+  /* The band is pointer-events: none so it can stay one drag surface; the
+     brand return opts back in like every other titlebar control. */
+  pointer-events: auto;
+  -webkit-app-region: no-drag;
+  app-region: no-drag;
+}
+
+.product-titlebar-title {
+  color: var(--ds-text-secondary);
+  font-size: var(--text-sm);
+  font-weight: var(--font-weight-medium);
+  letter-spacing: var(--tracking-tight);
+}
+
+.product-titlebar .window-chrome-drag {
+  align-self: stretch;
+  flex: 1;
+}
+
+/*
+  More popover — the rail's overflow menu. It paints on the sidebar surface
+  like the rail it belongs to and sits above the main pane.
+*/
+
+.private-domain-more-menu {
+  position: absolute;
+  bottom: 64px;
+  left: 80px;
+  z-index: 60;
+  display: flex;
+  min-width: 168px;
+  flex-direction: column;
+  padding: 6px;
+  gap: 2px;
+  border: 1px solid var(--ds-border-default);
+  border-radius: var(--radius-md);
+  background: var(--ds-bg-sidebar);
+  box-shadow: var(--ds-shadow-dialog);
+}
+
+.private-domain-more-menu .btn {
+  justify-content: flex-start;
+}
+
+/*
+  Conversations surface — the primary product page. The onboarding scrolls
+  here as one page; the connected workbench fills the same box and scrolls
+  inside its two panes instead.
+*/
+
+.conversations-surface {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  flex-direction: column;
+  overflow-y: auto;
+  background: var(--ds-bg-primary);
+}
+
+/*
+  Conversations workbench — the connected body. One workbench-level row for
+  the partial-key coverage banner, then the two panes side by side: the
+  session column is a bounded scroll region and the reading pane flexes into
+  the rest. The workbench itself never scrolls, so the session head and the
+  thread header stay in view while each list scrolls on its own.
+*/
+
+.conversations-workbench {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+/* The single coverage banner spans both panes. The shared alert frame carries
+   page margins; inside the workbench it keeps one compact gutter that lines
+   up with the session column's padding and the panes' top edge supplies the
+   bottom gap. */
+.conversations-workbench > .wechat-coverage-notice {
+  flex: none;
+  margin: 12px 12px 0;
+}
+
+.conversations-workbench-panes {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+
+.conversations-workbench-panes .conversation-list {
+  flex: 0 0 auto;
+  width: clamp(220px, 30%, 320px);
+  overflow: hidden;
+}
+
+.conversations-workbench-panes .conversation-thread {
+  overflow: hidden;
+}
+
+/*
+  Centered single-card page. Conversations' onboarding and every product
+  placeholder (Monitor, Customers, Data) share this column, so a destination
+  that has not shipped reads as one settings card, not a mock dashboard.
+*/
+
+.conversations-onboarding,
+.product-placeholder {
+  display: flex;
+  width: 100%;
+  max-width: 640px;
+  flex-direction: column;
+  margin: 0 auto;
+  padding: 48px 24px;
+  gap: 20px;
+}
+
+.conversations-onboarding-intro h1 {
+  margin: 0;
+  color: var(--ds-text-primary);
+  font-size: var(--text-2xl);
+  font-weight: var(--font-weight-semibold);
+  letter-spacing: var(--tracking-tight);
+  line-height: var(--leading-heading);
+}
+
+.conversations-onboarding-intro p {
+  margin: 8px 0 0;
+  color: var(--ds-text-muted);
+  font-size: var(--text-base);
+  line-height: var(--leading-body);
+}
+
+.private-domain-loading {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  padding: 48px 24px;
+  color: var(--ds-text-muted);
+  font-size: var(--text-base);
+}
+
+/*
+  Conversation list — the workbench's session column. One bounded scroll
+  region of button rows in the service's last-activity order: selection and
+  the conversation kind live on the row. The partial-key coverage banner is
+  workbench-level, above both panes.
+*/
+
+.conversation-list {
+  display: flex;
+  min-height: 0;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px 12px;
+  border-right: 1px solid var(--ds-border-default);
+  background: var(--ds-bg-sidebar);
+}
+
+.conversation-list-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.conversation-list-title {
+  margin: 0;
+  color: var(--ds-text-primary);
+  font-size: var(--text-md);
+  font-weight: var(--font-weight-semibold);
+  letter-spacing: var(--tracking-tight);
+}
+
+/* The shared alert frame keeps its warning ink but loses its page margins
+   inside the column. */
+.conversation-list .settings-config-sync-alert {
+  margin: 0;
+}
+
+.wechat-coverage-notice {
+  border-color: color-mix(in oklab, var(--ds-warning) 30%, transparent);
+  background: color-mix(in oklab, var(--ds-warning) 8%, transparent);
+}
+
+.wechat-coverage-notice .settings-config-sync-alert-icon {
+  color: var(--ds-warning);
+}
+
+.conversation-list-items {
+  display: flex;
+  min-height: 0;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.conversation-row {
+  display: flex;
+  width: 100%;
+  flex-direction: column;
+  gap: 4px;
+  border: 0;
+  border-radius: var(--radius-md);
+  padding: 8px 10px;
+  background: transparent;
+  text-align: left;
+  transition: background var(--motion-duration-fast) var(--motion-ease-out);
+}
+
+.conversation-row:hover {
+  background: var(--ds-bg-hover);
+}
+
+/* Selection has to read on both themes: the raised fill is white on white in
+   the light theme, so the row also carries an accent tint and a leading bar. */
+.conversation-row[aria-current="true"] {
+  background: color-mix(in oklab, var(--ds-accent) 12%, var(--ds-raised));
+  box-shadow: var(--ds-raised-shadow), inset 2px 0 0 var(--ds-accent);
+}
+
+.conversation-row-title {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--ds-text-primary);
+  font-size: var(--text-sm-plus);
+  font-weight: var(--font-weight-medium);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.conversation-row-meta {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 6px;
+  color: var(--ds-text-muted);
+  font-size: var(--text-xs);
+}
+
+.conversation-row-time {
+  flex: none;
+  margin-left: auto;
+}
+
+.conversation-list-empty {
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+  padding: 12px;
+}
+
+.conversation-list-empty h3 {
+  margin: 0;
+  color: var(--ds-text-primary);
+  font-size: var(--text-md);
+  font-weight: var(--font-weight-medium);
+}
+
+.conversation-list-empty p {
+  margin: 0;
+  color: var(--ds-text-muted);
+  font-size: var(--text-sm);
+  line-height: var(--leading-body);
+}
+
+/*
+  Conversation thread — the workbench's reading pane. The selected session's
+  title heads one semantic message list in the service's order; media kinds
+  stay textual placeholders until the media phase lands, so every row renders
+  text only. The page arrives oldest first, so the mounted list starts pinned
+  to its newest row.
+*/
+
+.conversation-thread {
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+  flex: 1;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px;
+  background: var(--ds-bg-primary);
+}
+
+/* The one neutral state: nothing is selected, so the pane only explains how
+   to start reading. */
+.conversation-thread-select {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 24px;
+  text-align: center;
+}
+
+/* The shared alert frame keeps its warning ink but loses its page margins
+   inside the reading pane. */
+.conversation-thread .settings-config-sync-alert {
+  margin: 0;
+}
+
+.conversation-thread-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.conversation-thread-title {
+  margin: 0;
+  color: var(--ds-text-primary);
+  font-size: var(--text-md);
+  font-weight: var(--font-weight-semibold);
+  letter-spacing: var(--tracking-tight);
+}
+
+.conversation-thread-messages {
+  display: flex;
+  min-height: 0;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.wechat-message {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  border: 1px solid var(--ds-border-default);
+  border-radius: var(--radius-md);
+  padding: 8px 12px;
+  background: var(--ds-raised);
+}
+
+.wechat-message-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  color: var(--ds-text-muted);
+  font-size: var(--text-xs);
+}
+
+.wechat-message-sender {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--ds-text-secondary);
+  font-weight: var(--font-weight-medium);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wechat-message-time {
+  flex: none;
+  margin-left: auto;
+}
+
+.wechat-message-text {
+  margin: 0;
+  overflow-wrap: anywhere;
+  color: var(--ds-text-primary);
+  font-size: var(--text-sm-plus);
+  line-height: var(--leading-body);
+  white-space: pre-wrap;
+}
+
+.wechat-message-pending {
+  margin: 0;
+  color: var(--ds-text-muted);
+  font-size: var(--text-sm);
+  font-style: italic;
+  line-height: var(--leading-body);
+}
+
+.conversation-thread-empty {
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+  padding: 12px;
+}
+
+.conversation-thread-empty h3 {
+  margin: 0;
+  color: var(--ds-text-primary);
+  font-size: var(--text-md);
+  font-weight: var(--font-weight-medium);
+}
+
+.conversation-thread-empty p,
+.conversation-thread-select p {
+  margin: 0;
+  color: var(--ds-text-muted);
+  font-size: var(--text-sm);
+  line-height: var(--leading-body);
+}

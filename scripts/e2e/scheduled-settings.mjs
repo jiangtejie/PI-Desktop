@@ -19,6 +19,13 @@ export async function verifyScheduledSettingsSwitch({ task, invoke, evaluate, cl
   await key("Escape", 27);
   await send("Page.reload");
   await waitFor(() => evaluate(`!!document.querySelector('[data-nav="settings"]') && !document.querySelector('.startup-splash')`), 30_000, "renderer reload with saved settings");
+  // The reloaded renderer opens on the Conversations product page. The sidebar
+  // row this switch hides only exists on the PI routes, so return to Assistant
+  // through the product rail before asserting on it.
+  await evaluate(`document.querySelector('[data-nav="more"]').click()`);
+  await waitFor(() => evaluate(`!!document.querySelector('[data-nav="more-assistant"]')`), 5000, "More assistant destination");
+  await evaluate(`document.querySelector('[data-nav="more-assistant"]').click()`);
+  await waitFor(() => evaluate(`!!document.querySelector('.sidebar') && !document.querySelector('.startup-splash')`), 10_000, "assistant session sidebar");
   assert.equal(await evaluate(`!!document.querySelector('[data-nav="scheduled"]')`), false);
   await evaluate(`document.querySelector('[data-nav="settings"]').click()`);
   await click("General", ".settings-nav-item");

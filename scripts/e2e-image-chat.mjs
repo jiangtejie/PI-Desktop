@@ -231,11 +231,14 @@ try {
     `desktop E2E viewport exceeds native window: ${JSON.stringify(viewportBounds)}`,
   );
   await waitFor(() => evaluate(`!!document.querySelector('[data-nav="settings"]') && !document.querySelector('.startup-splash')`),30000,"desktop ready");
+  // Settings is reachable from the product rail's footer and from the legacy
+  // sidebar footer; both expose the same `data-nav="settings"` hook, and only
+  // the sidebar variant carries `aria-expanded`.
   await waitFor(() => evaluate(`(() => {
     if (document.querySelector('.settings-nav')) return true;
     const welcomeClose = document.querySelector('[data-surface="startup-guide"] header button, [data-surface="announcement"] header button');
     if (welcomeClose) welcomeClose.click();
-    else document.querySelector('[data-nav="settings"][aria-expanded="false"]')?.click();
+    else document.querySelector('[data-nav="settings"]:not([aria-expanded="true"])')?.click();
     return false;
   })()`), 10000, "settings nav");
   // The settings rail groups destinations ("模型" lives in the 智能体 group);
@@ -259,6 +262,12 @@ try {
   await waitFor(async () => (await invoke("settingsGet")).infiniteProviderRetry === false,5000,"normalized settings save round trip");
   assert.ok(await evaluate(`!document.body.innerText.includes('infiniteProviderRetry is invalid')`));
   await evaluate(`document.querySelector('[data-nav="close-settings"]').click()`);
+  // The composer lives on the Assistant route; the shell opens on Conversations,
+  // so walk the product rail's More menu back to the chat surface.
+  await waitFor(() => evaluate(`!!document.querySelector('[data-nav="more"]')`),10000,"product rail More trigger");
+  await evaluate(`document.querySelector('[data-nav="more"]').click()`);
+  await waitFor(() => evaluate(`!!document.querySelector('[data-nav="more-assistant"]')`),5000,"More assistant destination");
+  await evaluate(`document.querySelector('[data-nav="more-assistant"]').click()`);
   await waitFor(() => evaluate(`!!document.querySelector('.composer-model-thinking-chip')`),10000,"composer model chip");
   await evaluate(`document.querySelector('.composer-model-thinking-chip').click()`);
   await waitFor(() => evaluate(`!!document.querySelector('.composer-model-search input')`),5000,"composer model root");

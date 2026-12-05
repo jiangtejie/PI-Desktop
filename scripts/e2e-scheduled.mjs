@@ -204,14 +204,29 @@ try {
   };
   try {
     await waitFor(
-      () => evaluate(`!!document.querySelector('[data-nav="scheduled"]')`),
-      30_000,
-      "scheduled sidebar entry",
-    );
-    await waitFor(
       () => evaluate(`!document.querySelector('.startup-splash')`),
-      20_000,
+      30_000,
       "startup splash exit",
+    );
+    // The app opens on the Conversations product page; Scheduled is a More
+    // destination there, and only after landing does the legacy session
+    // sidebar (with its own scheduled row) mount.
+    await waitFor(
+      () => evaluate(`!!document.querySelector('[data-nav="more"]')`),
+      30_000,
+      "product rail More trigger",
+    );
+    await evaluate(`document.querySelector('[data-nav="more"]').click()`);
+    await waitFor(
+      () => evaluate(`!!document.querySelector('[data-nav="more-scheduled"]')`),
+      5_000,
+      "More scheduled destination",
+    );
+    await evaluate(`document.querySelector('[data-nav="more-scheduled"]').click()`);
+    await waitFor(
+      () => evaluate(`!!document.querySelector('[data-nav="scheduled"]')`),
+      10_000,
+      "scheduled sidebar entry",
     );
   } catch (error) {
     console.log(
@@ -460,7 +475,12 @@ try {
     if (scenario === "update") {
       assert.equal(tasks[0].schedule.hour,15);
       assert.equal(tasks[0].schedule.minute,30);
-      await evaluate(`document.querySelector('[data-nav="scheduled"]').click()`);
+      // The brand returned us to the Conversations product page, where the
+      // legacy sidebar's scheduled row is not mounted; Scheduled is reached
+      // through the rail's More menu.
+      await evaluate(`document.querySelector('[data-nav="more"]').click()`);
+      await waitFor(() => evaluate(`!!document.querySelector('[data-nav="more-scheduled"]')`),5000,"More scheduled destination");
+      await evaluate(`document.querySelector('[data-nav="more-scheduled"]').click()`);
       await waitFor(() => evaluate(`document.body.innerText.includes('AI managed task')`),15000,"AI task appears on page");
       await click("Edit task");
       assert.equal(await evaluate(`document.querySelector('button[aria-label="Time"]').textContent.trim()`),'Custom · 15:30');

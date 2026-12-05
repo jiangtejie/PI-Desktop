@@ -3,9 +3,11 @@ import {
   lazy,
   type ReactNode,
   Suspense,
+  useCallback,
   useEffect,
   useState,
 } from "react";
+import { BrandLogo } from "../../components/BrandLogo";
 import { ConversationTopbar } from "../../components/ConversationTopbar";
 import { ExtensionPromptHost } from "../../components/ExtensionPromptDialog";
 import { PluginRendererHost } from "../../plugins/renderer-host/PluginRendererHost";
@@ -25,10 +27,18 @@ import { cx, TooltipButton } from "../../components/ui";
 import { WindowControls } from "../../components/WindowControls";
 import { useCopyTex } from "../../hooks/use-copy-tex";
 import { api } from "../../lib/api";
+import { isPrivateDomainPage } from "../../lib/private-domain-pages";
 import { workPanelLayout } from "../../lib/work-panel-resize";
 import { useAppStore } from "../../stores/app-store";
 import { LiveVoiceStatusHost } from "../voice/live/LiveVoiceStatusHost";
 import { AppOverlayHost } from "../startup/AppOverlayHost";
+import { ConversationsSurface } from "../wechat/conversations/ConversationsSurface";
+import { CustomersPlaceholder } from "../wechat/placeholders/CustomersPlaceholder";
+import { DataPlaceholder } from "../wechat/placeholders/DataPlaceholder";
+import { MonitorPlaceholder } from "../wechat/placeholders/MonitorPlaceholder";
+import { MoreMenu } from "../wechat/shell/MoreMenu";
+import { PrivateDomainNav } from "../wechat/shell/PrivateDomainNav";
+import { ProductTitlebar } from "../wechat/shell/ProductTitlebar";
 import { CollapsedTitlebarActions, RoutePending } from "./chrome";
 import { useAppShellRuntime } from "./useAppShellRuntime";
 
@@ -103,8 +113,22 @@ export function AppShell() {
     requestedWorkPanelWidth,
   } = useAppShellRuntime();
   const pluginViewRef = useAppStore((s) => s.pluginViewRef);
+  const settingsOpen = useAppStore((s) => s.settingsOpen);
+  const setPage = useAppStore((s) => s.setPage);
+  const openSettings = useAppStore((s) => s.openSettings);
   const [toastAnchor, setToastAnchor] = useState<HTMLElement | null>(null);
+  const [moreOpen, setMoreOpen] = useState(false);
+  const closeMoreMenu = useCallback(() => setMoreOpen(false), []);
   useCopyTex();
+
+  // Product pages own the rail and the PI routes own the session sidebar; the
+  // two navigation surfaces are alternatives, never mounted together.
+  const productPage = isPrivateDomainPage(page);
+
+  useEffect(() => {
+    // The More popover belongs to the product page that opened it.
+    setMoreOpen(false);
+  }, [page]);
 
   useEffect(() => {
     void loadChatSurface().catch((error: unknown) => {
@@ -146,7 +170,29 @@ export function AppShell() {
     shell = (
       <>
         <div className="app-chat-shell">
-          {!sidebarCollapsed || sidebarExiting ? (
+          {productPage ? (
+            <PrivateDomainNav
+              page={page}
+              moreOpen={moreOpen}
+              onNavigate={(target) => {
+                setMoreOpen(false);
+                setPage(target);
+              }}
+              onMore={() => setMoreOpen((open) => !open)}
+              onOpenSettings={() => {
+                setMoreOpen(false);
+                openSettings();
+              }}
+            />
+          ) : null}
+          {productPage && moreOpen ? (
+            <MoreMenu
+              onNavigate={(target) => setPage(target)}
+              onOpenSettings={() => openSettings()}
+              onClose={closeMoreMenu}
+            />
+          ) : null}
+          {!productPage && (!sidebarCollapsed || sidebarExiting) ? (
             <Sidebar
               className={cx(sidebarEntering && "is-entering", sidebarExiting && "is-exiting")}
               onAnimationEnd={handleSidebarAnimationEnd}
@@ -195,7 +241,12 @@ export function AppShell() {
 
           {!workPanelMaximized && (
             <section ref={setToastAnchor} className="main-pane">
-              {page === "chat" ? (
+              {productPage ? (
+                <ProductTitlebar
+                  page={page}
+                  onReturnToConversations={() => setPage("conversations")}
+                />
+              ) : page === "chat" ? (
                 <ConversationTopbar
                   sidebarCollapsed={sidebarCollapsed}
                   onToggleSidebar={toggleSidebar}
@@ -209,15 +260,30 @@ export function AppShell() {
                     presentedWorkPanelOpen && "work-panel-open",
                   )}
                 >
-                  {sidebarCollapsed && (
-                    <div className="main-titlebar-left no-drag">
+                  {/*
+                    The PI routes are More destinations outside the product
+                    rail, and macOS hides the sidebar brand, so this route
+                    band is the always-visible way back to Conversations.
+                  */}
+                  <div className="main-titlebar-left no-drag">
+                    <TooltipButton
+                      type="button"
+                      className="titlebar-brand-return"
+                      tooltip={t("privateDomain.nav.conversations")}
+                      ariaLabel={t("privateDomain.nav.conversations")}
+                      data-nav="product-home"
+                      onClick={() => setPage("conversations")}
+                    >
+                      <BrandLogo size={16} />
+                    </TooltipButton>
+                    {sidebarCollapsed && (
                       <CollapsedTitlebarActions
                         onToggleSidebar={reopenSidebar}
                         onNewTask={() => void runMenuCommand("newTask")}
                         sidebarToggleShortcut={sidebarToggleShortcut}
                       />
-                    </div>
-                  )}
+                    )}
+                  </div>
                 </div>
               )}
               <UpdateBanner />
@@ -290,6 +356,16 @@ export function AppShell() {
                   <div className="route-surface route-page">
                     <PluginPage viewRef={pluginViewRef} searchOpen={searchOpen} />
                   </div>
+                ) : productPage ? (
+                  page === "conversations" ? (
+                    <ConversationsSurface settingsOpen={settingsOpen} />
+                  ) : page === "monitor" ? (
+                    <MonitorPlaceholder />
+                  ) : page === "customers" ? (
+                    <CustomersPlaceholder />
+                  ) : (
+                    <DataPlaceholder />
+                  )
                 ) : (
                   <ChatSurface visible={page === "chat"} />
                 )}

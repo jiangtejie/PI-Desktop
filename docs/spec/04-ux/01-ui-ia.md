@@ -8,7 +8,9 @@
 ## 1. Goal
 
 A clear, restrained, developer-first workbench: one window, one active
-destination, chat as the home surface, tools and permissions inline.
+destination, Conversations as the home surface, tools and permissions inline.
+The PI Assistant, Scheduled, and Extensions destinations are secondary: they
+are reached from the product rail's More menu.
 
 ## 2. Shell regions
 
@@ -50,16 +52,21 @@ destination, chat as the home surface, tools and permissions inline.
   discoverable through Settings → Project archive.
   Collapsible to an icon rail (Cmd/Ctrl+B). Its expanded column is user-resizable
   from 240px to 520px (default 275px); dragging below 160px collapses it.
-- **Product identity**: runtime shell copy uses `PI-Desktop`; the home hero and
+- **Product identity**: runtime shell copy uses the resolved product brand
+  (`app.shellName`: `Private-Domain Assistant` / `私域助手`); the home hero and
   sidebar reuse the derived `src/assets/brand/logo-*.png` marks, while composer prompt
   rows have no leading brand icon and session-creation controls use a dedicated
   message-plus icon. On
   Windows/Linux, the expanded sidebar begins with a keyboard-accessible Home
   brand and Collapse sidebar at the right; activating the
-  brand returns the main pane to chat. The macOS expanded sidebar omits the
-  logo/title brand and places only Collapse sidebar at the right of
-  the traffic-light row. `Codex` remains only an external import source or a
-  design-reference term.
+  brand returns the main pane to Conversations. The macOS expanded sidebar
+  omits the logo/title brand and places only Collapse sidebar at the right of
+  the traffic-light row. Because that brand is not painted on macOS, the
+  non-product routes keep their own always-visible return to Conversations:
+  the conversation top bar carries a labelled Conversations control, and the
+  Scheduled/Extensions titlebar band carries the brand return. Product pages
+  carry the same return in their titlebar. `Codex` remains only an external
+  import source or a design-reference term.
 - **Main pane**: exactly one destination at a time; destinations replace the
   pane (they are pages, not modals). Once Settings or Extensions is selected,
   bootstrap completion and background refreshes must not replace that
@@ -181,7 +188,22 @@ destination, chat as the home surface, tools and permissions inline.
 
 ## 3. Destinations
 
-### 3.1 Chat home (default)
+### 3.1 Conversations (default) and chat home
+
+The app opens on the Conversations product page inside the private-domain
+shell: a 72px navigation rail lists Conversations, Monitor, Customers, and
+Data, with More and Settings in its footer. Product pages render with that
+rail and never mount the PI session sidebar; the legacy session sidebar is the
+navigation of the PI routes. More is the secondary destination menu:
+Assistant (the chat home described below), Scheduled, and Plugins, plus
+Settings, which opens the same modal as the sidebar footer. Activating a
+brand/return control — the product titlebar control, the conversation top
+bar's Conversations control, or the Scheduled/Extensions titlebar band —
+returns to Conversations. The rail starts below the macOS traffic-light band,
+so its brand lockup never sits under the native window buttons.
+
+The chat home below is the Assistant destination, reached from More.
+
 - Empty state: a restrained hero title ("What can I help you build?" — an open
   project turns its name into a dotted-underline
   switcher that lists the sidebar's open projects, can search them, can
@@ -506,7 +528,7 @@ data connection:
 |---|---|---|
 | Command palette | Cmd/Ctrl+K (also Cmd/Ctrl+Shift+P per D014) | builtin + plugin commands |
 | Model menu | Composer-right model × reasoning chip | configured provider/model choices + settings entry (D091) |
-| Settings dialog | sidebar footer Settings, `Mod+,`, deep links | modal over the current page; waits behind the startup guide and announcement ([06-settings-ia](06-settings-ia.md) §1) |
+| Settings dialog | rail/sidebar footer Settings, `Mod+,`, deep links | modal over the current page; waits behind the startup guide and announcement ([06-settings-ia](06-settings-ia.md) §1) |
 | Startup guide / announcement | first launch (once) or Settings → About / first launch of a release with an enabled announcement (once) | [05-onboarding](05-onboarding.md) §3–§5 |
 | Notification inbox | none (entry removed, issue #2431) | All/Unread views, task failure rows only (successful completions are hidden, D295), mark-all-read and clear actions (D130/D117) |
 | Toasts | events (plugin toast, backend restored, copy) | top-center of the live main-content safe area; viewport fallback; 4s default, 8s for errors |
@@ -514,10 +536,15 @@ data connection:
 
 ## 5. Navigation model
 
-- `page` state: `chat | scheduled | plugins`; `chat` is the
-  conversation-surface route, not an operating mode. Settings is a modal
-  dialog (`settingsOpen`), not a page; it records no history. The project
-  archive is the `projects` settings tab rather than a standalone page.
+- `page` state: `conversations | monitor | customers | data | chat |
+  scheduled | plugins | pluginView`; `conversations` is the default product
+  page, and Monitor/Customers/Data are its placeholder destinations. `chat` is
+  the Assistant route reached from More, and `pluginView` is a sidebar plugin
+  page; none of them is an operating mode. Settings is a modal dialog
+  (`settingsOpen`), not a page; it records no history. The product pages and
+  the PI routes are alternatives: the product rail and the session sidebar are
+  never mounted together. The project archive is the `projects` settings tab
+  rather than a standalone page.
 - Destination history is linear; `Cmd/Ctrl+[` and `Cmd/Ctrl+]` traverse it
   without persistent back/forward chrome. While Extensions is active, the
   sidebar Plugin market row reuses one Back step (§2 shell regions); no separate

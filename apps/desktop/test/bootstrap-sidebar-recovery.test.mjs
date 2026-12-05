@@ -3,6 +3,7 @@ import { readFile } from "node:fs/promises";
 import test from "node:test";
 import ts from "typescript";
 import * as sidebar from "../src/lib/sidebar-preferences.ts";
+import { DEFAULT_PRIVATE_DOMAIN_PAGE } from "../src/lib/private-domain-pages.ts";
 import { settleBootstrapRequests } from "../src/lib/bootstrap-result.ts";
 
 const source = await readFile(new URL("../src/stores/app-store.ts", import.meta.url), "utf8");
@@ -50,6 +51,7 @@ test("bootstrap recovers registered project tabs when Chromium state is missing"
     saveSidebarPreferences: sidebar.saveSidebarPreferences,
     preferencesFromState: value => value, rememberProject: () => {},
     switchWorkPanelSession: () => ({}), clearSessionPanes: () => ({}),
+    DEFAULT_PRIVATE_DOMAIN_PAGE,
   };
   const run = new Function(...Object.keys(bindings), code)(...Object.values(bindings));
   await run();

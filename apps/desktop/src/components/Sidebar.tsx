@@ -2540,7 +2540,7 @@ export function Sidebar({
           data-nav="home"
           tooltip={t("nav.home")}
           ariaLabel={t("nav.home")}
-          onClick={() => setPage("chat")}
+          onClick={() => setPage("conversations")}
         >
           <BrandLogo size={20} />
           <span>{t("app.shellName")}</span>

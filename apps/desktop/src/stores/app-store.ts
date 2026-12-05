@@ -33,6 +33,7 @@ import {
   latestPlanProposal,
 } from "../lib/plan-mode-state";
 import { settleBootstrapRequests } from "../lib/bootstrap-result";
+import { DEFAULT_PRIVATE_DOMAIN_PAGE } from "../lib/private-domain-pages";
 import {
   createSessionRuntime,
   type SessionRuntime,
@@ -417,27 +418,27 @@ export const useAppStore = create<AppState>((set, get) => {
           branch: currentWorkspace.branch,
         });
       }
-      // Codex opens an empty draft home ("What can I help you build?") rather than
-      // restoring a prior transcript as the first paint. A live host plan is
-      // the exception: its owning session must be visible so approval can be
-      // restored after a renderer reload.
+      // App startup opens the Conversations home instead of restoring a prior
+      // transcript as the first paint. A live host plan is the exception: its
+      // owning session must be visible so approval can be restored after a
+      // renderer reload.
       const livePlanSessionId = activePendingPlans[0]?.sessionId;
       if (livePlanSessionId) {
         await get().selectSession(livePlanSessionId);
       } else {
-        // App startup keeps the home composer unpersisted. Explicit New Task
+        // App startup lands on the unpersisted home. Explicit New Task
         // actions use the durable empty-session slot below, but launch itself
         // must not create a history row merely because the app was opened.
         set((s) => {
           const stack = s.navStack.slice(0, s.navIndex + 1);
-          const nextStack = [...stack, { page: "chat" as const }].slice(-50);
+          const nextStack = [...stack, { page: DEFAULT_PRIVATE_DOMAIN_PAGE }].slice(-50);
           return {
             ...switchWorkPanelSession(s, undefined),
             ...clearSessionPanes(),
             activeSessionId: undefined,
             draftConfiguration: null,
             messages: [],
-            page: "chat" as const,
+            page: DEFAULT_PRIVATE_DOMAIN_PAGE,
             navStack: nextStack,
             navIndex: nextStack.length - 1,
             isRunning: false,

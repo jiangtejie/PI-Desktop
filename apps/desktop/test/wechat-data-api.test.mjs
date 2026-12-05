@@ -1,0 +1,79 @@
+import assert from "node:assert/strict";
+import { register } from "node:module";
+import test from "node:test";
+import { join } from "node:path";
+import { pathToFileURL } from "node:url";
+import { IPC } from "@pi-desktop/shared";
+
+register(pathToFileURL(join(import.meta.dirname, "helpers/ts-import-hooks.mjs")));
+const { wechatDataApi } = await import("../src/features/wechat/wechat-data-api.ts");
+
+test("sessions and messages go through the typed channels with params", async () => {
+  const calls = [];
+  globalThis.window = {
+    piDesktop: {
+      invoke: async (channel, params) => {
+        calls.push([channel, params]);
+        if (channel === IPC.invoke.wechatSessionsList) {
+          return { ok: true, data: { sessions: [], nextCursor: null } };
+        }
+        return { ok: true, data: { messages: [], nextCursor: null } };
+      },
+    },
+  };
+  try {
+    await wechatDataApi.sessions({ limit: 50 });
+    await wechatDataApi.messages({ sessionId: "group-1", limit: 100 });
+    assert.deepEqual(calls, [
+      [IPC.invoke.wechatSessionsList, { limit: 50 }],
+      [IPC.invoke.wechatMessagesList, { sessionId: "group-1", limit: 100 }],
+    ]);
+  } finally {
+    delete globalThis.window;
+  }
+});
+
+test("omitted limits default to the initial workbench page", async () => {
+  const calls = [];
+  globalThis.window = {
+    piDesktop: {
+      invoke: async (channel, params) => {
+        calls.push([channel, params]);
+        if (channel === IPC.invoke.wechatSessionsList) {
+          return { ok: true, data: { sessions: [], nextCursor: null } };
+        }
+        return { ok: true, data: { messages: [], nextCursor: null } };
+      },
+    },
+  };
+  try {
+    await wechatDataApi.sessions();
+    await wechatDataApi.messages({ sessionId: "group-1" });
+    assert.deepEqual(calls, [
+      [IPC.invoke.wechatSessionsList, { limit: 50 }],
+      [IPC.invoke.wechatMessagesList, { sessionId: "group-1", limit: 100 }],
+    ]);
+  } finally {
+    delete globalThis.window;
+  }
+});
+
+test("data API preserves the stable WeChat error code", async () => {
+  globalThis.window = {
+    piDesktop: {
+      invoke: async () => ({
+        ok: false,
+        error: { code: "WECHAT_KEY_PARTIAL", message: "partial coverage" },
+      }),
+    },
+  };
+  try {
+    await assert.rejects(
+      wechatDataApi.sessions(),
+      (error) => error.code === "WECHAT_KEY_PARTIAL" &&
+        error.errorCode === "WECHAT_KEY_PARTIAL",
+    );
+  } finally {
+    delete globalThis.window;
+  }
+});

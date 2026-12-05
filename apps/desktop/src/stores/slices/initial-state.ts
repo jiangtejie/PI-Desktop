@@ -1,3 +1,4 @@
+import { DEFAULT_PRIVATE_DOMAIN_PAGE } from "../../lib/private-domain-pages";
 import { loadRecentModels } from "../../lib/recent-models";
 import { DEFAULT_SETTINGS_TAB } from "../../lib/settings-search";
 import type { AppState, AppStateData } from "../app-state";
@@ -81,13 +82,13 @@ export function createInitialState(): AppStateData {
     pendingPlans: {},
     planCheckpoints: {},
     sessionTodos: {},
-    page: "chat",
+    page: DEFAULT_PRIVATE_DOMAIN_PAGE,
     pluginViewRef: null,
     settingsOpen: false,
     settingsTab: DEFAULT_SETTINGS_TAB,
     settingsAnchor: null,
     settingsTabNonce: 0,
-    navStack: [{ page: "chat" }],
+    navStack: [{ page: DEFAULT_PRIVATE_DOMAIN_PAGE }],
     navIndex: 0,
     toasts: [],
     notifications: [],

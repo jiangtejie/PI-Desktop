@@ -18,6 +18,8 @@ const [
   styles,
   mascotLogo,
   rendererLanguage,
+  mainRenderer,
+  indexHtml,
 ] = await Promise.all([
     read("../../../packages/i18n/src/locales/en/index.ts"),
     read("../../../packages/i18n/src/locales/zh-CN/index.ts"),
@@ -30,11 +32,13 @@ const [
     loadStyles(),
     read("../src/components/HomeMascotLogo.tsx"),
     read("../src/lib/renderer-language.ts"),
+    read("../src/main.tsx"),
+    read("../index.html"),
   ]);
 
-test("renderer surfaces the PI-Desktop brand instead of the Codex shell brand", () => {
-  assert.match(english, /shellName:\s*"PI-Desktop"/);
-  assert.match(chinese, /shellName:\s*"PI-Desktop"/);
+test("renderer surfaces the private-domain brand instead of the Codex shell brand", () => {
+  assert.match(english, /shellName:\s*"Private-Domain Assistant"/);
+  assert.match(chinese, /shellName:\s*"私域助手"/);
   assert.match(english, /placeholder:\s*"Ask PI-Desktop to help with anything"/);
   assert.match(chinese, /placeholder:\s*"让 PI-Desktop 帮你做任何事"/);
   assert.doesNotMatch(english, /shellName:\s*"Codex"/);
@@ -96,7 +100,7 @@ test("app chrome uses the shared brand asset without branding the composer input
   );
   assert.match(
     rendererLanguage,
-    /if \(request === languageRequest\)\s*document\.documentElement\.lang = target/,
+    /if \(request === languageRequest\) \{\s*document\.documentElement\.lang = target;\s*syncDocumentTitle\(\);/,
   );
   assert.doesNotMatch(styles, /@keyframes home-mascot-orbit|@keyframes home-mascot-breathe|@keyframes home-mascot-blink/);
   assert.doesNotMatch(styles, /background-size:\s*5000px 100px|image-rendering:\s*pixelated/);
@@ -109,4 +113,20 @@ test("app chrome uses the shared brand asset without branding the composer input
   assert.match(sidebar, /IconNewSession/);
   assert.match(app, /<IconNewSession\s+size=\{15\}/);
   assert.doesNotMatch(sidebar, /IconCompose|IconPiMark|IconPiHome/);
+});
+
+test("the loaded document title follows the resolved shell name", () => {
+  // The BrowserWindow title alone is not enough: a loaded document's <title>
+  // replaces it, so the renderer re-asserts app.shellName after i18n boot and
+  // on every language change, and the pre-load title matches the product.
+  assert.match(
+    rendererLanguage,
+    /export function syncDocumentTitle\(\): void \{\s*document\.title = i18n\.t\("app\.shellName", \{ defaultValue: APP_DISPLAY_NAME \}\);/,
+  );
+  assert.match(
+    mainRenderer,
+    /document\.documentElement\.lang = "en";\s*syncDocumentTitle\(\);/,
+  );
+  assert.match(indexHtml, /<title>Private-Domain Assistant<\/title>/);
+  assert.doesNotMatch(indexHtml, /<title>PI-Desktop<\/title>/);
 });

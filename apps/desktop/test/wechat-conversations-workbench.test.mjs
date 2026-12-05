@@ -1,0 +1,449 @@
+/**
+ * Conversations workbench: the connected two-pane body.
+ *
+ * `ConversationsWorkbenchView` is the presentational SSR seam: it takes one
+ * synthetic `ConversationsState` and renders the session column plus the
+ * reading pane for the active session, so every combined state is reachable
+ * without the preload bridge or the controller. Server rendering runs no
+ * effects, so this file never exercises async loading or stale-selection
+ * behavior — that stays with the controller tests. Where the contract is an
+ * event wiring (row selection, Retry) the assertion is an explicit source
+ * check, not a simulated click, and it says so.
+ *
+ * `conversationsConnectionKey` is the workbench's remount identity: a Settings
+ * reconnect or key replacement changes the status fields it reads, so the
+ * surface remounts the workbench and reloads instead of showing the previous
+ * connection's sessions.
+ *
+ * Only synthetic sessions and messages are used; no account data, keys, or
+ * real message bodies.
+ */
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import test from "node:test";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { createInstance } from "i18next";
+import { I18nextProvider } from "react-i18next";
+import { catalogs } from "@pi-desktop/i18n";
+import { createServer } from "vite";
+import { fileURLToPath } from "node:url";
+
+const ROOT = fileURLToPath(new URL("..", import.meta.url));
+
+const DIRECT = {
+  id: "direct-1",
+  title: "Li Wei",
+  kind: "direct",
+  unread: 0,
+  lastMessageAt: Date.UTC(2026, 11, 5, 10, 15),
+};
+const GROUP = {
+  id: "group-1",
+  title: "Studio group",
+  kind: "group",
+  unread: 3,
+  lastMessageAt: Date.UTC(2026, 11, 4, 9, 30),
+};
+
+const MESSAGE_DIRECT = {
+  id: "direct-1:1",
+  sessionId: DIRECT.id,
+  sender: "Li Wei",
+  kind: "text",
+  text: "See you at six.",
+  createdAt: Date.UTC(2026, 11, 5, 9, 42),
+};
+const MESSAGE_GROUP = {
+  id: "group-1:1",
+  sessionId: GROUP.id,
+  sender: "Chen Yu",
+  kind: "text",
+  text: "The studio opens at nine.",
+  createdAt: Date.UTC(2026, 11, 4, 9, 20),
+};
+
+const COVERAGE = {
+  layer: "db-keys",
+  matched: 3,
+  total: 4,
+  missing: ["message/message_1.db"],
+  invalid: [],
+  skipped: [],
+  required: { session: true, contact: true, message: true },
+  ok: false,
+  partial: true,
+};
+
+const FULL_COVERAGE = {
+  ...COVERAGE,
+  matched: 4,
+  missing: [],
+  ok: true,
+  partial: false,
+};
+
+/** The controller snapshot a caller would hand the workbench view. */
+function conversationsState(overrides = {}) {
+  return {
+    sessions: [],
+    sessionsLoading: false,
+    activeSessionId: null,
+    messages: [],
+    messagesLoading: false,
+    coverage: null,
+    sessionsErrorCode: null,
+    messagesErrorCode: null,
+    ...overrides,
+  };
+}
+
+function viewProps(state) {
+  return { state, onSelect: () => undefined, onRetry: () => undefined };
+}
+
+async function withWorkbenchModules(run) {
+  const server = await createServer({
+    root: ROOT,
+    configFile: false,
+    logLevel: "silent",
+    server: { middlewareMode: true, hmr: false, ws: false },
+    esbuild: { jsx: "automatic" },
+    appType: "custom",
+    optimizeDeps: { noDiscovery: true, include: [] },
+  });
+  try {
+    const { ConversationsWorkbench, ConversationsWorkbenchView } =
+      await server.ssrLoadModule(
+        "/src/features/wechat/conversations/ConversationsWorkbench.tsx",
+      );
+    const { conversationsConnectionKey } = await server.ssrLoadModule(
+      "/src/features/wechat/conversations/ConversationsSurface.tsx",
+    );
+    const { WechatCoverageNotice } = await server.ssrLoadModule(
+      "/src/features/wechat/conversations/WechatCoverageNotice.tsx",
+    );
+    const i18n = createInstance();
+    await i18n.init({
+      lng: "en",
+      resources: { en: { translation: catalogs.en } },
+      interpolation: { escapeValue: false },
+    });
+    const render = (Component, props = {}) =>
+      renderToStaticMarkup(
+        createElement(I18nextProvider, { i18n }, createElement(Component, props)),
+      );
+    return await run({
+      render,
+      ConversationsWorkbench,
+      ConversationsWorkbenchView,
+      conversationsConnectionKey,
+      WechatCoverageNotice,
+    });
+  } finally {
+    await server.close();
+  }
+}
+
+test("the workbench renders the session column and the active thread from one snapshot", async () => {
+  await withWorkbenchModules(({ render, ConversationsWorkbenchView }) => {
+    const html = render(
+      ConversationsWorkbenchView,
+      viewProps(
+        conversationsState({
+          sessions: [DIRECT, GROUP],
+          activeSessionId: DIRECT.id,
+          messages: [MESSAGE_DIRECT],
+        }),
+      ),
+    );
+    assert.match(html, /class="conversations-workbench"/);
+    // The panes share one row inside the workbench column; the coverage
+    // banner (when present) is the workbench's own row above them.
+    assert.match(
+      html,
+      /class="conversations-workbench"[\s\S]*class="conversations-workbench-panes"[\s\S]*class="conversation-list"[\s\S]*class="conversation-thread/,
+    );
+    assert.match(html, /Li Wei/, "every session row renders from the snapshot");
+    assert.match(html, /Studio group/);
+    assert.equal(
+      (html.match(/aria-current="true"/g) ?? []).length,
+      1,
+      "only the active row is current",
+    );
+    assert.match(html, /<h2[^>]*>Li Wei<\/h2>/, "the active session heads the thread");
+    assert.match(html, /See you at six\./);
+    assert.doesNotMatch(html, /The studio opens at nine\./, "the inactive thread is not rendered");
+  });
+});
+
+test("the coverage banner renders once above both panes, including with a neutral thread", async () => {
+  await withWorkbenchModules(
+    ({ render, ConversationsWorkbenchView, WechatCoverageNotice }) => {
+      // Partial keys are a workbench-level warning: one banner above the
+      // panes, never one copy in the session column and another in the thread.
+      const selected = render(
+        ConversationsWorkbenchView,
+        viewProps(
+          conversationsState({
+            sessions: [DIRECT, GROUP],
+            activeSessionId: DIRECT.id,
+            messages: [MESSAGE_DIRECT],
+            coverage: COVERAGE,
+          }),
+        ),
+      );
+      assert.equal(
+        (selected.match(/Keys cover 3 of 4 databases\./g) ?? []).length,
+        1,
+        "the banner renders exactly once",
+      );
+      assert.equal(
+        (selected.match(/class="[^"]*wechat-coverage-notice[^"]*"/g) ?? []).length,
+        1,
+      );
+      assert.ok(
+        selected.indexOf("Keys cover") < selected.indexOf('class="conversations-workbench-panes"'),
+        "the banner sits above the panes",
+      );
+
+      // A neutral reading pane has nothing selected to explain, yet the
+      // workbench-level banner still renders exactly once.
+      const neutral = render(
+        ConversationsWorkbenchView,
+        viewProps(conversationsState({ coverage: COVERAGE })),
+      );
+      assert.match(neutral, /Select a conversation/);
+      assert.equal((neutral.match(/Keys cover 3 of 4 databases\./g) ?? []).length, 1);
+
+      // The shared notice itself stays silent unless coverage is partial.
+      const partial = render(WechatCoverageNotice, { coverage: COVERAGE });
+      assert.match(partial, /role="status"/);
+      assert.match(partial, /Keys cover 3 of 4 databases\./);
+      assert.equal(render(WechatCoverageNotice, {}), "", "absent coverage renders nothing");
+      assert.equal(
+        render(WechatCoverageNotice, { coverage: null }),
+        "",
+        "a missing snapshot is still loading",
+      );
+      assert.equal(
+        render(WechatCoverageNotice, { coverage: FULL_COVERAGE }),
+        "",
+        "complete coverage has nothing to explain",
+      );
+    },
+  );
+});
+
+test("another active session re-derives the thread instead of reusing the previous render", async () => {
+  await withWorkbenchModules(({ render, ConversationsWorkbenchView }) => {
+    const sessions = [DIRECT, GROUP];
+    const first = render(
+      ConversationsWorkbenchView,
+      viewProps(
+        conversationsState({
+          sessions,
+          activeSessionId: DIRECT.id,
+          messages: [MESSAGE_DIRECT],
+        }),
+      ),
+    );
+    assert.match(first, /See you at six\./);
+
+    // A render is a pure function of the snapshot: changing activeSessionId
+    // changes the thread, so a stale thread cannot survive the switch.
+    const second = render(
+      ConversationsWorkbenchView,
+      viewProps(
+        conversationsState({
+          sessions,
+          activeSessionId: GROUP.id,
+          messages: [MESSAGE_GROUP],
+        }),
+      ),
+    );
+    assert.match(second, /<h2[^>]*>Studio group<\/h2>/);
+    assert.match(second, /The studio opens at nine\./);
+    assert.doesNotMatch(second, /See you at six\./, "the previous thread does not survive the switch");
+    const items = [...second.matchAll(/<li>([\s\S]*?)<\/li>/g)].map((match) => match[1]);
+    assert.doesNotMatch(items[0], /aria-current="true"/, "the first row is no longer current");
+    assert.match(items[1], /aria-current="true"/, "the new active row is current");
+  });
+});
+
+test("each pane renders only its own failure through the shared notice with Retry", async () => {
+  await withWorkbenchModules(({ render, ConversationsWorkbenchView }) => {
+    const listFailure = render(
+      ConversationsWorkbenchView,
+      viewProps(
+        conversationsState({
+          sessions: [DIRECT, GROUP],
+          activeSessionId: DIRECT.id,
+          messages: [MESSAGE_DIRECT],
+          sessionsErrorCode: "WECHAT_KEY_PARTIAL",
+        }),
+      ),
+    );
+    assert.equal((listFailure.match(/role="alert"/g) ?? []).length, 1);
+    assert.match(listFailure, /<code>WECHAT_KEY_PARTIAL<\/code>/);
+    assert.match(listFailure, /Only some databases could be decrypted/);
+    assert.match(listFailure, /<button[^>]*>[\s\S]*?Retry<\/button>/, "the notice offers Retry");
+    assert.ok(
+      listFailure.indexOf("WECHAT_KEY_PARTIAL") <
+        listFailure.indexOf('class="conversation-thread"'),
+      "the list failure renders in the session column, not the reading pane",
+    );
+
+    const threadFailure = render(
+      ConversationsWorkbenchView,
+      viewProps(
+        conversationsState({
+          sessions: [DIRECT, GROUP],
+          activeSessionId: DIRECT.id,
+          messages: [MESSAGE_DIRECT],
+          messagesErrorCode: "WECHAT_TIMEOUT",
+        }),
+      ),
+    );
+    assert.equal(
+      (threadFailure.match(/role="alert"/g) ?? []).length,
+      1,
+      "only the reading pane shows the failure",
+    );
+    assert.match(threadFailure, /<code>WECHAT_TIMEOUT<\/code>/);
+    assert.match(threadFailure, /did not answer in time/);
+    assert.ok(
+      threadFailure.indexOf("WECHAT_TIMEOUT") >
+        threadFailure.indexOf('class="conversation-thread"'),
+      "the thread failure renders in the reading pane, not the session column",
+    );
+    assert.match(threadFailure, /See you at six\./, "a failed refresh keeps the retained row");
+  });
+});
+
+test("the workbench forwards row selection, both retry scopes, and the per-pane errors", async () => {
+  // No DOM harness exists here: SSR markup carries no handlers, so this is an
+  // explicit wiring-expression check, not a simulated click. The row click and
+  // the two Retry scopes are pinned where they are declared: the session
+  // column reloads the whole workbench, the reading pane re-selects only the
+  // active session so a failed message read never moves the selection.
+  const source = await readFile(
+    new URL(
+      "../src/features/wechat/conversations/ConversationsWorkbench.tsx",
+      import.meta.url,
+    ),
+    "utf8",
+  );
+  assert.match(source, /useWechatConversations\(api\)/);
+  assert.match(source, /onSelect=\{onSelect\}/);
+  assert.match(
+    source,
+    /onSelect=\{\(id\) => void selectSession\(id\)\}/,
+    "a row selection reaches the controller's selection",
+  );
+  assert.match(
+    source,
+    /onRetry=\{\(\) => void refresh\(\)\}/,
+    "the list Retry re-reads the whole workbench",
+  );
+  assert.match(
+    source,
+    /<ConversationList[\s\S]*?onRetry=\{onRetry\}/,
+    "the session column keeps the full workbench reload",
+  );
+  assert.match(
+    source,
+    /const retryThread = \(\) => \{[\s\S]*?onSelect\(active\.id\);[\s\S]*?onRetry\(\);[\s\S]*?\};/,
+    "the thread retry re-reads the active session and falls back to the full reload",
+  );
+  assert.match(
+    source,
+    /<ConversationThread[\s\S]*?onRetry=\{retryThread\}/,
+    "the reading pane takes the derived retry, never the bare full reload",
+  );
+  assert.match(source, /errorCode=\{state\.sessionsErrorCode\}/, "the list owns its failure field");
+  assert.match(source, /errorCode=\{state\.messagesErrorCode\}/, "the thread owns its failure field");
+
+  // The partial-key coverage banner is one workbench-level row: neither pane
+  // still receives a coverage prop.
+  assert.match(
+    source,
+    /<WechatCoverageNotice coverage=\{state\.coverage\} \/>/,
+    "the workbench renders the one coverage banner itself",
+  );
+  const listBlock = source.match(/<ConversationList[\s\S]*?\/>/)?.[0] ?? "";
+  assert.doesNotMatch(listBlock, /coverage=/, "the session column no longer owns coverage");
+  const threadBlock = source.match(/<ConversationThread[\s\S]*?\/>/)?.[0] ?? "";
+  assert.doesNotMatch(threadBlock, /coverage=/, "the reading pane no longer owns coverage");
+
+  const notice = await readFile(
+    new URL("../src/features/wechat/WechatActionErrorNotice.tsx", import.meta.url),
+    "utf8",
+  );
+  assert.match(notice, /onClick=\{onRetry\}/, "the shared notice owns the Retry action");
+
+  const list = await readFile(
+    new URL("../src/features/wechat/conversations/ConversationList.tsx", import.meta.url),
+    "utf8",
+  );
+  assert.match(list, /onClick=\{\(\) => onSelect\(session\.id\)\}/, "a row click passes its own id");
+});
+
+test("the workbench key follows the connection identity, not the object identity", async () => {
+  await withWorkbenchModules(({ conversationsConnectionKey }) => {
+    const status = (overrides = {}) => ({
+      state: "connected",
+      configured: true,
+      platformSupported: true,
+      consentedAt: "2026-12-05T09:00:00.000Z",
+      keyRingVersion: 2,
+      ...overrides,
+    });
+    const key = conversationsConnectionKey(status());
+    assert.equal(
+      conversationsConnectionKey(status()),
+      key,
+      "an equal status keeps the same key, so a re-render does not remount",
+    );
+    assert.notEqual(
+      conversationsConnectionKey(status({ consentedAt: "2026-12-05T10:00:00.000Z" })),
+      key,
+      "a reconnect (new consent moment) remounts the workbench",
+    );
+    assert.notEqual(
+      conversationsConnectionKey(status({ keyRingVersion: 3 })),
+      key,
+      "a key replacement remounts the workbench",
+    );
+
+    const bare = { state: "connected", configured: true, platformSupported: true };
+    assert.equal(
+      conversationsConnectionKey({ ...bare }),
+      conversationsConnectionKey({ ...bare }),
+      "a status without a stored identity still yields one stable key",
+    );
+  });
+});
+
+test("the surface mounts the workbench keyed by the connection identity", async () => {
+  const surface = await readFile(
+    new URL(
+      "../src/features/wechat/conversations/ConversationsSurface.tsx",
+      import.meta.url,
+    ),
+    "utf8",
+  );
+  assert.match(surface, /export function conversationsConnectionKey\(/);
+  assert.match(surface, /import \{ ConversationsWorkbench \} from "\.\/ConversationsWorkbench"/);
+  assert.match(
+    surface,
+    /<ConversationsWorkbench key=\{conversationsConnectionKey\(status\)\} \/>/,
+    "the ready branch remounts the workbench when the connection identity changes",
+  );
+  assert.match(
+    surface,
+    /view === "onboarding" \|\| status === null \?/,
+    "the onboarding branch also covers a missing status",
+  );
+  assert.doesNotMatch(surface, /ConversationsReadyPlaceholder/, "the placeholder is gone");
+});

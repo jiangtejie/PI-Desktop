@@ -10,6 +10,7 @@ import { MAC_TRAFFIC_LIGHT_EDGE_DIP } from "@pi-desktop/shared";
 import App from "./App";
 import { ErrorBoundary, RoutePending } from "./features/app/chrome";
 import { initLanguageSync } from "./lib/app-language";
+import { syncDocumentTitle } from "./lib/renderer-language";
 import { installScrollbarReveal } from "./lib/scrollbar-reveal";
 import "./styles/globals.css";
 
@@ -93,6 +94,7 @@ async function startRenderer(): Promise<void> {
     interpolation: { escapeValue: false },
   });
   document.documentElement.lang = "en";
+  syncDocumentTitle();
   root.render(
     <React.StrictMode>
       <RoutePending />
