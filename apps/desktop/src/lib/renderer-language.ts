@@ -5,7 +5,7 @@ import {
   resolveLocale,
   type AppLocale,
 } from "@pi-desktop/i18n/locale-info";
-import type { AppSettings } from "@pi-desktop/shared";
+import { APP_DISPLAY_NAME, type AppSettings } from "@pi-desktop/shared";
 import { loadRendererCatalog } from "./renderer-catalogs.ts";
 
 export type AppLanguageSetting = NonNullable<AppSettings["language"]>;
@@ -37,6 +37,18 @@ export function resolveAppLanguage(
 let languageRequest = 0;
 let languageApplyQueue = Promise.resolve();
 
+/**
+ * Mirror the resolved shell name into the document title.
+ *
+ * The main process seeds the BrowserWindow title with APP_DISPLAY_NAME, but a
+ * loaded document's `<title>` replaces it. Re-asserting the localized
+ * `app.shellName` here keeps the taskbar, window menu and switcher entries on
+ * the product name after boot and after every language change.
+ */
+export function syncDocumentTitle(): void {
+  document.title = i18n.t("app.shellName", { defaultValue: APP_DISPLAY_NAME });
+}
+
 export async function applyAppLanguage(
   language: AppSettings["language"],
 ): Promise<void> {
@@ -54,7 +66,10 @@ export async function applyAppLanguage(
       true,
     );
     await i18n.changeLanguage(target);
-    if (request === languageRequest) document.documentElement.lang = target;
+    if (request === languageRequest) {
+      document.documentElement.lang = target;
+      syncDocumentTitle();
+    }
   });
   languageApplyQueue = apply.catch(() => undefined);
   await apply;

@@ -461,11 +461,15 @@ async function connectRenderer(state) {
     async () => {
       try {
         const targets = await fetchJsonList(state.cdpPort);
+        // The shell document title follows the localized app.shellName, so a
+        // dev-server run can identify the renderer by the product name instead
+        // of only the historical PI-Desktop title.
+        const appTitles = new Set(["PI-Desktop", "Private-Domain Assistant", "私域助手"]);
         return targets.find(
           (target) =>
             target.type === "page" &&
             target.webSocketDebuggerUrl &&
-            (target.url.startsWith("file:") || target.title === "PI-Desktop"),
+            (target.url.startsWith("file:") || appTitles.has(target.title)),
         );
       } catch {
         return null;
