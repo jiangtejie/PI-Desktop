@@ -124,6 +124,11 @@ export const zhTW = {
       selectBody: "從左側選擇一個對話來檢視訊息。",
       messageTimeUnknown: "時間未知",
       mediaPending: "暫不支援媒體預覽",
+      mediaLoadingImage: "正在載入圖片…",
+      mediaLoadingVoice: "正在載入語音…",
+      mediaImageAlt: "來自 {{sender}} 的圖片",
+      mediaVoiceLabel: "來自 {{sender}} 的語音訊息",
+      mediaRetry: "重試",
     },
   },
   app: {

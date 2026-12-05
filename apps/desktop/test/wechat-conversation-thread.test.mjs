@@ -2,10 +2,13 @@
  * Conversation thread presentation.
  *
  * The thread renders one controller snapshot (selected session, messages,
- * loading, stable error) and never reads media: image, voice, video, and file
- * rows are placeholders until the media phase lands. Every state is driven
- * through Vite's SSR graph with synthetic messages and the real English
- * catalog, so the assertions see the actual rendered markup.
+ * loading, stable error). Image and voice rows with a media id mount the
+ * per-row media boundary; server rendering starts each row at its loading
+ * frame, so the assertions see the boundary, the loading copy, and no media
+ * source. Video and file rows keep the pending placeholder, and an image or
+ * voice row without a media id never mounts the boundary. Every state is
+ * driven through Vite's SSR graph with synthetic messages and the real
+ * English catalog, so the assertions see the actual rendered markup.
  *
  * Only synthetic sessions and messages are used; no account data, keys, or
  * real message bodies.
@@ -233,14 +236,118 @@ test("a whitespace-only timeText falls back to the formatted createdAt", async (
   });
 });
 
-test("media rows stay textual placeholders and never carry a media source", async () => {
+test("image and voice rows with a media id mount the media boundary below the message text", async () => {
   await withThreadModules(({ render, ConversationThread }) => {
     const html = render(
       ConversationThread,
       threadProps({
         messages: [
-          message({ id: "media-image", kind: "image", text: "", mediaId: "media-1", mediaKind: "image" }),
+          message({
+            id: "media-image",
+            kind: "image",
+            text: "Look at this.",
+            mediaId: "media-1",
+            mediaKind: "image",
+          }),
           message({ id: "media-voice", kind: "voice", text: "", mediaId: "media-2", mediaKind: "voice" }),
+        ],
+      }),
+    );
+    const items = [...html.matchAll(/<li[^>]*>([\s\S]*?)<\/li>/g)].map((match) => match[1]);
+    assert.equal(items.length, 2);
+
+    assert.match(
+      items[0],
+      /class="wechat-media"[^>]*data-media-kind="image"/,
+      "the image row mounts the image media boundary",
+    );
+    assert.match(items[0], /class="wechat-media-loading" role="status"/);
+    assert.match(items[0], /Loading image…/);
+    assert.doesNotMatch(items[0], /Loading voice…/);
+    // Both markers must exist before their order means anything: two -1
+    // indexes would compare as "ordered" on a row that dropped the caption.
+    assert.match(items[0], /Look at this\./, "the image row keeps its caption text");
+    const captionAt = items[0].indexOf("Look at this.");
+    const boundaryAt = items[0].indexOf('class="wechat-media"');
+    assert.ok(captionAt >= 0, "the caption text is present on the row");
+    assert.ok(boundaryAt >= 0, "the media boundary is present on the row");
+    assert.ok(
+      captionAt < boundaryAt,
+      "the message text leads and the media boundary follows",
+    );
+
+    assert.match(
+      items[1],
+      /class="wechat-media"[^>]*data-media-kind="voice"/,
+      "the voice row mounts the voice media boundary",
+    );
+    assert.match(items[1], /class="wechat-media-loading" role="status"/);
+    assert.match(items[1], /Loading voice…/);
+    assert.doesNotMatch(items[1], /Loading image…/);
+
+    assert.doesNotMatch(
+      html,
+      /Media preview is not available yet/,
+      "a mounted media row drops the pending copy",
+    );
+    assert.doesNotMatch(html, /\bsrc=/i, "the loading frame points at no media source");
+    assert.doesNotMatch(html, /<img|<audio|<video/i, "SSR paints no media element before the read arms");
+    assert.doesNotMatch(html, /data:/i, "no inline media payload is painted");
+    assert.doesNotMatch(html, /media-1|media-2/, "the media id never reaches the DOM");
+  });
+});
+
+test("image and voice rows without a usable media id keep the pending copy", async () => {
+  await withThreadModules(({ render, ConversationThread }) => {
+    const html = render(
+      ConversationThread,
+      threadProps({
+        messages: [
+          message({ id: "image-no-id", kind: "image", text: "", mediaKind: "image" }),
+          message({ id: "voice-no-id", kind: "voice", text: "Voice note", mediaKind: "voice" }),
+          // An empty-string id is no id either: a falsy source must not mount
+          // a boundary that would fail its read.
+          message({
+            id: "image-empty-id",
+            kind: "image",
+            text: "",
+            mediaKind: "image",
+            mediaId: "",
+          }),
+          message({
+            id: "voice-null-id",
+            kind: "voice",
+            text: "",
+            mediaKind: "voice",
+            mediaId: null,
+          }),
+        ],
+      }),
+    );
+    const items = [...html.matchAll(/<li[^>]*>([\s\S]*?)<\/li>/g)].map((match) => match[1]);
+    assert.equal(items.length, 4);
+    for (const item of items) {
+      assert.match(item, /Media preview is not available yet/);
+      assert.doesNotMatch(item, /class="wechat-media"/, "no media boundary without a usable media id");
+      assert.doesNotMatch(item, /Loading image…|Loading voice…/);
+    }
+    assert.match(items[1], /Voice note/, "the row text still renders next to the placeholder");
+    assert.ok(
+      items[1].indexOf("Voice note") < items[1].indexOf("Media preview is not available yet"),
+      "the text leads and the pending copy follows",
+    );
+    assert.doesNotMatch(html, /<img|<audio|<video/i, "no media element is rendered");
+    assert.doesNotMatch(html, /\bsrc=/i, "a placeholder never points at a media source");
+    assert.doesNotMatch(html, /data-media-kind=/);
+  });
+});
+
+test("video and file rows keep the pending copy and never mount a media boundary", async () => {
+  await withThreadModules(({ render, ConversationThread }) => {
+    const html = render(
+      ConversationThread,
+      threadProps({
+        messages: [
           message({ id: "media-video", kind: "video", text: "", mediaId: "media-3", mediaKind: "video" }),
           message({ id: "media-file", kind: "file", text: "contract.pdf", mediaId: "media-4" }),
         ],
@@ -248,20 +355,21 @@ test("media rows stay textual placeholders and never carry a media source", asyn
     );
     assert.equal(
       (html.match(/Media preview is not available yet/g) ?? []).length,
-      4,
-      "every media kind renders the pending copy",
+      2,
+      "both a video and a file row render the pending copy",
     );
     assert.match(html, /contract\.pdf/, "a file row keeps its name next to the placeholder");
     const items = [...html.matchAll(/<li[^>]*>([\s\S]*?)<\/li>/g)].map((match) => match[1]);
-    assert.equal(items.length, 4);
+    assert.equal(items.length, 2);
     assert.ok(
-      items[3].indexOf("contract.pdf") < items[3].indexOf("Media preview is not available yet"),
+      items[1].indexOf("contract.pdf") < items[1].indexOf("Media preview is not available yet"),
       "the file name leads and the pending copy follows",
     );
+    assert.doesNotMatch(html, /class="wechat-media"/, "video and file rows mount no media boundary");
     assert.doesNotMatch(html, /<img|<audio|<video/i, "no media element is rendered");
     assert.doesNotMatch(html, /\bsrc=/i, "a placeholder never points at a media source");
     assert.doesNotMatch(html, /data:/i, "no inline media payload is painted");
-    assert.doesNotMatch(html, /media-1|media-2|media-3|media-4/, "the media id never reaches the DOM");
+    assert.doesNotMatch(html, /media-3|media-4/, "the media id never reaches the DOM");
   });
 });
 
@@ -403,5 +511,13 @@ test("the source keeps the shared notice, the mount scroll, and the catalog time
     "utf8",
   );
   assert.match(messageSource, /wechatTimeLabel\(message\.createdAt, locale\)/);
+  // The media boundary is the shared per-row container; the row itself never
+  // reads a payload or injects markup.
+  assert.match(
+    messageSource,
+    /import \{ WechatMedia \} from "\.\/WechatMedia"/,
+    "image and voice rows mount the shared media container",
+  );
+  assert.match(messageSource, /<WechatMedia message=\{message\} \/>/);
   assert.doesNotMatch(messageSource, /dangerouslySetInnerHTML/);
 });
