@@ -429,3 +429,23 @@ Do not reuse:
   run. Six non-zh locales (de, es, fr, ko, pt-BR, tr) currently carry
   English copy for the new video keys; translation is a recorded
   deferred minor.
+- 2026-12-06: Conversations session search implemented. The Conversations
+  list header gains a labeled search field; typing is debounced 200 ms
+  and issues a service-side session query, while an empty query keeps
+  the existing latest-page behavior. The data service `sessions.list`
+  accepts an optional `query` that is trimmed and matched
+  case-insensitively against the display title or the session id inside
+  a bounded 500-session scan; matches keep last-activity order and are
+  trimmed to the renderer's 50-result page. A search updates only the
+  list: the selected thread and its messages stay unchanged through the
+  active-session summary even when the filtered list no longer contains
+  that row, and a search never cancels an in-flight message read. A
+  non-empty query with no rows shows a dedicated no-match state instead
+  of the empty-account state; clearing the field restores the latest
+  list, Retry repeats the query the rows belong to, and stale searches
+  and loads are generation-guarded so only the newest answer publishes.
+  Selecting a row keeps the typed query in place. Message-content/FTS
+  search, snippets, jump-to-message, and a model-facing search tool
+  remain later work. Six non-zh locales (de, es, fr, ko, pt-BR, tr)
+  currently carry English copy for the four new search keys; translation
+  is a recorded deferred minor.
