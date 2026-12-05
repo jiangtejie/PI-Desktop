@@ -10,6 +10,14 @@ const ts = readFileSync(
   new URL("../../../packages/agent-runtime/src/wechat-tools.ts", import.meta.url),
   "utf8",
 );
+const main = readFileSync(
+  new URL("../electron/main/wechat-tools.ts", import.meta.url),
+  "utf8",
+);
+const service = readFileSync(
+  new URL("../../../packages/wechat-data/src/handler.cjs", import.meta.url),
+  "utf8",
+);
 
 const NAMES = [
   "wechat_list_sessions",
@@ -18,6 +26,15 @@ const NAMES = [
   "wechat_search_messages",
   "wechat_get_media",
 ];
+
+/** The service method each declared tool must reach through Main. */
+const SERVICE_METHODS = {
+  wechat_list_sessions: "tools.list_sessions",
+  wechat_get_messages: "tools.get_messages",
+  wechat_list_contacts: "tools.list_contacts",
+  wechat_search_messages: "tools.search_messages",
+  wechat_get_media: "tools.get_media",
+};
 
 /** The JSON definition of one tool, up to the next `"name": "` marker. */
 function rustDefinition(name) {
@@ -111,5 +128,18 @@ test("both surfaces describe the new tools with identical wording", () => {
       ts.includes(`"${description}"`),
       `TypeScript carries the description: ${description}`,
     );
+  }
+});
+
+// host-core dispatches one approved declaration; Main maps it onto the data
+// service. A tool missing from the map answers TOOL_NOT_FOUND at runtime, so
+// the five declarations, Main's map, and the service dispatch are pinned to
+// each other here.
+test("Main maps every declared tool onto a method the data service serves", () => {
+  for (const name of NAMES) {
+    const method = SERVICE_METHODS[name];
+    assert.ok(method, `the contract names the service method for ${name}`);
+    assert.ok(main.includes(`${name}: "${method}"`), `Main maps ${name} to ${method}`);
+    assert.ok(service.includes(`case "${method}":`), `the data service serves ${method}`);
   }
 });

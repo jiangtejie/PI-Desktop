@@ -4,7 +4,7 @@ import { isRecord, readErrorCode, WECHAT_TOOL_ERROR_CODES } from "./wechat-conne
 /**
  * Electron-main executor for the native WeChat tool family (ADR 0349).
  *
- * host-core approves and dispatches `wechat_get_*`; this module is the single
+ * host-core approves and dispatches a declared tool; this module is the single
  * place where one approved call becomes a WeChat data service request and an
  * answer host-core can consume:
  *
@@ -32,6 +32,8 @@ export const WECHAT_TOOL_SERVICE_TIMEOUT_MS = 60_000;
 const TOOL_METHODS = {
   wechat_list_sessions: "tools.list_sessions",
   wechat_get_messages: "tools.get_messages",
+  wechat_list_contacts: "tools.list_contacts",
+  wechat_search_messages: "tools.search_messages",
   wechat_get_media: "tools.get_media",
 } as const;
 
@@ -40,7 +42,12 @@ type WechatToolName = keyof typeof TOOL_METHODS;
 const TOOL_LIMITS: Partial<Record<WechatToolName, number>> = {
   wechat_list_sessions: 100,
   wechat_get_messages: 50,
+  wechat_list_contacts: 50,
+  wechat_search_messages: 20,
 };
+
+/** Declared maximum for both tool queries, matching the sidecar schema. */
+const TOOL_QUERY_MAX = 200;
 
 export type WechatToolContentBlock =
   | { type: "text"; text: string }
@@ -85,6 +92,7 @@ const ERROR_HINTS: Partial<Record<WechatToolErrorCode, string>> = {
   WECHAT_NOT_CONNECTED: "Open Settings -> WeChat and connect an account.",
   WECHAT_KEY_INVALID: "Open Settings -> WeChat and re-import the key files.",
   WECHAT_KEY_PARTIAL: "Open Settings -> WeChat and re-import the key files.",
+  WECHAT_INDEX_NOT_READY: "The WeChat message search index is unavailable.",
   WECHAT_IMAGE_KEY_REQUIRED: "Open Settings -> WeChat and import the image keys.",
   WECHAT_SECRET_UNAVAILABLE: "Open Settings -> WeChat and connect again.",
   WECHAT_RESTARTING: "The WeChat data service is restarting; retry the call.",
@@ -113,7 +121,25 @@ function stableFailureCode(value: unknown): WechatToolFailureCode {
 type ParsedArgs = { ok: true; value: Record<string, unknown> } | { ok: false; message: string };
 
 /**
- * Second boundary for the three declared shapes. The service validates again;
+ * Trimmed `query` off an already-record-checked argument object.
+ *
+ * A caller that skipped the sidecar schema may send anything, so only a string
+ * becomes a query and an overlong one is refused, not truncated. `null` reads
+ * as absent, like the service's own `params.query ?? ""`.
+ */
+function readQuery(input: Record<string, unknown>): { query: string; error?: string } {
+  const raw = input.query;
+  if (raw === undefined || raw === null) return { query: "" };
+  if (typeof raw !== "string") return { query: "", error: "query must be a string" };
+  const query = raw.trim();
+  if (query.length > TOOL_QUERY_MAX) {
+    return { query, error: `query must be at most ${TOOL_QUERY_MAX} characters` };
+  }
+  return { query };
+}
+
+/**
+ * Second boundary for the five declared shapes. The service validates again;
  * this rejects before any process work and forwards only known fields.
  */
 function parseArgs(toolName: WechatToolName, args: unknown): ParsedArgs {
@@ -132,6 +158,16 @@ function parseArgs(toolName: WechatToolName, args: unknown): ParsedArgs {
       return { ok: false, message: `limit must be an integer between 1 and ${maxLimit}` };
     }
     forwarded.limit = limit;
+  }
+  if (toolName === "wechat_list_contacts" || toolName === "wechat_search_messages") {
+    const { query, error } = readQuery(input);
+    if (error) return { ok: false, message: error };
+    if (query) {
+      forwarded.query = query;
+    } else if (toolName === "wechat_search_messages") {
+      // Contacts treat a blank query as "all contacts"; message search cannot.
+      return { ok: false, message: "query required" };
+    }
   }
   if (toolName === "wechat_get_messages") {
     const sessionId = typeof input.sessionId === "string" ? input.sessionId.trim() : "";
