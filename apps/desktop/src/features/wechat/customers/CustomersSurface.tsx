@@ -1,0 +1,241 @@
+/**
+ * The Customers product page: a read-only, searchable view of the connected
+ * WeChat account's contacts (D1).
+ *
+ * The connection gate and the directory are separated so each is testable
+ * without the preload bridge: `customersSurfaceView` picks the body from one
+ * connection-flow snapshot, `CustomersGateView` renders the loading frame or
+ * the connect card, and `CustomersView` is the presentational SSR seam for the
+ * configured page — the header, the search field, the shared coverage banner,
+ * the shared failure notice, and the list/empty/loading body, driven only by
+ * the local query text and one `ContactsState`.
+ *
+ * `CustomersSurface` owns the connection flow exactly like Conversations and
+ * re-reads it when the Settings overlay closes, because Settings -> WeChat can
+ * change the account while this page stays mounted underneath. The connect
+ * card does not duplicate onboarding: its one action lands on Conversations,
+ * where the shared connection card lives.
+ *
+ * `CustomersReady` owns the contacts hook, the local query state, and the
+ * 200 ms debounce for subsequent queries — the hook itself already loads the
+ * initial empty query. A debounced search never clears the rows it replaces:
+ * the controller keeps the previous page on screen and the view marks the
+ * retained list `aria-busy`. Closing Settings reloads the current query, so a
+ * reconnect or account change never leaves stale contacts behind.
+ */
+import { useEffect, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
+import type { WechatContactSummary } from "@pi-desktop/shared";
+import { Button, Input, Panel } from "../../../components/ui";
+import { useAppStore } from "../../../stores/app-store";
+import { WechatActionErrorNotice } from "../WechatActionErrorNotice";
+import { useWechatConnectionFlow } from "../use-wechat-connection-flow";
+import type { WechatConnectionFlowState } from "../wechat-connection-flow";
+import { WechatCoverageNotice } from "../conversations/WechatCoverageNotice";
+import { useSettingsCloseRefresh } from "../conversations/use-settings-close-refresh";
+import type { ContactsState } from "./contacts-controller";
+import { useWechatContacts } from "./use-wechat-contacts";
+
+/** How long typing settles before a query reaches the data service. */
+const SEARCH_DEBOUNCE_MS = 200;
+
+export type CustomersSurfaceView = "loading" | "connect" | "ready";
+
+/**
+ * Which body the Customers surface shows for one connection-flow snapshot.
+ *
+ * A pure selector so the branch is testable without the preload bridge: the
+ * first status read and any refresh own the frame, an unconfigured account
+ * gets the connect card, and a configured one gets the contact directory.
+ */
+export function customersSurfaceView(
+  state: WechatConnectionFlowState,
+): CustomersSurfaceView {
+  if (state.status === null || state.loading) return "loading";
+  return state.status.configured ? "ready" : "connect";
+}
+
+export type CustomersGateViewProps = {
+  view: Exclude<CustomersSurfaceView, "ready">;
+  /** Opens Conversations, where the shared onboarding performs the connect. */
+  onConnect: () => void;
+};
+
+/**
+ * The Customers surface's non-directory bodies: the passive status read's
+ * loading frame, and the connect card that points at the existing onboarding
+ * instead of growing a second connection flow here.
+ */
+export function CustomersGateView({ view, onConnect }: CustomersGateViewProps) {
+  const { t } = useTranslation();
+  if (view === "loading") {
+    return (
+      <div className="private-domain-loading" role="status">
+        {t("common.loading")}
+      </div>
+    );
+  }
+  return (
+    <div className="customers-connect">
+      <Panel className="customers-connect-card">
+        <h2 className="customers-connect-title">{t("privateDomain.customers.connectTitle")}</h2>
+        <p className="customers-connect-body">{t("privateDomain.customers.connectBody")}</p>
+        <Button variant="primary" onClick={onConnect}>
+          {t("privateDomain.customers.connectAction")}
+        </Button>
+      </Panel>
+    </div>
+  );
+}
+
+export type CustomersViewProps = {
+  /** The search text currently in the field, not the query last loaded. */
+  query: string;
+  state: ContactsState;
+  onQueryChange: (query: string) => void;
+  onRetry: () => void;
+};
+
+/** The display name plus the first secondary identity parts that exist. */
+function contactMeta(contact: WechatContactSummary): string {
+  return [contact.remark, contact.nickname, `@${contact.username}`]
+    .filter((part): part is string => Boolean(part))
+    .join(" · ");
+}
+
+/**
+ * The configured Customer page body. Presentational by design: every state
+ * (first load, rows, no contacts, no matches, a partial key ring, a stable
+ * failure) is reachable from one snapshot without the preload bridge.
+ *
+ * The failure renders above whatever body the snapshot has; a failed search
+ * keeps the retained rows and a failed first read never reads as an empty
+ * directory. While a newer query loads, the retained rows stay in place and
+ * only the list is `aria-busy`; the loading body is reserved for a load with
+ * nothing to retain. D1 rows are static metadata: no contact is selectable.
+ */
+export function CustomersView({
+  query,
+  state,
+  onQueryChange,
+  onRetry,
+}: CustomersViewProps) {
+  const { t } = useTranslation();
+  const searching = query.trim().length > 0;
+  return (
+    <div className="customers-page">
+      <header className="customers-header">
+        <h1>{t("privateDomain.customers.title")}</h1>
+        <p>{t("privateDomain.customers.subtitle")}</p>
+      </header>
+      <Input
+        className="customers-search"
+        type="search"
+        value={query}
+        placeholder={t("privateDomain.customers.searchPlaceholder")}
+        aria-label={t("privateDomain.customers.searchLabel")}
+        onChange={(event) => onQueryChange(event.target.value)}
+      />
+      <WechatCoverageNotice coverage={state.coverage} />
+      {state.errorCode === null ? null : (
+        <WechatActionErrorNotice
+          actionError={state.errorCode}
+          busy={state.loading}
+          onRetry={onRetry}
+        />
+      )}
+      {state.loading && state.contacts.length === 0 ? (
+        <div className="private-domain-loading" role="status">
+          {t("privateDomain.customers.loading")}
+        </div>
+      ) : state.contacts.length > 0 ? (
+        <ul className="customers-list" aria-busy={state.loading || undefined}>
+          {state.contacts.map((contact) => (
+            <li className="customers-row" key={contact.id}>
+              <span className="customers-row-title">{contact.displayName}</span>
+              <span className="customers-row-meta">{contactMeta(contact)}</span>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <div className="customers-empty">
+          <h3>
+            {searching
+              ? t("privateDomain.customers.emptySearchTitle")
+              : t("privateDomain.customers.emptyTitle")}
+          </h3>
+          <p>
+            {searching
+              ? t("privateDomain.customers.emptySearchBody")
+              : t("privateDomain.customers.emptyBody")}
+          </p>
+        </div>
+      )}
+    </div>
+  );
+}
+
+export type CustomersSurfaceProps = {
+  /** Whether the Settings overlay currently covers this surface. */
+  settingsOpen?: boolean;
+};
+
+/**
+ * The Customers product page. It owns the connection-flow hook; the shell only
+ * routes to it and reports whether the Settings overlay is up.
+ */
+export function CustomersSurface({ settingsOpen = false }: CustomersSurfaceProps) {
+  const { flow, state } = useWechatConnectionFlow();
+  useSettingsCloseRefresh(flow, settingsOpen);
+  const view = customersSurfaceView(state);
+  return (
+    <div className="customers-surface">
+      {view === "ready" ? (
+        <CustomersReady settingsOpen={settingsOpen} />
+      ) : (
+        <CustomersGateView
+          view={view}
+          onConnect={() => useAppStore.getState().setPage("conversations")}
+        />
+      )}
+    </div>
+  );
+}
+
+function CustomersReady({ settingsOpen }: { settingsOpen: boolean }) {
+  const { state, search, retry } = useWechatContacts();
+  const [query, setQuery] = useState("");
+
+  // The hook's mount effect already asked for the initial empty query, and the
+  // controller records the query its current load started with, so an input
+  // equal to it has nothing new to read. Every other change waits out the
+  // debounce and then replaces the query; a superseded keystroke cancels its
+  // pending search, and the controller's generation guard drops the answers of
+  // older queries that were already sent.
+  useEffect(() => {
+    if (query === state.query) return;
+    const handle = window.setTimeout(() => {
+      void search(query);
+    }, SEARCH_DEBOUNCE_MS);
+    return () => window.clearTimeout(handle);
+  }, [query, search, state.query]);
+
+  // Settings -> WeChat can reconnect or replace the account while this page
+  // stays mounted underneath the overlay, so closing it re-reads the contacts
+  // for the query on screen (a fresh load also re-runs the connect edge).
+  const wasOpen = useRef(settingsOpen);
+  useEffect(() => {
+    const closed = wasOpen.current && !settingsOpen;
+    wasOpen.current = settingsOpen;
+    if (closed) void search(state.query);
+  }, [search, settingsOpen, state.query]);
+
+  return (
+    <CustomersView
+      query={query}
+      state={state}
+      onQueryChange={setQuery}
+      onRetry={() => void retry()}
+    />
+  );
+}
