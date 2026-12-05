@@ -28,6 +28,18 @@ const sidebar = await readFile(
   new URL("../src/components/Sidebar.tsx", import.meta.url),
   "utf8",
 );
+const conversationTopbar = await readFile(
+  new URL("../src/components/ConversationTopbar.tsx", import.meta.url),
+  "utf8",
+);
+const privateDomainStyles = await readFile(
+  new URL("../src/styles/private-domain.css", import.meta.url),
+  "utf8",
+);
+const moreMenu = await readFile(
+  new URL("../src/features/wechat/shell/MoreMenu.tsx", import.meta.url),
+  "utf8",
+);
 
 // The titlebar renders the real BrandLogo, which reads the theme off the
 // document during render. Server rendering runs no effects: what these tests
@@ -107,6 +119,7 @@ test("product pages route to the Conversations surface and the placeholders", ()
 
 test("More opens the existing PI destinations and the brand returns to Conversations", () => {
   assert.match(appShell, /\{productPage && moreOpen \? \(\s*<MoreMenu/);
+  assert.match(appShell, /moreOpen=\{moreOpen\}/);
   assert.match(appShell, /onNavigate=\{\(target\) => setPage\(target\)\}/);
   assert.match(appShell, /onMore=\{\(\) => setMoreOpen\(\(open\) => !open\)\}/);
   assert.match(
@@ -120,6 +133,53 @@ test("More opens the existing PI destinations and the brand returns to Conversat
   assert.match(appShell, /<WindowControls \/>/);
   assert.match(appShell, /<AppOverlayHost active=\{!showSplash\} \/>/);
   assert.match(appShell, /<SearchDialog open=\{searchOpen\}/);
+});
+
+test("the non-product chrome keeps a visible return to Conversations", () => {
+  /*
+   * macOS hides the legacy sidebar brand (`.sidebar-header > .brand`), so the
+   * Assistant route (conversation topbar) and the Scheduled/Extensions route
+   * band must each carry their own always-visible Conversations return.
+   */
+  assert.match(
+    conversationTopbar,
+    /data-nav="product-home"[\s\S]*?onClick=\{\(\) => setPage\("conversations"\)\}/,
+  );
+  assert.match(conversationTopbar, /ariaLabel=\{t\("privateDomain\.nav\.conversations"\)\}/);
+
+  // The route band's return lives in the leading no-drag cluster beside the
+  // collapsed-sidebar actions, so the window drag rectangle stays intact.
+  assert.match(appShell, /<div className="main-titlebar-left no-drag">/);
+  const routeBandReturn = appShell.match(
+    /<TooltipButton[^>]*titlebar-brand-return[\s\S]*?<\/TooltipButton>/,
+  )?.[0] ?? "";
+  assert.match(routeBandReturn, /data-nav="product-home"/);
+  assert.match(routeBandReturn, /onClick=\{\(\) => setPage\("conversations"\)\}/);
+  assert.match(routeBandReturn, /<BrandLogo size=\{16\} \/>/);
+  // Window controls are not reimplemented in the route band.
+  assert.doesNotMatch(routeBandReturn, /window-controls|WindowControls/);
+  assert.match(
+    appShell,
+    /\{sidebarCollapsed && \(\s*<CollapsedTitlebarActions[\s\S]*?onToggleSidebar=\{reopenSidebar\}/,
+  );
+});
+
+test("the macOS rail starts below the native traffic lights", () => {
+  /*
+   * The 72px product rail reaches the window's left edge, where macOS paints
+   * the traffic-light cluster (x16–76, y16). The rail must start its column
+   * below that band, and fullscreen (no native lights) must collapse back.
+   */
+  assert.match(
+    privateDomainStyles,
+    /:root\[data-platform="darwin"\] \.private-domain-nav \{\s*padding-top: var\(--ds-toolbar-height\);\s*\}/,
+  );
+  assert.match(
+    privateDomainStyles,
+    /:root\[data-platform="darwin"\]\[data-fullscreen="true"\] \.private-domain-nav \{\s*padding-top: 16px;\s*\}/,
+  );
+  // The brand lockup and the icons stay inside that padded column.
+  assert.match(privateDomainStyles, /\.private-domain-nav \{\s*display: flex;[\s\S]*?padding: 16px 8px;/);
 });
 
 test("the product titlebar shows the page label with a branded return", async () => {
@@ -152,5 +212,38 @@ test("More lists the PI destinations and Settings in one menu", async () => {
       (match) => match[1],
     );
     assert.deepEqual(items, ["Assistant", "Scheduled", "Plugins", "Settings"]);
+    // Stable automation hooks for the destinations behind More, so E2E probes
+    // never have to match localized labels.
+    for (const hook of [
+      "more-assistant",
+      "more-scheduled",
+      "more-plugins",
+      "more-settings",
+    ]) {
+      assert.match(html, new RegExp(`data-nav="${hook}"`));
+    }
   });
+});
+
+test("More returns keyboard focus to its rail trigger on Escape and selection", () => {
+  // The trigger lives in the rail; both dismiss paths put focus back on it so
+  // a keyboard user never falls through to the document.
+  assert.match(
+    moreMenu,
+    /function returnFocusToTrigger\(\) \{\s*document\.querySelector<HTMLElement>\('\[data-nav="more"\]'\)\?\.focus\(\);/,
+  );
+  assert.match(
+    moreMenu,
+    /onClose\(\);\s*\/\/ Escape dismisses without a pointer[\s\S]*?returnFocusToTrigger\(\);/,
+  );
+  assert.match(
+    moreMenu,
+    /const go = \(page: AppState\["page"\]\) => \{\s*onNavigate\(page\);\s*onClose\(\);\s*returnFocusToTrigger\(\);/,
+  );
+  // A pointer dismissal must not steal focus from what the pointer landed on.
+  const pointerDismiss = moreMenu.match(
+    /const onPointerDown = \(event: PointerEvent\) => \{[\s\S]*?\n    \};/,
+  )?.[0] ?? "";
+  assert.match(pointerDismiss, /onClose\(\);/);
+  assert.doesNotMatch(pointerDismiss, /returnFocusToTrigger/);
 });

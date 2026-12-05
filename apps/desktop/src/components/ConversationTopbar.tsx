@@ -20,6 +20,7 @@ import {
   scheduledReturnUsesHistory,
 } from "../features/scheduled/scheduled-return";
 import {
+  IconChat,
   IconChevronLeft,
   IconFolder,
   IconSidebar,
@@ -248,6 +249,21 @@ export function ConversationTopbar({
             <IconSidebar size={15} />
           </TooltipButton>
         </div>
+        {/*
+          The Assistant route is a More destination outside the product rail,
+          and the macOS expanded sidebar hides its own brand. This labelled
+          control is therefore the always-visible way back to Conversations.
+        */}
+        <TooltipButton
+          type="button"
+          className="ct-icon-btn"
+          tooltip={t("privateDomain.nav.conversations")}
+          ariaLabel={t("privateDomain.nav.conversations")}
+          data-nav="product-home"
+          onClick={() => setPage("conversations")}
+        >
+          <IconChat size={15} aria-hidden />
+        </TooltipButton>
         {scheduledSession ? (
           <button
             type="button"

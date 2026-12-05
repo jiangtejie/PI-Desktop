@@ -19,6 +19,21 @@
   background: var(--ds-bg-sidebar);
 }
 
+/*
+  macOS paints the native traffic-light cluster over the window's top-left
+  corner (x16–76, y16), inside this rail's 72px column. Start the column below
+  that band so the brand lockup and the first destination never sit under the
+  native controls; fullscreen hides the lights, so the inset collapses back to
+  the ordinary padding.
+*/
+:root[data-platform="darwin"] .private-domain-nav {
+  padding-top: var(--ds-toolbar-height);
+}
+
+:root[data-platform="darwin"][data-fullscreen="true"] .private-domain-nav {
+  padding-top: 16px;
+}
+
 .private-domain-brand {
   display: flex;
   flex-direction: column;

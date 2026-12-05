@@ -144,8 +144,13 @@ async function click(selector) {
 }
 
 async function openSettings() {
+  // Settings opens from the product rail's footer (the P1-B default page) or
+  // from the legacy sidebar footer. Both expose `data-nav="settings"`; only
+  // the sidebar variant carries `aria-expanded`, so the probe must not assume
+  // it, and a closed entry is anything that is not explicitly expanded.
+  const closedSettingsEntry = '[data-nav="settings"]:not([aria-expanded="true"])';
   try {
-    await waitFor(() => session.evaluate(`!!document.querySelector('[data-nav="settings"]')`), 15_000, "settings navigation");
+    await waitFor(() => session.evaluate(`!!document.querySelector(${JSON.stringify(closedSettingsEntry)})`), 15_000, "settings navigation");
     await waitFor(() => session.evaluate(`!document.querySelector('.startup-splash')`), 20_000, "startup splash exit");
   } catch (error) {
     await screenshot("keep-awake-navigation-failure.png").catch((captureError) => {
@@ -154,8 +159,9 @@ async function openSettings() {
     const state = await session.evaluate(`({ title: document.title, body: document.body.innerText.slice(0, 1500), nav: [...document.querySelectorAll('[data-nav]')].map(el => el.dataset.nav) })`);
     throw new Error(`${error.message}: ${JSON.stringify(state)}`);
   }
-  await click('[data-nav="settings"]');
+  await click(closedSettingsEntry);
   try {
+    await waitFor(() => session.evaluate(`!!document.querySelector('.settings-nav')`), 10_000, "settings dialog");
     await waitFor(() => session.evaluate(`!!document.querySelector('button[aria-label="Keep computer awake"]')`), 10_000, "power setting");
   } catch (error) {
     await screenshot("keep-awake-setting-failure.png");

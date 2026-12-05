@@ -4,6 +4,15 @@ import { Button } from "../../../components/ui";
 import type { AppState } from "../../../stores/app-state";
 
 /**
+ * The popover's anchor is the rail's More trigger. The rail only exists while
+ * a product page is active; a destination that leaves the product shell
+ * therefore focuses nothing and the browser falls back to the document.
+ */
+function returnFocusToTrigger() {
+  document.querySelector<HTMLElement>('[data-nav="more"]')?.focus();
+}
+
+/**
  * The More popover: the PI destinations that live outside the four product
  * pages. Picking one leaves the private-domain shell; Settings opens as the
  * modal the sidebar footer reaches from the same menu.
@@ -38,6 +47,9 @@ export function MoreMenu({
       if (event.key !== "Escape") return;
       event.preventDefault();
       onClose();
+      // Escape dismisses without a pointer, so focus returns to the control
+      // that opened the popover instead of dropping to the document.
+      returnFocusToTrigger();
     };
     window.addEventListener("pointerdown", onPointerDown);
     window.addEventListener("keydown", onKeyDown);
@@ -50,6 +62,7 @@ export function MoreMenu({
   const go = (page: AppState["page"]) => {
     onNavigate(page);
     onClose();
+    returnFocusToTrigger();
   };
 
   return (
@@ -59,22 +72,44 @@ export function MoreMenu({
       role="menu"
       aria-label={t("privateDomain.nav.more")}
     >
-      <Button variant="ghost" size="sm" role="menuitem" onClick={() => go("chat")}>
+      <Button
+        variant="ghost"
+        size="sm"
+        role="menuitem"
+        data-nav="more-assistant"
+        onClick={() => go("chat")}
+      >
         {t("privateDomain.more.assistant")}
       </Button>
-      <Button variant="ghost" size="sm" role="menuitem" onClick={() => go("scheduled")}>
+      <Button
+        variant="ghost"
+        size="sm"
+        role="menuitem"
+        data-nav="more-scheduled"
+        onClick={() => go("scheduled")}
+      >
         {t("privateDomain.more.scheduled")}
       </Button>
-      <Button variant="ghost" size="sm" role="menuitem" onClick={() => go("plugins")}>
+      <Button
+        variant="ghost"
+        size="sm"
+        role="menuitem"
+        data-nav="more-plugins"
+        onClick={() => go("plugins")}
+      >
         {t("privateDomain.more.plugins")}
       </Button>
       <Button
         variant="ghost"
         size="sm"
         role="menuitem"
+        data-nav="more-settings"
         onClick={() => {
-          onClose();
           onOpenSettings();
+          onClose();
+          // Settings restores focus to whatever was focused when it opened;
+          // returning it to the trigger keeps the rail cycle intact.
+          returnFocusToTrigger();
         }}
       >
         {t("nav.settings")}

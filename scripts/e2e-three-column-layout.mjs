@@ -411,6 +411,27 @@ async function main() {
       );
       await delay(500);
     };
+    // The renderer opens on the Conversations product page, which never mounts
+    // the legacy session sidebar. Every sidebar- or chat-oriented step below
+    // therefore walks the product rail's More menu to the Assistant route; the
+    // rail exposes stable `data-nav` hooks so no localized label is matched.
+    const navigateToAssistant = async (client = cdp) => {
+      if (await client.evaluate(`!!document.querySelector(".conversation-topbar")`)) return;
+      await waitFor(
+        () => client.evaluate(`!!document.querySelector('[data-nav="more"]')`),
+        "product rail More trigger",
+      );
+      await client.evaluate(`document.querySelector('[data-nav="more"]').click()`);
+      await waitFor(
+        () => client.evaluate(`!!document.querySelector('[data-nav="more-assistant"]')`),
+        "More assistant destination",
+      );
+      await client.evaluate(`document.querySelector('[data-nav="more-assistant"]').click()`);
+      await waitFor(
+        () => client.evaluate(`!!document.querySelector(".conversation-topbar")`),
+        "assistant route",
+      );
+    };
     const dragDivider = async (steps) => {
       const start = await measure();
       if (!start.handle) throw new Error("divider not found");
@@ -534,6 +555,9 @@ async function main() {
         `window.localStorage.setItem("pi.desktop.sidebarPreferences", ${JSON.stringify(JSON.stringify(sidebarPreferences))})`,
       );
       await cdp.send("Page.reload", {});
+      // The reloaded renderer lands on Conversations; the sidebar checks need
+      // the Assistant route (More → Assistant) before reading project groups.
+      await navigateToAssistant();
       const projectKeys = JSON.stringify(sidebarSeed.keys);
       await waitFor(
         () => cdp.evaluate(`(() => {
@@ -1106,13 +1130,24 @@ async function main() {
         ),
       "second Plugins activation returns to the previous destination",
     );
+    // The sidebar brand now lands on the Conversations product page, where the
+    // legacy session sidebar is not mounted; the work-panel flow that follows
+    // needs the Assistant route back through the rail's More menu.
     await cdp.evaluate(`document.querySelector('[data-nav="home"]')?.click?.()`);
+    await waitFor(
+      () =>
+        cdp.evaluate(
+          `!!document.querySelector('[data-nav="conversations"][aria-current="page"]') && !!document.querySelector(".main-pane")`,
+        ),
+      "home route returns after preview navigation",
+    );
+    await navigateToAssistant();
     await waitFor(
       () =>
         cdp.evaluate(
           `!!document.querySelector(".conversation-topbar") && !!document.querySelector(".main-pane")`,
         ),
-      "home route returns after preview navigation",
+      "assistant route after preview navigation",
     );
     await rig(`window.__PI_DESKTOP__.openWorkPanel()`);
     await waitFor(
@@ -1617,6 +1652,9 @@ async function main() {
       `window.localStorage.setItem("pi.desktop.sidebarPreferences", ${JSON.stringify(JSON.stringify(sidebarPreferences))})`,
     );
     await cdp.send("Page.reload", {});
+    // The reloaded renderer lands on Conversations; the fold probes address the
+    // retained project groups inside the Assistant route's session sidebar.
+    await navigateToAssistant();
     // The retained-tab list is renderer-local and only read at startup, so the
     // reload is what puts beta and gamma in the sidebar. Poll for the reloaded
     // document's own DOM and keep the last reading for the failure detail.
@@ -1930,10 +1968,17 @@ async function main() {
           splash: Boolean(document.querySelector('.startup-splash')),
         })`)
         .catch(() => null);
-      return state?.chatSurface && !state.splash && state.sentinel !== crashSentinel
-        ? state
-        : false;
+      // A restored renderer boots on the Conversations product page, so the
+      // reload is proven by the shell plus the changed sentinel; the assistant
+      // route (with the chat surface) is reached below through More.
+      return state && !state.splash && state.sentinel !== crashSentinel ? state : false;
     }, "the renderer automatically reloads after a crash", 90_000);
+    if (!recoveryState.chatSurface) {
+      await navigateToAssistant(recoveryCdp);
+      recoveryState.chatSurface = await recoveryCdp.evaluate(
+        `!!document.querySelector('.chat-surface')`,
+      );
+    }
     const recoveredTarget = (await listTargets(cdpPort).catch(() => [])).find(
       (candidate) => candidate.type === "page" && candidate.id === target.id,
     );

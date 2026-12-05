@@ -7,6 +7,7 @@ import {
   useEffect,
   useState,
 } from "react";
+import { BrandLogo } from "../../components/BrandLogo";
 import { ConversationTopbar } from "../../components/ConversationTopbar";
 import { ExtensionPromptHost } from "../../components/ExtensionPromptDialog";
 import { PluginRendererHost } from "../../plugins/renderer-host/PluginRendererHost";
@@ -171,6 +172,7 @@ export function AppShell() {
           {productPage ? (
             <PrivateDomainNav
               page={page}
+              moreOpen={moreOpen}
               onNavigate={(target) => {
                 setMoreOpen(false);
                 setPage(target);
@@ -257,15 +259,30 @@ export function AppShell() {
                     presentedWorkPanelOpen && "work-panel-open",
                   )}
                 >
-                  {sidebarCollapsed && (
-                    <div className="main-titlebar-left no-drag">
+                  {/*
+                    The PI routes are More destinations outside the product
+                    rail, and macOS hides the sidebar brand, so this route
+                    band is the always-visible way back to Conversations.
+                  */}
+                  <div className="main-titlebar-left no-drag">
+                    <TooltipButton
+                      type="button"
+                      className="titlebar-brand-return"
+                      tooltip={t("privateDomain.nav.conversations")}
+                      ariaLabel={t("privateDomain.nav.conversations")}
+                      data-nav="product-home"
+                      onClick={() => setPage("conversations")}
+                    >
+                      <BrandLogo size={16} />
+                    </TooltipButton>
+                    {sidebarCollapsed && (
                       <CollapsedTitlebarActions
                         onToggleSidebar={reopenSidebar}
                         onNewTask={() => void runMenuCommand("newTask")}
                         sidebarToggleShortcut={sidebarToggleShortcut}
                       />
-                    </div>
-                  )}
+                    )}
+                  </div>
                 </div>
               )}
               <UpdateBanner />

@@ -17,6 +17,8 @@ import type { AppState } from "../../../stores/app-state";
 
 export type PrivateDomainNavProps = {
   page: AppState["page"];
+  /** Whether the More popover is open, so the trigger can expose its state. */
+  moreOpen: boolean;
   onNavigate: (page: PrivateDomainPage) => void;
   onMore: () => void;
   onOpenSettings: () => void;
@@ -31,6 +33,7 @@ const items = [
 
 export function PrivateDomainNav({
   page,
+  moreOpen,
   onNavigate,
   onMore,
   onOpenSettings,
@@ -66,6 +69,8 @@ export function PrivateDomainNav({
           type="button"
           tooltip={t("privateDomain.nav.more")}
           ariaLabel={t("privateDomain.nav.more")}
+          aria-haspopup="menu"
+          aria-expanded={moreOpen}
           data-nav="more"
           onClick={onMore}
         >
