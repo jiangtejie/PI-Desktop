@@ -93,10 +93,10 @@ test("the closed panel is only a rail toggle that promises the assistant", async
       "the collapsed rail carries the panel's accessible name",
     );
     assert.match(html, /aria-expanded="false"/);
-    assert.match(
+    assert.doesNotMatch(
       html,
       /aria-controls="wechat-assistant-panel"/,
-      "the rail toggle points at the panel it expands",
+      "the collapsed rail does not point at an unmounted panel",
     );
     assert.match(html, /aria-label="Assistant"/, "the rail button names the assistant");
     assert.doesNotMatch(html, /class="assistant-panel"/, "no panel body while collapsed");
@@ -123,7 +123,7 @@ test("an open panel without a conversation asks for one", async () => {
     assert.match(html, /Select a conversation/);
     assert.match(html, /Choose a WeChat conversation to start the assistant\./);
     assert.doesNotMatch(html, /Preparing the assistant/);
-    assert.doesNotMatch(html, /could not be created/);
+    assert.doesNotMatch(html, /could not be started/);
   });
 });
 
@@ -152,7 +152,7 @@ test("a create failure explains itself and offers Retry", async () => {
       viewProps({ open: true, wechatSession: DIRECT, phase: "error" }),
     );
     assert.match(html, /role="alert"/);
-    assert.match(html, /The assistant session could not be created\./);
+    assert.match(html, /The assistant could not be started\./);
     assert.match(html, /<button[^>]*>[\s\S]*?Retry<\/button>/);
     assert.doesNotMatch(html, /Select a conversation/, "a failure is not the empty state");
     assert.doesNotMatch(html, /Preparing the assistant/, "a failure ends the wait");
@@ -174,7 +174,7 @@ test("the ready body renders the transcript and composer subtree inside the pane
     );
     assert.doesNotMatch(html, /Select a conversation/);
     assert.doesNotMatch(html, /Preparing the assistant/);
-    assert.doesNotMatch(html, /could not be created/);
+    assert.doesNotMatch(html, /could not be started/);
   });
 });
 

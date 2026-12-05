@@ -141,7 +141,7 @@ export const ko = {
       emptyTitle: "Select a conversation",
       emptyBody: "Choose a WeChat conversation to start the assistant.",
       preparing: "Preparing the assistant…",
-      createFailed: "The assistant session could not be created.",
+      createFailed: "The assistant could not be started.",
       retry: "Retry",
       composerPlaceholder: "Ask about this WeChat conversation…",
       send: "Send",

@@ -447,10 +447,10 @@ adds a new Electron protocol and a data-service method.
   moved to `src/lib/wechat-assistant-sessions.ts` so the shared New
   Task empty-slot rule can reserve mapped assistant sessions before
   their first prompt. The panel reports its failure state with Retry
-  unless the ensured session became the active one, an archived mapped
-  session is replaced by a fresh one, and in-place activation keeps an
-  open Settings dialog. The expanded panel and its toggles are linked
-  by `id` / `aria-controls`.
+  unless the ensured session became the active one, a mapped session
+  archived before the panel mounts is replaced by a fresh one, and
+  in-place activation keeps an open Settings dialog. The expanded
+  panel and its collapse toggle are linked by `id` / `aria-controls`.
 - 2026-12-05: P1-B-4 alignment. Section 8.1 now describes the shipped
   per-row visibility arming, bounded image preview, accessible WAV
   player, UI-level late-result cancellation, and unavailable/oversized

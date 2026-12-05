@@ -141,7 +141,7 @@ export const zhTW = {
       emptyTitle: "選擇一個對話",
       emptyBody: "選擇一個微信對話以開始使用助手。",
       preparing: "正在準備助手…",
-      createFailed: "無法建立助手工作階段。",
+      createFailed: "無法啟動助手。",
       retry: "重試",
       composerPlaceholder: "詢問這個微信對話…",
       send: "傳送",

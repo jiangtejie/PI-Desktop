@@ -375,13 +375,14 @@ Do not reuse:
 - 2026-12-05: P1-B-3 assistant panel review fixes. Mapped assistant
   sessions are reserved from empty-slot reuse, so New Task never
   adopts a conversation's assistant session before its first prompt,
-  and an archived mapped session is replaced by a fresh one. In-place
+  and a mapped session archived before the panel mounts is replaced by
+  a fresh one. In-place
   activation no longer closes an open Settings dialog. The panel
   reports its failure state with Retry, instead of ready, when the
   ensured session did not become the active one, and a Retry after a
   failed session-list refresh reuses the session already created for
-  that conversation. The expanded panel and its rail/collapse toggles
-  are linked by `id` / `aria-controls`.
+  that conversation. The expanded panel and its collapse toggle are
+  linked by `id` / `aria-controls`.
 - 2026-12-05: P1-B-4 image and voice slice implemented. Image messages
   render a bounded preview from the existing `media.get` full image
   result (the service owns a decoded cap of 8 MB); voice messages render

@@ -141,7 +141,7 @@ export const zhCN = {
       emptyTitle: "选择一个对话",
       emptyBody: "选择一个微信对话以开始使用助手。",
       preparing: "正在准备助手…",
-      createFailed: "无法创建助手会话。",
+      createFailed: "无法启动助手。",
       retry: "重试",
       composerPlaceholder: "询问这个微信对话…",
       send: "发送",

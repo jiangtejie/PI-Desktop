@@ -98,7 +98,6 @@ export function AssistantPanelView({
           className="assistant-panel-toggle"
           tooltip={t("privateDomain.assistant.toggle")}
           aria-expanded={false}
-          aria-controls="wechat-assistant-panel"
           onClick={onToggle}
         >
           <IconSparkles size={18} />
