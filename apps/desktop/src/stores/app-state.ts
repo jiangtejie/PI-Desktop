@@ -197,7 +197,15 @@ export type AppState = {
   toasts: ToastItem[];
   notifications: AppNotification[];
   unreadNotificationCount: number;
-  page: "chat" | "scheduled" | "plugins" | "pluginView";
+  page:
+    | "conversations"
+    | "monitor"
+    | "customers"
+    | "data"
+    | "chat"
+    | "scheduled"
+    | "plugins"
+    | "pluginView";
   /**
    * `<pluginId>/<viewId>` of the sidebar plugin view the `pluginView` route
    * shows; null on every other route.
