@@ -505,6 +505,7 @@
   max-height: 240px;
   border-radius: var(--radius-md);
   background: var(--ds-bg-primary);
+  object-fit: contain;
 }
 
 .wechat-media-loading {

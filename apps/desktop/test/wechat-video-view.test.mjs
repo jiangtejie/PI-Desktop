@@ -2,17 +2,21 @@
  * Video row presentation, and the video container's wiring.
  *
  * The view is the SSR seam: it renders one `MediaState<WechatVideoResult>`
- * snapshot for one video row, so idle, loading, ready, unsupported, and failed
- * frames are rendered through Vite's SSR graph with synthetic payloads. A ready
- * frame renders only payloads that pass the kind/MIME/token-URL renderability
- * gate; a wrong kind, a non-`video/mp4` MIME, or a URL that is not exactly
+ * snapshot plus the playback flag for one video row, so idle, loading, ready,
+ * unsupported, failed, and playback-failed frames are rendered through Vite's
+ * SSR graph with synthetic payloads. A ready frame renders only payloads that
+ * pass the kind/MIME/token-URL renderability gate; a wrong kind, a
+ * non-`video/mp4` MIME, or a URL that is not exactly
  * `pi-wechat-media://<32 lowercase hex>` (an `https:`/`file:`/`data:` URL, a
- * short token) falls back to the stable `WECHAT_MEDIA_UNSUPPORTED` copy without
- * a `src` or an element. Server rendering runs no effects, so the container's
- * visibility arming and dispose lifecycle cannot execute here; those are
- * pinned as source-level wiring expressions in the last test instead of a
- * simulated intersection. A real IntersectionObserver replay (and a browser's
- * media decode) remains an Electron-level concern.
+ * short token, or a token with a trailing newline) falls back to the stable
+ * `WECHAT_MEDIA_UNSUPPORTED` copy without a `src` or an element, and a ready
+ * row whose player errored shows the `WECHAT_MEDIA_UNAVAILABLE` frame instead.
+ * Server rendering runs no effects and fires no media events, so the
+ * container's visibility arming, dispose lifecycle, and playback-failure wiring
+ * cannot execute here; the shared hook and the onError/reset/retry path are
+ * pinned as source-level wiring expressions in the last two tests instead of a
+ * simulated intersection or decode. A real IntersectionObserver replay (and a
+ * browser's media decode) remains an Electron-level concern.
  *
  * Only synthetic video descriptors and senders; no account media, tokens,
  * keys, paths, or cached files appear in this test.
@@ -78,7 +82,12 @@ async function withViewModules(run) {
         createElement(
           I18nextProvider,
           { i18n },
-          createElement(WechatVideoView, { onRetry: () => undefined, ...props }),
+          createElement(WechatVideoView, {
+            onRetry: () => undefined,
+            playbackFailed: false,
+            onPlaybackError: () => undefined,
+            ...props,
+          }),
         ),
       );
     return await run({ render, isRenderableVideoResult });
@@ -148,6 +157,10 @@ test("a ready payload outside the token contract shows the unsupported fallback"
       { case: "data URL", state: readyWith({ url: "data:video/mp4;base64,AAECAwQ=" }) },
       { case: "short token", state: readyWith({ url: "pi-wechat-media://abc123" }) },
       {
+        case: "trailing newline",
+        state: readyWith({ url: `${VIDEO_URL}\n` }),
+      },
+      {
         case: "uppercase token",
         state: readyWith({ url: "pi-wechat-media://0123456789ABCDEF0123456789ABCDEF" }),
       },
@@ -176,6 +189,25 @@ test("a ready payload outside the token contract shows the unsupported fallback"
   });
 });
 
+test("a ready row whose player failed shows the unavailable frame with Retry and no source", async () => {
+  await withViewModules(({ render }) => {
+    const html = render({ sender: SENDER, state: READY_VIDEO, playbackFailed: true });
+    assert.match(html, /class="wechat-media-error" role="alert"/);
+    assert.match(html, /<code>WECHAT_MEDIA_UNAVAILABLE<\/code>/);
+    assert.match(html, /That media item is no longer available\./);
+    assert.match(html, /<button[^>]*>Retry<\/button>/);
+    assert.doesNotMatch(html, /src=/, "a failed playback must not keep the stale source");
+    assert.doesNotMatch(html, /<video/, "the dead player is replaced, not left on screen");
+    assert.doesNotMatch(html, /pi-wechat-media:/, "the stale token URL never reaches the DOM");
+
+    // The same ready snapshot without the playback failure still plays: the
+    // flag, not the payload, decides the frame.
+    const playing = render({ sender: SENDER, state: READY_VIDEO, playbackFailed: false });
+    assert.match(playing, /<video[^>]*src="/);
+    assert.doesNotMatch(playing, /wechat-media-error/);
+  });
+});
+
 test("sender text is React-escaped, never an HTML injection path", async () => {
   await withViewModules(({ render }) => {
     const hostile = 'Li <b>Wei</b> & "co"';
@@ -188,30 +220,84 @@ test("sender text is React-escaped, never an HTML injection path", async () => {
   });
 });
 
-test("the container wires visibility arming, start-after-armed, the shared queue, and dispose", async () => {
+test("the shared hook wires visibility arming, start-after-armed, the queue, and dispose", async () => {
   // No DOM or IntersectionObserver harness exists in this SSR test, so this
-  // pins the container's wiring expressions, not a simulated intersection:
-  // one generic controller per media id behind the shared bounded queue,
-  // arming above the fold or immediately when the observer API is missing,
-  // `start` only after arming, and a cleanup that disposes the controller.
+  // pins the wiring expressions, not a simulated intersection: the shared
+  // armed-media hook owns one generic controller per media id behind the
+  // shared bounded queue, arming above the fold or immediately when the
+  // observer API is missing, `start` only after arming, and a cleanup that
+  // disposes the controller. The video row itself only maps its media id onto
+  // the typed video query and hands the hook's snapshot and retry to the view.
+  const hookSource = await readFile(
+    new URL("../src/features/wechat/conversations/use-armed-media.ts", import.meta.url),
+    "utf8",
+  );
+  assert.match(
+    hookSource,
+    /createMediaController<T>\(\s*mediaId,\s*load,\s*wechatMediaRequestQueue,?\s*\)/,
+    "the hook hands the generic controller the shared bounded queue",
+  );
+  assert.match(hookSource, /new IntersectionObserver\(/);
+  assert.match(hookSource, /rootMargin: "200px"/);
+  assert.match(hookSource, /typeof IntersectionObserver === "undefined"[\s\S]*?setArmed\(true\)/);
+  assert.match(hookSource, /if \(armed\) controller\.start\(\)/);
+  assert.match(hookSource, /controller\.dispose\(\)/);
+  assert.match(hookSource, /retry: controller\.retry/);
+
+  const viewSource = await readFile(
+    new URL("../src/features/wechat/conversations/WechatVideo.tsx", import.meta.url),
+    "utf8",
+  );
+  assert.match(
+    viewSource,
+    /useArmedMedia\(mediaId, loadVideoMedia\)/,
+    "the row reads through the shared armed-media hook",
+  );
+  assert.match(
+    viewSource,
+    /wechatDataApi\.video\(\{ mediaId \}\)/,
+    "the loader maps the media id onto the typed video query",
+  );
+});
+
+test("the video row turns a player error into Retry and clears it when the source changes", async () => {
+  // SSR carries no event handlers and cannot fire a media error, so this pins
+  // the playback-failure wiring at the source instead: the view hands the
+  // player its `onError`, the container flips the playback flag, resets it
+  // whenever the result URL changes, and clears it before Retry re-runs the
+  // read (a fresh `video` call re-mints the token).
   const source = await readFile(
     new URL("../src/features/wechat/conversations/WechatVideo.tsx", import.meta.url),
     "utf8",
   );
   assert.match(
     source,
-    /createMediaController<WechatVideoResult>\(\s*mediaId,\s*loadWechatVideo,\s*wechatMediaRequestQueue,?\s*\)/,
-    "the row hands the generic controller the shared bounded queue",
+    /onError=\{onPlaybackError\}/,
+    "the player reports decode and stream failures",
   );
   assert.match(
     source,
-    /wechatDataApi\.video\(\{ mediaId \}\)/,
-    "the loader maps the media id onto the typed video query",
+    /if \(playbackFailed\) \{\s*return <MediaErrorFrame code="WECHAT_MEDIA_UNAVAILABLE"/,
+    "a failed playback renders the stable unavailable frame",
   );
-  assert.match(source, /new IntersectionObserver\(/);
-  assert.match(source, /rootMargin: "200px"/);
-  assert.match(source, /typeof IntersectionObserver === "undefined"[\s\S]*?setArmed\(true\)/);
-  assert.match(source, /if \(armed\) controller\.start\(\)/);
-  assert.match(source, /controller\.dispose\(\)/);
-  assert.match(source, /onRetry=\{controller\.retry\}/);
+  assert.match(
+    source,
+    /onPlaybackError=\{\(\) => setPlaybackFailed\(true\)\}/,
+    "the container records the playback failure",
+  );
+  assert.match(
+    source,
+    /const resultUrl =[\s\S]*?state\.result\.url/,
+    "the result URL is what identifies one source",
+  );
+  assert.match(
+    source,
+    /useEffect\(\(\) => \{\s*setPlaybackFailed\(false\);\s*\}, \[resultUrl\]\)/,
+    "a changed source clears the stale playback failure",
+  );
+  assert.match(
+    source,
+    /setPlaybackFailed\(false\);\s*retry\(\);/,
+    "Retry clears the failure before the read re-mints the token",
+  );
 });

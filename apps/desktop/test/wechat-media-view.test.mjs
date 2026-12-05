@@ -8,9 +8,10 @@
  * a kind mismatch, a non-data URL, or a foreign MIME falls back to the stable
  * `WECHAT_MEDIA_UNSUPPORTED` copy without a `src`. Server rendering runs no
  * effects, so the container's visibility arming and dispose lifecycle cannot
- * execute here; those are pinned as source-level wiring expressions in the
- * last test instead of a simulated intersection. A real IntersectionObserver
- * replay (and a browser's media decode) remains an Electron-level concern.
+ * execute here; those are pinned as source-level wiring expressions against
+ * the shared armed-media hook and the row's loader in the last test instead of
+ * a simulated intersection. A real IntersectionObserver replay (and a browser's
+ * media decode) remains an Electron-level concern.
  *
  * Only synthetic media payloads and senders; no account media, keys, paths, or
  * message bodies appear in this test.
@@ -244,31 +245,44 @@ test("sender text is React-escaped, never an HTML injection path", async () => {
   });
 });
 
-test("the container wires visibility arming, start-after-armed, the shared queue, and dispose", async () => {
+test("the shared hook wires visibility arming, start-after-armed, the queue, and dispose", async () => {
   // No DOM or IntersectionObserver harness exists in this SSR test, so this
-  // pins the container's wiring expressions, not a simulated intersection:
-  // one controller per media id behind the shared bounded queue, arming above
-  // the fold or immediately when the observer API is missing, `start` only
-  // after arming, and a cleanup that disposes the controller. The catalog copy
-  // and the view itself are covered above.
-  const source = await readFile(
+  // pins the wiring expressions, not a simulated intersection: the shared
+  // armed-media hook owns one controller per media id behind the shared
+  // bounded queue, arming above the fold or immediately when the observer API
+  // is missing, `start` only after arming, and a cleanup that disposes the
+  // controller. The image/voice row itself only maps its media id onto the
+  // typed query and hands the hook's snapshot and retry to the view. The
+  // catalog copy and the view frames are covered above.
+  const hookSource = await readFile(
+    new URL("../src/features/wechat/conversations/use-armed-media.ts", import.meta.url),
+    "utf8",
+  );
+  assert.match(
+    hookSource,
+    /createMediaController<T>\(\s*mediaId,\s*load,\s*wechatMediaRequestQueue,?\s*\)/,
+    "the hook hands the controller the shared bounded queue",
+  );
+  assert.match(hookSource, /new IntersectionObserver\(/);
+  assert.match(hookSource, /rootMargin: "200px"/);
+  assert.match(hookSource, /typeof IntersectionObserver === "undefined"[\s\S]*?setArmed\(true\)/);
+  assert.match(hookSource, /if \(armed\) controller\.start\(\)/);
+  assert.match(hookSource, /controller\.dispose\(\)/);
+  assert.match(hookSource, /retry: controller\.retry/);
+
+  const viewSource = await readFile(
     new URL("../src/features/wechat/conversations/WechatMedia.tsx", import.meta.url),
     "utf8",
   );
   assert.match(
-    source,
-    /createWechatMediaController\(\s*mediaId,\s*loadWechatMedia,\s*wechatMediaRequestQueue,?\s*\)/,
-    "the row hands the controller the shared bounded queue",
+    viewSource,
+    /useArmedMedia\(mediaId, loadImageMedia\)/,
+    "the row reads through the shared armed-media hook",
   );
   assert.match(
-    source,
+    viewSource,
     /wechatDataApi\.media\(\{ mediaId \}\)/,
     "the loader maps the media id onto the typed data query",
   );
-  assert.match(source, /new IntersectionObserver\(/);
-  assert.match(source, /rootMargin: "200px"/);
-  assert.match(source, /typeof IntersectionObserver === "undefined"[\s\S]*?setArmed\(true\)/);
-  assert.match(source, /if \(armed\) controller\.start\(\)/);
-  assert.match(source, /controller\.dispose\(\)/);
-  assert.match(source, /onRetry=\{controller\.retry\}/);
+  assert.match(viewSource, /onRetry=\{retry\}/);
 });
