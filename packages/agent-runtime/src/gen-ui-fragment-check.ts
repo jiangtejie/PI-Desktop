@@ -31,6 +31,17 @@ const REFERENCE_RES = [
   /\bgetElementById\(\s*(["'`])([^"'`$]+)\1/g,
   /\bquerySelector\(\s*(["'`])#([A-Za-z_][\w-]*)\1/g,
 ];
+// A `viz.chart` draw callback receives `svg` as a D3 selection, so DOM members
+// are undefined on it; a model that assumes an element writes a card that
+// throws on its first draw and stays blank.
+const CHART_SVG_PARAMS_RES = [
+  /\bviz\.chart\s*\([^;]*?\(\s*\{([^{}]*)\}\s*\)\s*=>/g,
+  /\bviz\.chart\s*\([^;]*?function\s*\(\s*\{([^{}]*)\}\s*\)/g,
+];
+const SELECTION_DOM_CALL_RE =
+  /\bsvg\.(?:appendChild|insertBefore|removeChild|setAttribute|setAttributeNS|getAttribute|addEventListener|removeEventListener)\s*\(/;
+// A script that binds its own `svg` may legitimately use DOM members on it.
+const LOCAL_SVG_BINDING_RE = /\b(?:const|let|var)\s+svg\b|\bfunction\s+svg\b/;
 
 /** Whether `path` is an absolute `.html` path directly under `visualizationsDir`. */
 export function isGenUiFragmentPath(path: unknown, visualizationsDir: string | undefined): path is string {
@@ -85,6 +96,17 @@ export function checkGenUiFragment(content: string): string[] {
     const list = known.length > 0 ? known.map((id) => `"${id}"`).join(", ") : "none";
     for (const [id, call] of missing) {
       issues.push(`\`${call.trim()}…\` refers to element id "${id}", which the fragment never defines (ids present: ${list}).`);
+    }
+  }
+  if (!LOCAL_SVG_BINDING_RE.test(code)) {
+    const bindsChartSvg = CHART_SVG_PARAMS_RES.some((re) =>
+      [...code.matchAll(re)].some((match) => /\bsvg\b/.test(match[1] ?? "")),
+    );
+    const domCall = bindsChartSvg ? SELECTION_DOM_CALL_RE.exec(code) : null;
+    if (domCall) {
+      issues.push(
+        `\`${domCall[0].trim()}…\`: \`svg\` in a \`viz.chart\` draw callback is a D3 selection, not a DOM element; draw with \`svg.append(…)\`, or call \`svg.node()\` before DOM members like \`appendChild\`.`,
+      );
     }
   }
   return issues.slice(0, MAX_ISSUES);

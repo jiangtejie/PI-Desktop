@@ -211,7 +211,11 @@ slider.oninput = () => c.update({ data: filter(slider.value) });
 
 For custom visuals use `viz.chart(el, ({ svg, width, height, compact }) => {...}, { label })`,
 which redraws an emptied, container-sized SVG on width or theme change
-(and on `redraw()`); inside it `viz.plot(svg, width, height)` →
+(and on `redraw()`). `svg` is a D3 selection of that SVG, and `g` from
+`viz.plot` is a selection too: draw with `svg.append("rect").attr(...)`, never
+DOM members (`appendChild`, `setAttribute`, `innerHTML`, `textContent` do not
+exist on a selection; use `svg.node()` only when you truly need the element).
+Inside the callback, `viz.plot(svg, width, height)` →
 `{ g, innerWidth, innerHeight }`, `viz.axes(g, { x, y, innerWidth, innerHeight, xLabel, yLabel })`,
 `viz.extent(data, accessor, { zero })`, `viz.series(i)`, `viz.duration(ms)`,
 `viz.pruneOverlaps(labels)`.
