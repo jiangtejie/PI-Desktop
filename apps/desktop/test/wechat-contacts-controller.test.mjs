@@ -191,6 +191,38 @@ test("an older query answer never replaces the newer query rows", async () => {
   assert.equal(state.loading, false, "the newer load owns the loading flag");
 });
 
+test("a load that loses the generation during ensureConnected never reads contacts", async () => {
+  const lateEnsure = deferred();
+  let ensureCalls = 0;
+  const reads = [];
+  const api = {
+    ensureConnected: () => {
+      ensureCalls += 1;
+      return ensureCalls === 1 ? lateEnsure.promise : Promise.resolve(CONNECTED);
+    },
+    contacts: (query) => {
+      reads.push(query.query);
+      return Promise.resolve(PAGE_B);
+    },
+  };
+  const controller = createContactsController(api);
+  const stale = controller.load("a");
+  await flush();
+  assert.deepEqual(reads, [], "the older load is still waiting on its ensure");
+
+  await controller.load("b");
+  assert.deepEqual(reads, ["b"], "only the current load reaches contacts");
+
+  lateEnsure.resolve(CONNECTED);
+  await stale;
+  assert.deepEqual(reads, ["b"], "the stale ensure answer never triggers a contact read");
+  const state = controller.getState();
+  assert.deepEqual(state.contacts, [CONTACT_B]);
+  assert.equal(state.query, "b");
+  assert.equal(state.loading, false, "the stale load does not touch the loading flag");
+  assert.equal(state.errorCode, null);
+});
+
 test("a newer query keeps the previous rows on screen while it loads", async () => {
   const gate = deferred();
   let contactCalls = 0;

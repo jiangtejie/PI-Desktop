@@ -1348,6 +1348,7 @@ function loadWechatIpc() {
   });
   const serviceStub = {
     wechatSessionsList: async () => ({}),
+    wechatContactsList: async () => ({}),
     wechatMessagesList: async () => ({}),
     wechatMessagesSearch: async () => ({}),
     wechatScopeStatus: async () => ({}),
@@ -1451,6 +1452,7 @@ test("every connection channel asserts the main-window sender before work", asyn
   mainWindow = { isDestroyed: () => false };
   const retained = [
     IPC.invoke.wechatSessionsList,
+    IPC.invoke.wechatContactsList,
     IPC.invoke.wechatMessagesList,
     IPC.invoke.wechatMessagesSearch,
     IPC.invoke.wechatScopeStatus,

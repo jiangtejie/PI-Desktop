@@ -8,11 +8,11 @@
  * session limit to at most 100. Message search defaults to 20 hits and the
  * service caps it at 50; an explicit 0 falls back to that 20 default rather
  * than a 1-hit page (the shared clamp treats a falsy limit as omitted).
- * Contact reads default to the service's 200-row page and the contacts
- * controller asks for the 500-row cap explicitly. Image/voice reads name one
- * message media id and return the decoded payload the host already produced;
- * a video read returns the host-minted stream URL instead of bytes (ADR 0350),
- * never a filesystem path.
+ * Contact reads default to the service's 200-row page; the contacts
+ * controller explicitly asks for the service's widest page, the 500-row cap.
+ * Image/voice reads name one message media id and return the decoded payload
+ * the host already produced; a video read returns the host-minted stream URL
+ * instead of bytes (ADR 0350), never a filesystem path.
  */
 import type {
   WechatConnectionStatus,
