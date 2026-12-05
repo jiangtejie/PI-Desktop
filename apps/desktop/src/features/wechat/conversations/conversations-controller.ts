@@ -7,7 +7,9 @@
  * the first (or selected) session. A generation counter makes every in-flight
  * answer stale the moment a newer load or selection starts, so a slow earlier
  * request can never overwrite a later one, and a disposed controller never
- * publishes again.
+ * publishes again. Superseded work also loses its loading flags: the newer
+ * load or selection publishes the cleared flags itself, because the stale
+ * answer that would have cleared them is dropped.
  */
 import type {
   WechatKeyCoverage,
@@ -78,7 +80,10 @@ export function createConversationsController(api: WechatDataApi): Conversations
     // effect calls `load` again, so a dispose must not be terminal.
     disposed = false;
     const token = ++generation;
-    publish({ sessionsLoading: true, errorCode: null });
+    // Starting a load supersedes every pending read, and their loading flags
+    // would otherwise stay raised forever: the superseded answers fail the
+    // generation check and never publish again.
+    publish({ sessionsLoading: true, messagesLoading: false, errorCode: null });
     try {
       const status = await api.ensureConnected();
       if (disposed || token !== generation) return;
@@ -97,6 +102,9 @@ export function createConversationsController(api: WechatDataApi): Conversations
         sessionsLoading: false,
         coverage: page.coverage ?? null,
         activeSessionId: first?.id ?? null,
+        // With no sessions nothing is selected any more, so the previous
+        // thread and its loading flag must not survive on screen.
+        ...(first === null ? { messages: [], messagesLoading: false } : {}),
       });
       if (first) await loadMessages(first.id, token);
     } catch (error) {
@@ -109,6 +117,9 @@ export function createConversationsController(api: WechatDataApi): Conversations
   };
   const selectSession = async (sessionId: string) => {
     const token = ++generation;
+    // Selecting during a pending load ends that load's list spinner here; the
+    // late answer is stale and can never clear it itself.
+    if (state.sessionsLoading) publish({ sessionsLoading: false });
     await loadMessages(sessionId, token);
   };
   return {

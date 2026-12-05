@@ -45,6 +45,9 @@ function deferred() {
   return { promise, resolve, reject };
 }
 
+/** Drain every queued microtask so the controller reaches its next `await`. */
+const flush = () => new Promise((resolve) => setImmediate(resolve));
+
 test("load connects, lists sessions, then opens the first thread", async () => {
   const calls = [];
   const api = {
@@ -108,6 +111,105 @@ test("a slow session A response never replaces the later session B thread", asyn
   assert.equal(controller.getState().activeSessionId, "b");
   assert.deepEqual(controller.getState().messages, [MESSAGE_B]);
   assert.equal(controller.getState().messagesLoading, false);
+});
+
+test("a selection during a pending load ends the list loading state and wins", async () => {
+  const ensure = deferred();
+  const sessionsGate = deferred();
+  const api = {
+    ensureConnected: () => ensure.promise,
+    sessions: () => sessionsGate.promise,
+    messages: async (query) => ({
+      messages: query.sessionId === "b" ? [MESSAGE_B] : [MESSAGE_A],
+      nextCursor: null,
+    }),
+  };
+  const controller = createConversationsController(api);
+  const loading = controller.load();
+  assert.equal(controller.getState().sessionsLoading, true);
+
+  ensure.resolve(CONNECTED);
+  await flush();
+  // The load now waits for the session page; the user selects B first.
+  const selected = controller.selectSession("b");
+  assert.equal(controller.getState().sessionsLoading, false);
+  await selected;
+  assert.equal(controller.getState().activeSessionId, "b");
+  assert.deepEqual(controller.getState().messages, [MESSAGE_B]);
+  assert.equal(controller.getState().messagesLoading, false);
+
+  // The superseded load answers late and must not replace the selection.
+  sessionsGate.resolve({ sessions: [SESSION_A, SESSION_B], nextCursor: null });
+  await loading;
+  const state = controller.getState();
+  assert.equal(state.sessionsLoading, false);
+  assert.deepEqual(state.sessions, []);
+  assert.equal(state.activeSessionId, "b");
+  assert.deepEqual(state.messages, [MESSAGE_B]);
+});
+
+test("a reload while the first thread is still loading clears the stale thread", async () => {
+  const sessionsGate = deferred();
+  const slowMessages = deferred();
+  let sessionsCalls = 0;
+  const api = {
+    ensureConnected: async () => CONNECTED,
+    sessions: () => {
+      sessionsCalls += 1;
+      return sessionsCalls === 1
+        ? sessionsGate.promise
+        : Promise.resolve({ sessions: [], nextCursor: null });
+    },
+    messages: () => slowMessages.promise,
+  };
+  const controller = createConversationsController(api);
+  const first = controller.load();
+  sessionsGate.resolve({ sessions: [SESSION_A], nextCursor: null });
+  await flush();
+  assert.equal(controller.getState().sessionsLoading, false);
+  assert.equal(controller.getState().messagesLoading, true);
+  assert.equal(controller.getState().activeSessionId, "a");
+
+  const second = controller.load();
+  assert.equal(controller.getState().sessionsLoading, true);
+  assert.equal(controller.getState().messagesLoading, false);
+  await second;
+  assert.equal(controller.getState().sessionsLoading, false);
+  assert.equal(controller.getState().messagesLoading, false);
+  assert.deepEqual(controller.getState().sessions, []);
+  assert.equal(controller.getState().activeSessionId, null);
+  assert.deepEqual(controller.getState().messages, []);
+
+  // The superseded first load answers late; none of it may resurface.
+  slowMessages.resolve({ messages: [MESSAGE_A], nextCursor: null });
+  await first;
+  const state = controller.getState();
+  assert.equal(state.messagesLoading, false);
+  assert.deepEqual(state.sessions, []);
+  assert.equal(state.activeSessionId, null);
+  assert.deepEqual(state.messages, []);
+});
+
+test("a refresh that finds no sessions clears the open thread", async () => {
+  let page = { sessions: [SESSION_A], nextCursor: null };
+  const api = {
+    ensureConnected: async () => CONNECTED,
+    sessions: async () => page,
+    messages: async () => ({ messages: [MESSAGE_A], nextCursor: null }),
+  };
+  const controller = createConversationsController(api);
+  await controller.load();
+  assert.equal(controller.getState().activeSessionId, "a");
+  assert.deepEqual(controller.getState().messages, [MESSAGE_A]);
+
+  page = { sessions: [], nextCursor: null };
+  await controller.refresh();
+  const state = controller.getState();
+  assert.deepEqual(state.sessions, []);
+  assert.equal(state.sessionsLoading, false);
+  assert.equal(state.activeSessionId, null);
+  assert.deepEqual(state.messages, []);
+  assert.equal(state.messagesLoading, false);
 });
 
 test("a failed connect keeps the stable code and never lists sessions", async () => {
