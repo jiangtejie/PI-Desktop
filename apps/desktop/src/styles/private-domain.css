@@ -82,8 +82,16 @@
   background: var(--ds-bg-primary);
 }
 
+/*
+  Centered single-card page. Conversations' onboarding and ready boundary and
+  every product placeholder (Monitor, Customers, Data) share this column, so a
+  destination that has not shipped reads as one settings card, not a mock
+  dashboard.
+*/
+
 .conversations-onboarding,
-.conversations-ready-placeholder {
+.conversations-ready-placeholder,
+.product-placeholder {
   display: flex;
   width: 100%;
   max-width: 640px;
