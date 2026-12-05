@@ -101,8 +101,6 @@ export const zhCN = {
     placeholders: {
       monitorTitle: "监控功能尚未开放",
       monitorBody: "问题跟踪与跟进将在后续版本提供。",
-      customersTitle: "客户功能尚未开放",
-      customersBody: "只读客户档案将在后续版本提供。",
       dataTitle: "数据功能尚未开放",
       dataBody: "导出与归档工具将在后续版本提供。",
     },
@@ -116,7 +114,6 @@ export const zhCN = {
       emptyBody: "已连接微信账号的联系人会显示在这里。",
       emptySearchTitle: "没有匹配的联系人",
       emptySearchBody: "试试其他姓名、备注或微信号。",
-      retry: "重试",
       connectTitle: "请先连接微信",
       connectBody: "打开“对话”连接你的微信账号。",
       connectAction: "前往对话",

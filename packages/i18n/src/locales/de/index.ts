@@ -101,8 +101,6 @@ export const de = {
     placeholders: {
       monitorTitle: "Monitor is not available yet",
       monitorBody: "Issue tracking and follow-up will be added in a later phase.",
-      customersTitle: "Customers is not available yet",
-      customersBody: "Read-only customer profiles will be added in a later phase.",
       dataTitle: "Data is not available yet",
       dataBody: "Export and archive tools will be added in a later phase.",
     },
@@ -116,7 +114,6 @@ export const de = {
       emptyBody: "Contacts from the connected WeChat account will appear here.",
       emptySearchTitle: "No matching contacts",
       emptySearchBody: "Try a different name, remark, or WeChat ID.",
-      retry: "Retry",
       connectTitle: "Connect WeChat first",
       connectBody: "Open Conversations to connect your WeChat account.",
       connectAction: "Go to Conversations",

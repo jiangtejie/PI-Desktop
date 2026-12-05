@@ -952,7 +952,7 @@
   background: var(--ds-tile);
 }
 
-.customers-empty h3 {
+.customers-empty h2 {
   margin: 0;
   color: var(--ds-text-primary);
   font-size: var(--text-md);
@@ -964,6 +964,15 @@
   color: var(--ds-text-muted);
   font-size: var(--text-sm);
   line-height: var(--leading-body);
+}
+
+.customers-gate-error {
+  display: flex;
+  width: 100%;
+  max-width: 640px;
+  flex-direction: column;
+  margin: 0 auto;
+  padding: 48px 24px;
 }
 
 .customers-connect {

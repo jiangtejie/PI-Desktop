@@ -101,8 +101,6 @@ export const zhTW = {
     placeholders: {
       monitorTitle: "監控功能尚未開放",
       monitorBody: "問題追蹤與跟進將在後續版本提供。",
-      customersTitle: "客戶功能尚未開放",
-      customersBody: "唯讀客戶檔案將在後續版本提供。",
       dataTitle: "資料功能尚未開放",
       dataBody: "匯出與封存工具將在後續版本提供。",
     },
@@ -116,7 +114,6 @@ export const zhTW = {
       emptyBody: "已連接微信帳號的聯絡人會顯示在這裡。",
       emptySearchTitle: "沒有符合的聯絡人",
       emptySearchBody: "試試其他姓名、備註或微信號。",
-      retry: "重試",
       connectTitle: "請先連接微信",
       connectBody: "開啟「對話」連線你的微信帳號。",
       connectAction: "前往對話",

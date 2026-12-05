@@ -4,11 +4,12 @@
  *
  * The connection gate and the directory are separated so each is testable
  * without the preload bridge: `customersSurfaceView` picks the body from one
- * connection-flow snapshot, `CustomersGateView` renders the loading frame or
- * the connect card, and `CustomersView` is the presentational SSR seam for the
- * configured page — the header, the search field, the shared coverage banner,
- * the shared failure notice, and the list/empty/loading body, driven only by
- * the local query text and one `ContactsState`.
+ * connection-flow snapshot, `CustomersGateView` renders the loading frame, the
+ * notice of a failed first status read, or the connect card, and
+ * `CustomersView` is the presentational SSR seam for the configured page — the
+ * header, the search field, the shared coverage banner, the shared failure
+ * notice, and the list/empty/loading body, driven only by the local query text
+ * and one `ContactsState`.
  *
  * `CustomersSurface` owns the connection flow exactly like Conversations and
  * re-reads it when the Settings overlay closes, because Settings -> WeChat can
@@ -57,18 +58,47 @@ export function customersSurfaceView(
 
 export type CustomersGateViewProps = {
   view: Exclude<CustomersSurfaceView, "ready">;
+  /** Stable WeChat error code from the failed passive status read. */
+  actionError: string | null;
+  /** The passive status read is still running. */
+  loading: boolean;
+  /** The connection flow is already running another action; Retry waits. */
+  busy: boolean;
   /** Opens Conversations, where the shared onboarding performs the connect. */
   onConnect: () => void;
+  /** Explicit Retry re-reads the status through the lazy-start read. */
+  onRetry: () => void;
 };
 
 /**
  * The Customers surface's non-directory bodies: the passive status read's
- * loading frame, and the connect card that points at the existing onboarding
- * instead of growing a second connection flow here.
+ * loading frame, the shared failure notice when that first read failed, and
+ * the connect card that points at the existing onboarding instead of growing
+ * a second connection flow here.
  */
-export function CustomersGateView({ view, onConnect }: CustomersGateViewProps) {
+export function CustomersGateView({
+  view,
+  actionError,
+  loading,
+  busy,
+  onConnect,
+  onRetry,
+}: CustomersGateViewProps) {
   const { t } = useTranslation();
   if (view === "loading") {
+    if (actionError !== null && !loading) {
+      // The first status read failed: keep the stable code and Retry in
+      // place instead of a loading frame that never resolves.
+      return (
+        <div className="customers-gate-error">
+          <WechatActionErrorNotice
+            actionError={actionError}
+            busy={busy}
+            onRetry={onRetry}
+          />
+        </div>
+      );
+    }
     return (
       <div className="private-domain-loading" role="status">
         {t("common.loading")}
@@ -159,11 +189,11 @@ export function CustomersView({
         </ul>
       ) : (
         <div className="customers-empty">
-          <h3>
+          <h2>
             {searching
               ? t("privateDomain.customers.emptySearchTitle")
               : t("privateDomain.customers.emptyTitle")}
-          </h3>
+          </h2>
           <p>
             {searching
               ? t("privateDomain.customers.emptySearchBody")
@@ -195,7 +225,11 @@ export function CustomersSurface({ settingsOpen = false }: CustomersSurfaceProps
       ) : (
         <CustomersGateView
           view={view}
+          actionError={state.actionError}
+          loading={state.loading}
+          busy={state.busy !== null}
           onConnect={() => useAppStore.getState().setPage("conversations")}
+          onRetry={() => void flow.refresh()}
         />
       )}
     </div>

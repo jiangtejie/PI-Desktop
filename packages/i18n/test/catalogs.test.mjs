@@ -100,8 +100,6 @@ test("the private-domain shell rail and placeholders are cataloged in every loca
     "privateDomain.onboarding.body",
     "privateDomain.placeholders.monitorTitle",
     "privateDomain.placeholders.monitorBody",
-    "privateDomain.placeholders.customersTitle",
-    "privateDomain.placeholders.customersBody",
     "privateDomain.placeholders.dataTitle",
     "privateDomain.placeholders.dataBody",
   ];

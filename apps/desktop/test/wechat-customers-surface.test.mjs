@@ -9,8 +9,10 @@
  * debounce and the Settings-close reload are pinned as explicit source checks
  * where the contract is an event wiring, and this file says so.
  *
- * `customersSurfaceView` and `CustomersGateView` cover the connection gates: a
- * server render never reaches the flow or the data API.
+ * `customersSurfaceView` and `CustomersGateView` cover the connection gates —
+ * including the failed first status read, which keeps the shared notice and
+ * Retry instead of an eternal loading frame. A server render never reaches the
+ * flow or the data API.
  *
  * Only synthetic contacts and coverage; no account data, keys, or real contact
  * rows are used anywhere in this file.
@@ -186,12 +188,18 @@ test("an empty directory distinguishes no contacts from no matches", async () =>
     assert.match(empty, /No contacts yet/);
     assert.match(empty, /Contacts from the connected WeChat account will appear here\./);
     assert.doesNotMatch(empty, /No matching contacts/);
+    assert.match(
+      empty,
+      /<h2>No contacts yet<\/h2>/,
+      "the empty heading is an h2 under the page h1",
+    );
 
     const noMatch = render(CustomersView, viewProps(contactsState(), "wang"));
     assert.match(noMatch, /No matching contacts/);
     assert.match(noMatch, /Try a different name, remark, or WeChat ID\./);
     assert.doesNotMatch(noMatch, /No contacts yet/);
     assert.doesNotMatch(noMatch, /Contacts from the connected WeChat account/);
+    assert.match(noMatch, /<h2>No matching contacts<\/h2>/);
   });
 });
 
@@ -349,13 +357,21 @@ test("the gate view renders the loading status and the connect card", async () =
   await withCustomersModules(({ render, CustomersGateView }) => {
     const loading = render(CustomersGateView, {
       view: "loading",
+      actionError: null,
+      loading: true,
+      busy: false,
       onConnect: () => undefined,
+      onRetry: () => undefined,
     });
     assert.match(loading, /<div class="private-domain-loading" role="status">Loading…<\/div>/);
 
     const connect = render(CustomersGateView, {
       view: "connect",
+      actionError: null,
+      loading: false,
+      busy: false,
       onConnect: () => undefined,
+      onRetry: () => undefined,
     });
     assert.match(connect, /Connect WeChat first/);
     assert.match(connect, /Open Conversations to connect your WeChat account\./);
@@ -363,6 +379,56 @@ test("the gate view renders the loading status and the connect card", async () =
       connect,
       /<button[^>]*class="btn btn-primary"[^>]*>Go to Conversations<\/button>/,
       "the card's one action is the navigation to Conversations",
+    );
+  });
+});
+
+test("a failed first status read renders the shared notice with Retry, not a stuck loading frame", async () => {
+  await withCustomersModules(({ render, CustomersGateView }) => {
+    const failed = render(CustomersGateView, {
+      view: "loading",
+      actionError: "WECHAT_TIMEOUT",
+      loading: false,
+      busy: false,
+      onConnect: () => undefined,
+      onRetry: () => undefined,
+    });
+    assert.equal((failed.match(/role="alert"/g) ?? []).length, 1);
+    assert.match(failed, /<code>WECHAT_TIMEOUT<\/code>/);
+    assert.match(failed, /did not answer in time/);
+    assert.match(failed, /<button[^>]*>[\s\S]*?Retry<\/button>/, "the notice offers Retry");
+    assert.doesNotMatch(
+      failed,
+      /private-domain-loading/,
+      "the failed read never leaves an eternal loading frame",
+    );
+
+    const busy = render(CustomersGateView, {
+      view: "loading",
+      actionError: "WECHAT_TIMEOUT",
+      loading: false,
+      busy: true,
+      onConnect: () => undefined,
+      onRetry: () => undefined,
+    });
+    assert.match(
+      busy,
+      /role="alert"[\s\S]*?<button[^>]*disabled[^>]*>[\s\S]*?Retry/,
+      "a busy flow disables the retry action",
+    );
+
+    const inFlight = render(CustomersGateView, {
+      view: "loading",
+      actionError: "WECHAT_TIMEOUT",
+      loading: true,
+      busy: false,
+      onConnect: () => undefined,
+      onRetry: () => undefined,
+    });
+    assert.match(
+      inFlight,
+      /<div class="private-domain-loading" role="status">Loading…<\/div>/,
+      "a status read still in flight keeps the loading frame",
     );
   });
 });
@@ -415,4 +481,35 @@ test("the surface wires the flow, the debounce, and the settings-close reload", 
   assert.match(source, /onChange=\{\(event\) => onQueryChange\(event\.target\.value\)\}/);
   assert.match(source, /<WechatActionErrorNotice[\s\S]*?onRetry=\{onRetry\}/);
   assert.match(source, /<WechatCoverageNotice coverage=\{state\.coverage\} \/>/);
+
+  // The failed first passive read stays recoverable: the gate receives the
+  // flow's error, busy flag, and Retry, which re-reads through the lazy
+  // `status` read exactly like Conversations.
+  assert.match(source, /actionError=\{state\.actionError\}/);
+  assert.match(source, /loading=\{state\.loading\}/);
+  assert.match(source, /busy=\{state\.busy !== null\}/);
+  assert.match(
+    source,
+    /onRetry=\{\(\) => void flow\.refresh\(\)\}/,
+    "Retry re-reads the status through the lazy refresh",
+  );
+});
+
+test("the initial empty query is read once: an equal input never schedules a search", async () => {
+  // The hook's mount effect already loads the initial empty query, and the
+  // controller records the query its current load started with. The surface's
+  // debounce effect must skip an input equal to that query, or the first frame
+  // would issue a duplicate read of the same page. Server rendering runs no
+  // effects and this suite has no DOM harness, so the guard is pinned as an
+  // explicit source check: it is the effect's first statement, ahead of the
+  // timer it protects.
+  const source = await readFile(
+    new URL("../src/features/wechat/customers/CustomersSurface.tsx", import.meta.url),
+    "utf8",
+  );
+  assert.match(
+    source,
+    /useEffect\(\(\) => \{\s*if \(query === state\.query\) return;\s*const handle = window\.setTimeout/,
+    "an input equal to the loaded query returns before any debounced search",
+  );
 });
