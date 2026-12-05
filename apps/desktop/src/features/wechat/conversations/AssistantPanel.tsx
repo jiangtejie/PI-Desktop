@@ -16,17 +16,17 @@
 import { useState } from "react";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import type { WechatSessionSummary } from "@pi-desktop/shared";
 import { SessionPane } from "../../../components/SessionPane";
 import { Button, TooltipButton } from "../../../components/ui";
 import { IconPanel, IconSparkles } from "../../../components/icons";
 import { AssistantComposer } from "./AssistantComposer";
 import { useAssistantSession } from "./use-assistant-session";
 import type { AssistantSessionPhase } from "./use-assistant-session";
+import type { ConversationsSessionRef } from "./conversations-controller";
 
 export type AssistantPanelProps = {
   connectionKey: string;
-  wechatSession: WechatSessionSummary | null;
+  wechatSession: ConversationsSessionRef | null;
   /** Test/embedded override; production always starts collapsed. */
   defaultOpen?: boolean;
 };
@@ -69,7 +69,7 @@ export function AssistantPanel({
 
 export type AssistantPanelViewProps = {
   open: boolean;
-  wechatSession: WechatSessionSummary | null;
+  wechatSession: ConversationsSessionRef | null;
   phase: AssistantSessionPhase;
   onToggle: () => void;
   onRetry: () => void;

@@ -1,10 +1,8 @@
 import { useTranslation } from "react-i18next";
-import type {
-  WechatMessageSummary,
-  WechatSessionSummary,
-} from "@pi-desktop/shared";
+import type { WechatMessageSummary } from "@pi-desktop/shared";
 import { WechatActionErrorNotice } from "../WechatActionErrorNotice";
 import { WechatMessage } from "./WechatMessage";
+import type { ConversationsSessionRef } from "./conversations-controller";
 
 /**
  * The Conversations workbench's reading pane.
@@ -26,9 +24,13 @@ import { WechatMessage } from "./WechatMessage";
  * id, the per-row media boundary; video and file kinds stay placeholders until
  * a later phase (see `WechatMessage`), and message text never goes through
  * HTML injection.
+ *
+ * The selected session arrives as a `ConversationsSessionRef`: the thread only
+ * needs its title, and a message-search hit (which is not a list row) can open
+ * the thread with the same ref.
  */
 export type ConversationThreadProps = {
-  session: WechatSessionSummary | null;
+  session: ConversationsSessionRef | null;
   messages: WechatMessageSummary[];
   loading: boolean;
   errorCode?: string | null;

@@ -43,6 +43,13 @@
  * summary (first or preserved), a selection publishes the row's summary, and
  * re-selecting the open session keeps the summary it already has so the
  * retry still targets the thread that is on screen.
+ *
+ * A selection only needs the open session's id and title, so it takes a
+ * `ConversationsSessionRef`. A message-search hit carries exactly that pair
+ * (`sessionId` / `sessionTitle`) but is not a row of the session page, so a
+ * hit row passes its ref explicitly and the thread still opens. Resolution
+ * order is: the explicit summary, then the row in the current list, then the
+ * open summary when its id matches (the thread retry).
  */
 import type {
   WechatKeyCoverage,
@@ -53,6 +60,16 @@ import type {
 import { readWechatErrorCode } from "../wechat-api";
 import type { WechatDataApi } from "../wechat-data-api";
 
+/**
+ * The minimum a selection needs to label the open thread. A full
+ * `WechatSessionSummary` is assignable; a message-search hit supplies this
+ * pair even though it is not a row of the session page.
+ */
+export type ConversationsSessionRef = {
+  id: string;
+  title: string;
+};
+
 export type ConversationsState = {
   sessions: WechatSessionSummary[];
   query: string;
@@ -61,9 +78,10 @@ export type ConversationsState = {
   /**
    * The open session's summary. Kept beside the id so the thread survives a
    * filtered list that no longer contains its row (search changes only the
-   * list). `null` means the reading pane is neutral.
+   * list). `null` means the reading pane is neutral. A message-search hit is
+   * not a list row, so the state only guarantees the `{id, title}` subset.
    */
-  activeSession: WechatSessionSummary | null;
+  activeSession: ConversationsSessionRef | null;
   messages: WechatMessageSummary[];
   messagesLoading: boolean;
   coverage: WechatKeyCoverage | null;
@@ -85,7 +103,7 @@ export type ConversationsController = {
   getState(): ConversationsState;
   load(): Promise<void>;
   search(query: string): Promise<void>;
-  selectSession(sessionId: string): Promise<void>;
+  selectSession(sessionId: string, summary?: ConversationsSessionRef): Promise<void>;
   refresh(): Promise<void>;
   dispose(): void;
 };
@@ -254,10 +272,12 @@ export function createConversationsController(api: WechatDataApi): Conversations
     // previous failures belong to the superseded reads. Only the list fields
     // change: search never moves the selected thread or cancels its message
     // read.
-    if (query === "") {
-      // An empty query restores the unfiltered list; there is nothing to match
-      // in message bodies, so the message read is skipped and its fields reset
-      // instead of keeping the previous query's hits.
+    const messageQuery = query.trim().length > 0;
+    if (!messageQuery) {
+      // An empty or whitespace-only query has nothing to match in message
+      // bodies, so the message read is skipped and its fields reset instead
+      // of keeping the previous query's hits. The session read still runs
+      // with the raw query, exactly as before.
       publish({
         sessionsLoading: true,
         sessionsErrorCode: null,
@@ -278,21 +298,23 @@ export function createConversationsController(api: WechatDataApi): Conversations
     // Both reads start before either is awaited, so the pages arrive in
     // parallel under the one list generation that owns them.
     const reads = [searchSessions(query, token)];
-    if (query !== "") reads.push(searchMessageHits(query, token));
+    if (messageQuery) reads.push(searchMessageHits(query, token));
     await Promise.all(reads);
   };
-  const selectSession = async (sessionId: string) => {
+  const selectSession = async (sessionId: string, summary?: ConversationsSessionRef) => {
     const token = ++generation;
     // Selecting during a pending load ends that load's list spinner here; the
     // late answer is stale and can never clear it itself.
     if (state.sessionsLoading) publish({ sessionsLoading: false });
-    // The summary follows the id. A row selection reads it from the list; the
-    // thread retry re-selects the open session, which a filtered list may no
-    // longer hold, so the current summary survives when the ids match.
-    const summary =
+    // The summary follows the id, in this order: the caller's explicit ref
+    // (a message-search hit is not a list row), the row in the current list,
+    // then the open summary when its id matches — the thread retry re-selects
+    // the open session, which a filtered list may no longer hold.
+    const resolved =
+      summary ??
       state.sessions.find((session) => session.id === sessionId) ??
       (state.activeSession?.id === sessionId ? state.activeSession : null);
-    publish({ activeSession: summary });
+    publish({ activeSession: resolved });
     await loadMessages(sessionId, token);
   };
   return {

@@ -21,7 +21,6 @@
  */
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import type { WechatSessionSummary } from "@pi-desktop/shared";
 import { api } from "../../../lib/api";
 import { sessionIsArchived } from "../../../lib/sidebar-preferences";
 import {
@@ -30,6 +29,7 @@ import {
 } from "../../../lib/wechat-assistant-sessions";
 import { useAppStore } from "../../../stores/app-store";
 import { createAssistantSessionManager } from "./assistant-session-manager";
+import type { ConversationsSessionRef } from "./conversations-controller";
 
 export type AssistantSessionPhase = "idle" | "preparing" | "ready" | "error";
 
@@ -61,7 +61,7 @@ type AssistantSessionState = {
 export function useAssistantSession(input: {
   open: boolean;
   accountKey: string;
-  wechatSession: WechatSessionSummary | null;
+  wechatSession: ConversationsSessionRef | null;
 }): {
   phase: AssistantSessionPhase;
   assistantSessionId: string | null;
