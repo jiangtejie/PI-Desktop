@@ -4,10 +4,14 @@ import { fileURLToPath } from 'node:url'
 
 const docsRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 
+function toPosix(relativePath) {
+  return relativePath.split(path.sep).join('/')
+}
+
 function markdownFiles(directory) {
   return fs.readdirSync(directory, { recursive: true, withFileTypes: true })
     .filter((entry) => entry.isFile() && entry.name.endsWith('.md'))
-    .map((entry) => path.relative(directory, path.join(entry.parentPath, entry.name)))
+    .map((entry) => toPosix(path.relative(directory, path.join(entry.parentPath, entry.name))))
     .sort()
 }
 
@@ -17,7 +21,7 @@ function markdownFiles(directory) {
  * Windows, so normalize the separators before assembling the route.
  */
 export function noticeRoute(relativePath) {
-  return `/spec/${relativePath.split(path.sep).join('/').replace(/\.md$/, '')}`
+  return `/spec/${toPosix(relativePath).replace(/\.md$/, '')}`
 }
 
 function tableShape(source) {
