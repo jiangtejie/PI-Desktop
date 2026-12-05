@@ -1,6 +1,7 @@
 /**
- * Conversations controller behavior: connect -> sessions -> first thread, stale
- * selection protection, per-pane stable error codes, and dispose lifecycle.
+ * Conversations controller behavior: connect -> sessions -> active thread,
+ * selection retention across refreshes, stale selection protection, per-pane
+ * stable error codes, and dispose lifecycle.
  *
  * The session column and the reading pane own separate failure fields, so a
  * failed thread never paints as a failed list (and vice versa); the tests here
@@ -51,6 +52,26 @@ function deferred() {
 
 /** Drain every queued microtask so the controller reaches its next `await`. */
 const flush = () => new Promise((resolve) => setImmediate(resolve));
+
+test("the initial snapshot starts in the list's loading state", () => {
+  const controller = createConversationsController({
+    ensureConnected: async () => CONNECTED,
+    sessions: async () => ({ sessions: [], nextCursor: null }),
+    messages: async () => ({ messages: [], nextCursor: null }),
+  });
+  const state = controller.getState();
+  assert.deepEqual(state.sessions, []);
+  assert.equal(
+    state.sessionsLoading,
+    true,
+    "the workbench's first frame is the loading row, not a flash of the empty state",
+  );
+  assert.equal(state.activeSessionId, null);
+  assert.deepEqual(state.messages, []);
+  assert.equal(state.messagesLoading, false);
+  assert.equal(state.sessionsErrorCode, null);
+  assert.equal(state.messagesErrorCode, null);
+});
 
 test("load connects, lists sessions, then opens the first thread", async () => {
   const calls = [];
@@ -193,6 +214,37 @@ test("a reload while the first thread is still loading clears the stale thread",
   assert.deepEqual(state.sessions, []);
   assert.equal(state.activeSessionId, null);
   assert.deepEqual(state.messages, []);
+});
+
+test("a refresh keeps the active selection when the new page still has it", async () => {
+  const reads = [];
+  const api = {
+    ensureConnected: async () => CONNECTED,
+    sessions: async () => ({ sessions: [SESSION_A, SESSION_B], nextCursor: null }),
+    messages: async (query) => {
+      reads.push(query.sessionId);
+      return query.sessionId === "b"
+        ? { messages: [MESSAGE_B], nextCursor: null }
+        : { messages: [MESSAGE_A], nextCursor: null };
+    },
+  };
+  const controller = createConversationsController(api);
+  await controller.load();
+  assert.equal(controller.getState().activeSessionId, "a");
+
+  await controller.selectSession("b");
+  assert.equal(controller.getState().activeSessionId, "b");
+  assert.deepEqual(controller.getState().messages, [MESSAGE_B]);
+
+  // List Retry re-reads the whole workbench, but the reading position must
+  // survive it: B stays selected and B's messages reload instead of A's.
+  await controller.refresh();
+  const state = controller.getState();
+  assert.equal(state.activeSessionId, "b", "the refresh keeps the selected session");
+  assert.deepEqual(state.messages, [MESSAGE_B], "the refresh re-reads the selected thread");
+  assert.equal(state.sessionsLoading, false);
+  assert.equal(state.messagesLoading, false);
+  assert.deepEqual(reads, ["a", "b", "b"], "the refresh reads B again, never the first row");
 });
 
 test("a refresh that finds no sessions clears the open thread", async () => {

@@ -1,21 +1,19 @@
 import { useTranslation } from "react-i18next";
 import type {
-  WechatKeyCoverage,
   WechatSessionKind,
   WechatSessionSummary,
 } from "@pi-desktop/shared";
 import { Badge, Button } from "../../../components/ui";
 import { IconRefresh } from "../../../components/icons";
 import { WechatActionErrorNotice } from "../WechatActionErrorNotice";
-import { WechatCoverageNotice } from "./WechatCoverageNotice";
 import { wechatTimeLabel } from "./wechat-time";
 
 /**
  * The Conversations workbench's session column.
  *
  * Presentational by design: it renders one controller snapshot and forwards
- * user intent, so every state (first load, empty account, rows, partial keys,
- * a stable failure) is reachable without the preload bridge. The rows keep the
+ * user intent, so every state (first load, empty account, rows, a stable
+ * failure) is reachable without the preload bridge. The rows keep the
  * service's last-activity order; the conversation kind is a badge on the row,
  * never a section heading, because the list is the reading order the data
  * source already decided. Selecting a row asks the caller to load its thread.
@@ -31,7 +29,6 @@ export type ConversationListProps = {
   sessions: WechatSessionSummary[];
   activeSessionId: string | null;
   loading: boolean;
-  coverage?: WechatKeyCoverage | null;
   errorCode?: string | null;
   onSelect: (sessionId: string) => void;
   onRetry: () => void;
@@ -50,7 +47,6 @@ export function ConversationList({
   sessions,
   activeSessionId,
   loading,
-  coverage = null,
   errorCode = null,
   onSelect,
   onRetry,
@@ -64,7 +60,6 @@ export function ConversationList({
           {t("privateDomain.conversations.title")}
         </h2>
       </header>
-      <WechatCoverageNotice coverage={coverage} />
       {errorCode === null ? null : (
         <WechatActionErrorNotice
           actionError={errorCode}

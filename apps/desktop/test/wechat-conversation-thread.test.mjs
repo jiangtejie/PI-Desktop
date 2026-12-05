@@ -2,9 +2,9 @@
  * Conversation thread presentation.
  *
  * The thread renders one controller snapshot (selected session, messages,
- * loading, coverage, stable error) and never reads media: image, voice, video,
- * and file rows are placeholders until the media phase lands. Every state is
- * driven through Vite's SSR graph with synthetic messages and the real English
+ * loading, stable error) and never reads media: image, voice, video, and file
+ * rows are placeholders until the media phase lands. Every state is driven
+ * through Vite's SSR graph with synthetic messages and the real English
  * catalog, so the assertions see the actual rendered markup.
  *
  * Only synthetic sessions and messages are used; no account data, keys, or
@@ -46,26 +46,6 @@ function message(overrides = {}) {
   };
 }
 
-const PARTIAL_COVERAGE = {
-  layer: "db-keys",
-  matched: 3,
-  total: 4,
-  missing: ["message/message_1.db"],
-  invalid: [],
-  skipped: [],
-  required: { session: true, contact: true, message: true },
-  ok: false,
-  partial: true,
-};
-
-const FULL_COVERAGE = {
-  ...PARTIAL_COVERAGE,
-  matched: 4,
-  missing: [],
-  ok: true,
-  partial: false,
-};
-
 const expectedTime = (ms) =>
   new Intl.DateTimeFormat("en", { dateStyle: "short", timeStyle: "short" }).format(
     new Date(ms),
@@ -79,7 +59,6 @@ function threadProps(overrides = {}) {
     session: SESSION,
     messages: [],
     loading: false,
-    coverage: null,
     errorCode: null,
     onRetry: () => undefined,
     ...overrides,
@@ -103,9 +82,6 @@ async function withThreadModules(run) {
     const { WechatMessage } = await server.ssrLoadModule(
       "/src/features/wechat/conversations/WechatMessage.tsx",
     );
-    const { WechatCoverageNotice } = await server.ssrLoadModule(
-      "/src/features/wechat/conversations/WechatCoverageNotice.tsx",
-    );
     const i18n = createInstance();
     await i18n.init({
       lng: "en",
@@ -116,7 +92,7 @@ async function withThreadModules(run) {
       renderToStaticMarkup(
         createElement(I18nextProvider, { i18n }, createElement(Component, props)),
       );
-    return await run({ render, ConversationThread, WechatMessage, WechatCoverageNotice });
+    return await run({ render, ConversationThread, WechatMessage });
   } finally {
     await server.close();
   }
@@ -308,30 +284,6 @@ test("system notices render their text and an empty row falls back to the pendin
   });
 });
 
-test("partial key coverage rides above the thread through the shared notice", async () => {
-  await withThreadModules(({ render, ConversationThread, WechatCoverageNotice }) => {
-    const html = render(
-      ConversationThread,
-      threadProps({ messages: [message()], coverage: PARTIAL_COVERAGE }),
-    );
-    assert.match(html, /role="status"/);
-    assert.match(html, /Keys cover 3 of 4 databases\./);
-    assert.ok(
-      html.indexOf("Keys cover") < html.indexOf("See you at six."),
-      "the coverage banner sits above the messages",
-    );
-
-    const full = render(
-      ConversationThread,
-      threadProps({ messages: [message()], coverage: FULL_COVERAGE }),
-    );
-    assert.doesNotMatch(full, /Keys cover/);
-
-    assert.equal(render(WechatCoverageNotice, {}), "");
-    assert.equal(render(WechatCoverageNotice, { coverage: null }), "");
-  });
-});
-
 test("an error keeps the stable code and Retry and never reads as an empty thread", async () => {
   await withThreadModules(({ render, ConversationThread }) => {
     const busy = render(
@@ -364,27 +316,24 @@ test("an error keeps the stable code and Retry and never reads as an empty threa
   });
 });
 
-test("the first load shows the message loading row; a refresh keeps the rows busy", async () => {
+test("the message loading row owns the body until the read answers", async () => {
   await withThreadModules(({ render, ConversationThread }) => {
     const first = render(ConversationThread, threadProps({ loading: true }));
     assert.match(first, /class="private-domain-loading" role="status"/);
     assert.match(first, /Loading messages…/);
     assert.doesNotMatch(first, /No messages/);
 
-    const refresh = render(
+    // The controller clears `messages` at every read start, so a thread is
+    // never loading with rows; the branch order still makes the loading row
+    // win, which is what keeps that invariant true on screen.
+    const overlap = render(
       ConversationThread,
       threadProps({ messages: [message()], loading: true }),
     );
-    assert.match(refresh, /See you at six\./, "the retained row stays on screen");
-    assert.doesNotMatch(
-      refresh,
-      /private-domain-loading/,
-      "no loading row replaces the retained rows",
-    );
-    const list = refresh.match(/<ol([^>]*)>/);
-    assert.ok(list, "the list region renders while refreshing");
-    assert.match(list[1], /aria-busy="true"/);
-    assert.doesNotMatch(refresh, /No messages/, "retained rows are not an empty thread");
+    assert.match(overlap, /private-domain-loading/, "the loading row owns the body");
+    assert.doesNotMatch(overlap, /See you at six\./, "no row paints behind the loading row");
+    assert.doesNotMatch(overlap, /aria-busy/, "the thread list is never marked busy");
+    assert.doesNotMatch(overlap, /No messages/, "loading is not an empty thread");
   });
 });
 
@@ -408,7 +357,7 @@ test("message text renders as text, never as markup", async () => {
   });
 });
 
-test("the source keeps the shared notices and the catalog time label", async () => {
+test("the source keeps the shared notice, the mount scroll, and the catalog time label", async () => {
   // SSR markup carries no event wiring, so the retry/time contract is pinned at
   // the source: the thread must keep the shared error notice and the message
   // row must derive its label through wechatTimeLabel. React text rendering
@@ -417,7 +366,6 @@ test("the source keeps the shared notices and the catalog time label", async () 
     new URL("../src/features/wechat/conversations/ConversationThread.tsx", import.meta.url),
     "utf8",
   );
-  assert.match(threadSource, /import \{ WechatCoverageNotice \} from "\.\/WechatCoverageNotice"/);
   assert.match(
     threadSource,
     /import \{ WechatActionErrorNotice \} from "\.\.\/WechatActionErrorNotice"/,
@@ -428,6 +376,27 @@ test("the source keeps the shared notices and the catalog time label", async () 
     /<WechatActionErrorNotice[\s\S]*?actionError=\{errorCode\}[\s\S]*?busy=\{loading\}[\s\S]*?onRetry=\{onRetry\}/,
   );
   assert.doesNotMatch(threadSource, /dangerouslySetInnerHTML/);
+  assert.doesNotMatch(
+    threadSource,
+    /WechatCoverageNotice/,
+    "coverage is one workbench-level banner, not a per-pane notice",
+  );
+  assert.doesNotMatch(threadSource, /aria-busy/, "the thread list is never marked busy");
+
+  // No DOM harness exists here, so the newest-row scroll is pinned at the
+  // source: the message list takes a callback ref and the ref assigns the
+  // scroll position. Server rendering never calls a callback ref.
+  assert.match(
+    threadSource,
+    /ref=\{pinToNewestMessage\}/,
+    "the message list takes the mount-scroll callback ref",
+  );
+  assert.match(
+    threadSource,
+    /node\.scrollTop = node\.scrollHeight/,
+    "the ref pins a freshly mounted list to its newest row",
+  );
+  assert.doesNotMatch(threadSource, /useEffect/, "the scroll stays effect-free and SSR-safe");
 
   const messageSource = await readFile(
     new URL("../src/features/wechat/conversations/WechatMessage.tsx", import.meta.url),

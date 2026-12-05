@@ -1,28 +1,26 @@
 import { useTranslation } from "react-i18next";
 import type {
-  WechatKeyCoverage,
   WechatMessageSummary,
   WechatSessionSummary,
 } from "@pi-desktop/shared";
 import { WechatActionErrorNotice } from "../WechatActionErrorNotice";
-import { WechatCoverageNotice } from "./WechatCoverageNotice";
 import { WechatMessage } from "./WechatMessage";
 
 /**
  * The Conversations workbench's reading pane.
  *
  * Presentational by design: it renders one controller snapshot — the selected
- * session, its loaded messages, a loading flag, partial-key coverage, and a
- * stable failure — and forwards only Retry, so every state is reachable
- * without the preload bridge. With no selected session the pane is a neutral
- * selection prompt; page-level failures stay in the session column there.
+ * session, its loaded messages, a loading flag, and a stable failure — and
+ * forwards only Retry, so every state is reachable without the preload
+ * bridge. With no selected session the pane is a neutral selection prompt;
+ * page-level failures stay in the session column there.
  *
- * A refresh keeps the retained messages on screen (the controller clears them
- * only when a read starts or fails), so `loading` with rows only marks the
- * list `aria-busy` instead of blanking it; the loading row is reserved for a
- * read with nothing to retain. A failure renders above whatever body the
+ * The body follows the controller: a message read start clears the thread, so
+ * `loading` owns the body until the answer lands and the loading row needs no
+ * retained rows to protect. A failure renders above whatever body the
  * snapshot has, and the empty state never appears behind a failure, which must
- * not read as "no messages".
+ * not read as "no messages". Because the page arrives oldest first and the
+ * list renders top-down, a fresh list starts pinned to its newest row.
  *
  * Rows render text only: media kinds stay placeholders until the media phase
  * (see `WechatMessage`), and message text never goes through HTML injection.
@@ -31,18 +29,32 @@ export type ConversationThreadProps = {
   session: WechatSessionSummary | null;
   messages: WechatMessageSummary[];
   loading: boolean;
-  coverage?: WechatKeyCoverage | null;
   errorCode?: string | null;
   onRetry: () => void;
 };
 
 const TITLE_ID = "wechat-conversation-thread-title";
 
+/**
+ * Mount-time scroll for the message list.
+ *
+ * The latest page arrives in ascending order, so the newest message sits at
+ * the bottom of a list that renders top-down; a fresh mount starts there
+ * instead of at the oldest row. The list remounts whenever the messages load
+ * or the session switches (the controller clears `messages` at every read
+ * start), so the callback ref reruns exactly when a new thread appears. A
+ * module-level function keeps the ref identity stable, so unrelated
+ * re-renders never reset a read position, and server rendering never calls it.
+ */
+function pinToNewestMessage(node: HTMLOListElement | null) {
+  if (node === null) return;
+  node.scrollTop = node.scrollHeight;
+}
+
 export function ConversationThread({
   session,
   messages,
   loading,
-  coverage = null,
   errorCode = null,
   onRetry,
 }: ConversationThreadProps) {
@@ -50,10 +62,7 @@ export function ConversationThread({
 
   if (session === null) {
     return (
-      <section
-        className="conversation-thread conversation-thread-neutral"
-        aria-labelledby={TITLE_ID}
-      >
+      <section className="conversation-thread" aria-labelledby={TITLE_ID}>
         <div className="conversation-thread-select">
           <h2 className="conversation-thread-title" id={TITLE_ID}>
             {t("privateDomain.conversations.selectTitle")}
@@ -71,7 +80,6 @@ export function ConversationThread({
           {session.title}
         </h2>
       </header>
-      <WechatCoverageNotice coverage={coverage} />
       {errorCode === null ? null : (
         <WechatActionErrorNotice
           actionError={errorCode}
@@ -79,7 +87,7 @@ export function ConversationThread({
           onRetry={onRetry}
         />
       )}
-      {loading && messages.length === 0 ? (
+      {loading ? (
         <div className="private-domain-loading" role="status">
           {t("privateDomain.conversations.messageLoading")}
         </div>
@@ -87,7 +95,7 @@ export function ConversationThread({
         <ol
           className="conversation-thread-messages"
           aria-labelledby={TITLE_ID}
-          aria-busy={loading || undefined}
+          ref={pinToNewestMessage}
         >
           {messages.map((message) => (
             <WechatMessage key={message.id} message={message} />

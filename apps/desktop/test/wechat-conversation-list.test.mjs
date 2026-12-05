@@ -2,12 +2,13 @@
  * Conversation list presentation.
  *
  * The list is presentational: it renders one controller snapshot (sessions,
- * selection, loading, coverage, error) and forwards user intent, so every state
- * is driven through Vite's SSR graph with synthetic sessions and the real
- * English catalog. Server rendering runs no handlers, so one case is a
- * source-level wiring check: it pins the callback expressions (row click
- * forwards the id, the empty action re-reads), not a simulated click, the
- * same way the onboarding surface test does.
+ * selection, loading, error) and forwards user intent, so every state is
+ * driven through Vite's SSR graph with synthetic sessions and the real English
+ * catalog. Server rendering runs no handlers, so one case is a source-level
+ * wiring check: it pins the callback expressions (row click forwards the id,
+ * the empty action re-reads), not a simulated click, the same way the
+ * onboarding surface test does. The partial-key coverage banner is
+ * workbench-level now, so it is covered by the workbench test instead.
  *
  * Only synthetic sessions are used; no account data, keys, or message bodies.
  */
@@ -64,26 +65,6 @@ const OUT_OF_RANGE_TIME = {
   lastMessageAt: 1e300,
 };
 
-const PARTIAL_COVERAGE = {
-  layer: "db-keys",
-  matched: 3,
-  total: 4,
-  missing: ["message/message_1.db"],
-  invalid: [],
-  skipped: [],
-  required: { session: true, contact: true, message: true },
-  ok: false,
-  partial: true,
-};
-
-const FULL_COVERAGE = {
-  ...PARTIAL_COVERAGE,
-  matched: 4,
-  missing: [],
-  ok: true,
-  partial: false,
-};
-
 const expectedTime = (ms) =>
   new Intl.DateTimeFormat("en", { dateStyle: "short", timeStyle: "short" }).format(
     new Date(ms),
@@ -95,7 +76,6 @@ function listProps(overrides = {}) {
     sessions: [],
     activeSessionId: null,
     loading: false,
-    coverage: null,
     errorCode: null,
     onSelect: () => undefined,
     onRetry: () => undefined,
@@ -117,9 +97,6 @@ async function withListModules(run) {
     const { ConversationList } = await server.ssrLoadModule(
       "/src/features/wechat/conversations/ConversationList.tsx",
     );
-    const { WechatCoverageNotice } = await server.ssrLoadModule(
-      "/src/features/wechat/conversations/WechatCoverageNotice.tsx",
-    );
     const { wechatTimeLabel } = await server.ssrLoadModule(
       "/src/features/wechat/conversations/wechat-time.ts",
     );
@@ -133,7 +110,7 @@ async function withListModules(run) {
       renderToStaticMarkup(
         createElement(I18nextProvider, { i18n }, createElement(Component, props)),
       );
-    return await run({ render, ConversationList, WechatCoverageNotice, wechatTimeLabel });
+    return await run({ render, ConversationList, wechatTimeLabel });
   } finally {
     await server.close();
   }
@@ -266,30 +243,6 @@ test("wechatTimeLabel formats a real moment and refuses unknown ones", async () 
   });
 });
 
-test("partial key coverage shows one banner with matched and total", async () => {
-  await withListModules(({ render, ConversationList, WechatCoverageNotice }) => {
-    const html = render(
-      ConversationList,
-      listProps({ sessions: [GROUP], coverage: PARTIAL_COVERAGE }),
-    );
-    assert.match(html, /role="status"/);
-    assert.match(html, /Keys cover 3 of 4 databases\./);
-    assert.ok(
-      html.indexOf("Keys cover") < html.indexOf("Studio group"),
-      "the coverage banner sits above the rows",
-    );
-
-    const full = render(
-      ConversationList,
-      listProps({ sessions: [GROUP], coverage: FULL_COVERAGE }),
-    );
-    assert.doesNotMatch(full, /Keys cover/);
-
-    assert.equal(render(WechatCoverageNotice, {}), "");
-    assert.equal(render(WechatCoverageNotice, { coverage: null }), "");
-  });
-});
-
 test("the error state reuses the shared notice with the stable code and Retry", async () => {
   await withListModules(({ render, ConversationList }) => {
     const busy = render(
@@ -342,4 +295,9 @@ test("the source wires row selection and the empty action to the caller's callba
   assert.match(source, /<WechatActionErrorNotice[\s\S]*?actionError=\{errorCode\}[\s\S]*?busy=\{loading\}[\s\S]*?onRetry=\{onRetry\}/);
   assert.match(source, /wechatTimeLabel\(session\.lastMessageAt, locale\)/);
   assert.doesNotMatch(source, /t\(`/, "copy keys are literals, never built from a template");
+  assert.doesNotMatch(
+    source,
+    /WechatCoverageNotice/,
+    "coverage is one workbench-level banner, not a per-pane notice",
+  );
 });

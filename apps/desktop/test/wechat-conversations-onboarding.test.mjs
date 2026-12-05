@@ -188,12 +188,15 @@ test("the configured surface renders the conversations workbench boundary", asyn
   await withConversationsModules(({ render, ConversationsWorkbench }) => {
     // Server rendering runs no effects, so this is the workbench's first frame:
     // no bridge, no data, but the session-column and reading-pane boundary must
-    // already hold where the P1-B-1 placeholder used to sit.
+    // already hold where the P1-B-1 placeholder used to sit. The controller
+    // starts in the list's loading state, so the first frame is the loading row
+    // instead of a flash of the empty account.
     const html = render(ConversationsWorkbench);
     assert.match(html, /class="conversations-workbench"/);
     assert.match(html, /class="conversation-list"/);
     assert.match(html, /class="conversation-thread/);
-    assert.match(html, /No conversations yet/);
+    assert.match(html, /Loading conversations…/);
+    assert.doesNotMatch(html, /No conversations yet/, "the first frame is not the empty state");
     assert.match(html, /Select a conversation/);
     assert.doesNotMatch(html, /product-placeholder/, "no placeholder card replaces the workbench");
   });

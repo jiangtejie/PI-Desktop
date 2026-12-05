@@ -4,21 +4,24 @@
  * `ConversationsWorkbench` owns the controller hook: it loads on mount,
  * disposes on unmount, and forwards row selection and Retry. The two panes
  * retry at different scopes. The list's Retry re-reads the whole workbench —
- * connect, the session page, then the first thread — so a failed list read
- * never leaves the user with a stuck spinner. The thread's Retry re-selects
- * the active session, which re-reads only that session's messages, so a
- * failed message read keeps the user's selection instead of jumping back to
- * the first session.
+ * connect, the session page, then the active thread (the controller keeps the
+ * selected session when the new page still has it) — so a failed list read
+ * never leaves the user with a stuck spinner or jumps the reading position
+ * back to the first session. The thread's Retry re-selects the active session,
+ * which re-reads only that session's messages, so a failed message read keeps
+ * the user's selection.
  *
  * `ConversationsWorkbenchView` is the presentational seam: it derives the
  * reading pane from `state.activeSessionId` on every render and forwards user
  * intent, so every combined state is renderable in tests without the preload
  * bridge. Each pane takes its own failure field, so a failed thread never
- * paints as a failed list.
+ * paints as a failed list, and the partial-key coverage banner renders once
+ * here above both panes instead of once per pane.
  */
 import type { ConversationsState } from "./conversations-controller";
 import { ConversationList } from "./ConversationList";
 import { ConversationThread } from "./ConversationThread";
+import { WechatCoverageNotice } from "./WechatCoverageNotice";
 import { useWechatConversations } from "./use-wechat-conversations";
 import type { WechatDataApi } from "../wechat-data-api";
 
@@ -47,23 +50,24 @@ export function ConversationsWorkbenchView({
   };
   return (
     <div className="conversations-workbench">
-      <ConversationList
-        sessions={state.sessions}
-        activeSessionId={state.activeSessionId}
-        loading={state.sessionsLoading}
-        coverage={state.coverage}
-        errorCode={state.sessionsErrorCode}
-        onSelect={onSelect}
-        onRetry={onRetry}
-      />
-      <ConversationThread
-        session={active}
-        messages={state.messages}
-        loading={state.messagesLoading}
-        coverage={state.coverage}
-        errorCode={state.messagesErrorCode}
-        onRetry={retryThread}
-      />
+      <WechatCoverageNotice coverage={state.coverage} />
+      <div className="conversations-workbench-panes">
+        <ConversationList
+          sessions={state.sessions}
+          activeSessionId={state.activeSessionId}
+          loading={state.sessionsLoading}
+          errorCode={state.sessionsErrorCode}
+          onSelect={onSelect}
+          onRetry={onRetry}
+        />
+        <ConversationThread
+          session={active}
+          messages={state.messages}
+          loading={state.messagesLoading}
+          errorCode={state.messagesErrorCode}
+          onRetry={retryThread}
+        />
+      </div>
     </div>
   );
 }

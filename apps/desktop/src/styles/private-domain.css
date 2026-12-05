@@ -157,26 +157,43 @@
 }
 
 /*
-  Conversations workbench — the connected two-pane body. The session column is
-  a bounded scroll region and the reading pane flexes into the rest; the
-  workbench itself never scrolls, so the session head and the thread header
-  stay in view while each list scrolls on its own.
+  Conversations workbench — the connected body. One workbench-level row for
+  the partial-key coverage banner, then the two panes side by side: the
+  session column is a bounded scroll region and the reading pane flexes into
+  the rest. The workbench itself never scrolls, so the session head and the
+  thread header stay in view while each list scrolls on its own.
 */
 
 .conversations-workbench {
   display: flex;
   flex: 1;
   min-height: 0;
+  flex-direction: column;
   overflow: hidden;
 }
 
-.conversations-workbench .conversation-list {
+/* The single coverage banner spans both panes. The shared alert frame carries
+   page margins; inside the workbench it keeps one compact gutter that lines
+   up with the session column's padding and the panes' top edge supplies the
+   bottom gap. */
+.conversations-workbench > .wechat-coverage-notice {
+  flex: none;
+  margin: 12px 12px 0;
+}
+
+.conversations-workbench-panes {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+
+.conversations-workbench-panes .conversation-list {
   flex: 0 0 auto;
   width: clamp(220px, 30%, 320px);
   overflow: hidden;
 }
 
-.conversations-workbench .conversation-thread {
+.conversations-workbench-panes .conversation-thread {
   overflow: hidden;
 }
 
@@ -226,8 +243,8 @@
 /*
   Conversation list — the workbench's session column. One bounded scroll
   region of button rows in the service's last-activity order: selection and
-  the conversation kind live on the row, and the coverage banner rides above
-  the rows so the list and the thread explain partial keys the same way.
+  the conversation kind live on the row. The partial-key coverage banner is
+  workbench-level, above both panes.
 */
 
 .conversation-list {
@@ -354,8 +371,8 @@
   Conversation thread — the workbench's reading pane. The selected session's
   title heads one semantic message list in the service's order; media kinds
   stay textual placeholders until the media phase lands, so every row renders
-  text only. A refresh keeps the retained rows and marks the list busy, the
-  same contract as the session column.
+  text only. The page arrives oldest first, so the mounted list starts pinned
+  to its newest row.
 */
 
 .conversation-thread {

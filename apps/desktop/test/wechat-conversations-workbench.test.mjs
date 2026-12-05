@@ -75,6 +75,14 @@ const COVERAGE = {
   partial: true,
 };
 
+const FULL_COVERAGE = {
+  ...COVERAGE,
+  matched: 4,
+  missing: [],
+  ok: true,
+  partial: false,
+};
+
 /** The controller snapshot a caller would hand the workbench view. */
 function conversationsState(overrides = {}) {
   return {
@@ -112,6 +120,9 @@ async function withWorkbenchModules(run) {
     const { conversationsConnectionKey } = await server.ssrLoadModule(
       "/src/features/wechat/conversations/ConversationsSurface.tsx",
     );
+    const { WechatCoverageNotice } = await server.ssrLoadModule(
+      "/src/features/wechat/conversations/WechatCoverageNotice.tsx",
+    );
     const i18n = createInstance();
     await i18n.init({
       lng: "en",
@@ -127,6 +138,7 @@ async function withWorkbenchModules(run) {
       ConversationsWorkbench,
       ConversationsWorkbenchView,
       conversationsConnectionKey,
+      WechatCoverageNotice,
     });
   } finally {
     await server.close();
@@ -142,12 +154,16 @@ test("the workbench renders the session column and the active thread from one sn
           sessions: [DIRECT, GROUP],
           activeSessionId: DIRECT.id,
           messages: [MESSAGE_DIRECT],
-          coverage: COVERAGE,
         }),
       ),
     );
     assert.match(html, /class="conversations-workbench"/);
-    assert.match(html, /class="conversation-list"/);
+    // The panes share one row inside the workbench column; the coverage
+    // banner (when present) is the workbench's own row above them.
+    assert.match(
+      html,
+      /class="conversations-workbench"[\s\S]*class="conversations-workbench-panes"[\s\S]*class="conversation-list"[\s\S]*class="conversation-thread/,
+    );
     assert.match(html, /Li Wei/, "every session row renders from the snapshot");
     assert.match(html, /Studio group/);
     assert.equal(
@@ -158,8 +174,65 @@ test("the workbench renders the session column and the active thread from one sn
     assert.match(html, /<h2[^>]*>Li Wei<\/h2>/, "the active session heads the thread");
     assert.match(html, /See you at six\./);
     assert.doesNotMatch(html, /The studio opens at nine\./, "the inactive thread is not rendered");
-    assert.match(html, /Keys cover 3 of 4 databases\./, "coverage reaches both panes");
   });
+});
+
+test("the coverage banner renders once above both panes, including with a neutral thread", async () => {
+  await withWorkbenchModules(
+    ({ render, ConversationsWorkbenchView, WechatCoverageNotice }) => {
+      // Partial keys are a workbench-level warning: one banner above the
+      // panes, never one copy in the session column and another in the thread.
+      const selected = render(
+        ConversationsWorkbenchView,
+        viewProps(
+          conversationsState({
+            sessions: [DIRECT, GROUP],
+            activeSessionId: DIRECT.id,
+            messages: [MESSAGE_DIRECT],
+            coverage: COVERAGE,
+          }),
+        ),
+      );
+      assert.equal(
+        (selected.match(/Keys cover 3 of 4 databases\./g) ?? []).length,
+        1,
+        "the banner renders exactly once",
+      );
+      assert.equal(
+        (selected.match(/class="[^"]*wechat-coverage-notice[^"]*"/g) ?? []).length,
+        1,
+      );
+      assert.ok(
+        selected.indexOf("Keys cover") < selected.indexOf('class="conversations-workbench-panes"'),
+        "the banner sits above the panes",
+      );
+
+      // A neutral reading pane has nothing selected to explain, yet the
+      // workbench-level banner still renders exactly once.
+      const neutral = render(
+        ConversationsWorkbenchView,
+        viewProps(conversationsState({ coverage: COVERAGE })),
+      );
+      assert.match(neutral, /Select a conversation/);
+      assert.equal((neutral.match(/Keys cover 3 of 4 databases\./g) ?? []).length, 1);
+
+      // The shared notice itself stays silent unless coverage is partial.
+      const partial = render(WechatCoverageNotice, { coverage: COVERAGE });
+      assert.match(partial, /role="status"/);
+      assert.match(partial, /Keys cover 3 of 4 databases\./);
+      assert.equal(render(WechatCoverageNotice, {}), "", "absent coverage renders nothing");
+      assert.equal(
+        render(WechatCoverageNotice, { coverage: null }),
+        "",
+        "a missing snapshot is still loading",
+      );
+      assert.equal(
+        render(WechatCoverageNotice, { coverage: FULL_COVERAGE }),
+        "",
+        "complete coverage has nothing to explain",
+      );
+    },
+  );
 });
 
 test("another active session re-derives the thread instead of reusing the previous render", async () => {
@@ -290,6 +363,18 @@ test("the workbench forwards row selection, both retry scopes, and the per-pane 
   );
   assert.match(source, /errorCode=\{state\.sessionsErrorCode\}/, "the list owns its failure field");
   assert.match(source, /errorCode=\{state\.messagesErrorCode\}/, "the thread owns its failure field");
+
+  // The partial-key coverage banner is one workbench-level row: neither pane
+  // still receives a coverage prop.
+  assert.match(
+    source,
+    /<WechatCoverageNotice coverage=\{state\.coverage\} \/>/,
+    "the workbench renders the one coverage banner itself",
+  );
+  const listBlock = source.match(/<ConversationList[\s\S]*?\/>/)?.[0] ?? "";
+  assert.doesNotMatch(listBlock, /coverage=/, "the session column no longer owns coverage");
+  const threadBlock = source.match(/<ConversationThread[\s\S]*?\/>/)?.[0] ?? "";
+  assert.doesNotMatch(threadBlock, /coverage=/, "the reading pane no longer owns coverage");
 
   const notice = await readFile(
     new URL("../src/features/wechat/WechatActionErrorNotice.tsx", import.meta.url),

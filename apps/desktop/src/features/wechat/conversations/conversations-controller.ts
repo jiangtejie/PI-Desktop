@@ -4,12 +4,18 @@
  * The controller owns one read-only view of the WeChat conversation list and
  * the selected thread. Every load goes through the typed data API: the connect
  * edge first, then the bounded session page, then the bounded message page for
- * the first (or selected) session. A generation counter makes every in-flight
- * answer stale the moment a newer load or selection starts, so a slow earlier
- * request can never overwrite a later one, and a disposed controller never
- * publishes again. Superseded work also loses its loading flags: the newer
- * load or selection publishes the cleared flags itself, because the stale
- * answer that would have cleared them is dropped.
+ * the active session — a load keeps the selected session when the new page
+ * still contains it and falls back to the first one otherwise, so a list
+ * refresh never moves the reading position back to the top row. A generation
+ * counter makes every in-flight answer stale the moment a newer load or
+ * selection starts, so a slow earlier request can never overwrite a later one,
+ * and a disposed controller never publishes again. Superseded work also loses
+ * its loading flags: the newer load or selection publishes the cleared flags
+ * itself, because the stale answer that would have cleared them is dropped.
+ *
+ * The initial snapshot starts in the list's loading state, so the workbench's
+ * first frame is the loading row instead of a flash of "No conversations yet"
+ * before the mount load runs.
  *
  * Each pane owns its failure: connect and session failures stay in
  * `sessionsErrorCode`, message failures stay in `messagesErrorCode`, so a
@@ -48,7 +54,9 @@ export type ConversationsController = {
 export function createConversationsController(api: WechatDataApi): ConversationsController {
   let state: ConversationsState = {
     sessions: [],
-    sessionsLoading: false,
+    // The first frame renders before the mount load runs; starting in the
+    // loading state avoids flashing the empty state at the user.
+    sessionsLoading: true,
     activeSessionId: null,
     messages: [],
     messagesLoading: false,
@@ -115,17 +123,23 @@ export function createConversationsController(api: WechatDataApi): Conversations
       }
       const page = await api.sessions({ limit: 50 });
       if (disposed || token !== generation) return;
-      const first = page.sessions[0] ?? null;
+      // A refresh keeps the reading position: the selected session survives
+      // when the new page still has it, and only a vanished selection falls
+      // back to the first row (or none).
+      const next =
+        page.sessions.find((session) => session.id === state.activeSessionId) ??
+        page.sessions[0] ??
+        null;
       publish({
         sessions: page.sessions,
         sessionsLoading: false,
         coverage: page.coverage ?? null,
-        activeSessionId: first?.id ?? null,
+        activeSessionId: next?.id ?? null,
         // With no sessions nothing is selected any more, so the previous
         // thread and its loading flag must not survive on screen.
-        ...(first === null ? { messages: [], messagesLoading: false } : {}),
+        ...(next === null ? { messages: [], messagesLoading: false } : {}),
       });
-      if (first) await loadMessages(first.id, token);
+      if (next) await loadMessages(next.id, token);
     } catch (error) {
       if (disposed || token !== generation) return;
       publish({
