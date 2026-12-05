@@ -1,16 +1,21 @@
 import { useTranslation } from "react-i18next";
 import type { WechatMessageKind, WechatMessageSummary } from "@pi-desktop/shared";
+import { WechatMedia } from "./WechatMedia";
 import { wechatTimeLabel } from "./wechat-time";
 
 /**
  * One message row in the conversation thread.
  *
- * The thread is text-only for now: text bodies render as text, system/`other`
- * notices keep their text when there is one, and media kinds (image, voice,
- * video, file) render the message text (a file name) first, followed by the
- * pending placeholder, instead of a media element. Reading the media is a
- * later phase, so no `src`, no media id, and no HTML injection path may reach
- * the DOM — every message field renders through React text nodes.
+ * Text bodies render as text, system/`other` notices keep their text when
+ * there is one, and media kinds render the message text (a file name) first.
+ * An image or voice row that carries a media id mounts the per-row media
+ * boundary (`WechatMedia`), which owns the visibility-armed read and paints
+ * the loading, ready (image preview or voice player), or failed frame; the
+ * same kinds without an id keep the pending placeholder, and video/file rows
+ * stay placeholders until a later phase. The row itself never reads a
+ * payload and never injects HTML: the media source is only ever the service's
+ * bounded data URL on the boundary's element, and every message field renders
+ * through React text nodes.
  *
  * The time label prefers WeChat's own string (`timeText`, trimmed) and falls
  * back to the formatted `createdAt`; a corrupt or missing moment reads as the
@@ -52,6 +57,17 @@ export function WechatMessage({ message }: WechatMessageProps) {
       </div>
       {message.kind === "text" ? (
         <p className="wechat-message-text">{message.text}</p>
+      ) : message.kind === "image" || message.kind === "voice" ? (
+        <>
+          {hasText ? <p className="wechat-message-text">{message.text}</p> : null}
+          {message.mediaId ? (
+            <WechatMedia message={message} />
+          ) : (
+            <p className="wechat-message-pending">
+              {t("privateDomain.conversations.mediaPending")}
+            </p>
+          )}
+        </>
       ) : MEDIA_KINDS.has(message.kind) ? (
         <>
           {hasText ? <p className="wechat-message-text">{message.text}</p> : null}
