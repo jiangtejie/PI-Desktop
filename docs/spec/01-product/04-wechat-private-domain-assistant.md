@@ -221,8 +221,10 @@ and returns the common `Result<T>` envelope.
 - Explicit opt-in: the user selects the WeChat data directory. The
   service receives only that scope.
 - Read-only P0: no writes to WeChat databases or media caches.
-- Key material lives in the OS secret store through the host secrets
-  adapter. It is never returned to the renderer or written to logs.
+- Key material lives in the host secrets adapter. The current backend
+  is `file_fallback`, so P1-A must surface the risk in Settings; an OS
+  keychain backend is a follow-up. Key material is never returned to
+  the renderer or written to logs.
 - No telemetry. Logs are redacted, and message bodies are not logged.
 - AI egress happens only through the user's configured PI provider. The
   data service never calls an LLM.
@@ -281,7 +283,8 @@ Acceptance:
 
 | Phase | Scope |
 |---|---|
-| P1 | Native shell, IA, branding, onboarding, assistant surface |
+| P1-A | Host-owned assistant data path: read-only WeChat tools, connection consent/secrets, bounded media results ([design](05-wechat-assistant-p1a-data-path.md)) |
+| P1-B | Native shell, IA, branding, onboarding, Conversations surface |
 | P2 | Data service foundation: connect, read, parse, media, FTS, agent tools |
 | P3 | Native data pages: conversations, message rendering, media preview, search |
 | P4 | Productization: installer, signing, updates, permissions, beta |
