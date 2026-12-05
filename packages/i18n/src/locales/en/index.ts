@@ -120,6 +120,8 @@ export const en = {
       messageLoading: "Loading messages…",
       messagesEmptyTitle: "No messages",
       messagesEmptyBody: "This conversation has no loaded messages.",
+      selectTitle: "Select a conversation",
+      selectBody: "Choose a conversation on the left to read its messages.",
       messageTimeUnknown: "Time unavailable",
       mediaPending: "Media preview is not available yet",
     },
