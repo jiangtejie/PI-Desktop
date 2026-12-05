@@ -6,6 +6,9 @@
  * The service starts idle. Nothing is read from the environment or from disk
  * at module load, and key material only ever exists in memory.
  */
+const { enableStagedVendor } = require("./vendor-paths.cjs");
+enableStagedVendor();
+
 const path = require("node:path");
 const scope = require("./scope.cjs");
 const { normalizeKeyRing } = require("./key-ring.cjs");
