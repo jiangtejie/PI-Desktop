@@ -10,6 +10,12 @@
  * publishes again. Superseded work also loses its loading flags: the newer
  * load or selection publishes the cleared flags itself, because the stale
  * answer that would have cleared them is dropped.
+ *
+ * Each pane owns its failure: connect and session failures stay in
+ * `sessionsErrorCode`, message failures stay in `messagesErrorCode`, so a
+ * failed thread never paints as a failed list (and vice versa). A load start
+ * clears both, and a message read start clears its own field, so a retry
+ * cannot inherit the previous failure.
  */
 import type {
   WechatKeyCoverage,
@@ -26,7 +32,8 @@ export type ConversationsState = {
   messages: WechatMessageSummary[];
   messagesLoading: boolean;
   coverage: WechatKeyCoverage | null;
-  errorCode: string | null;
+  sessionsErrorCode: string | null;
+  messagesErrorCode: string | null;
 };
 
 export type ConversationsController = {
@@ -46,7 +53,8 @@ export function createConversationsController(api: WechatDataApi): Conversations
     messages: [],
     messagesLoading: false,
     coverage: null,
-    errorCode: null,
+    sessionsErrorCode: null,
+    messagesErrorCode: null,
   };
   let generation = 0;
   let disposed = false;
@@ -57,7 +65,12 @@ export function createConversationsController(api: WechatDataApi): Conversations
     for (const listener of listeners) listener();
   };
   const loadMessages = async (sessionId: string, token: number) => {
-    publish({ messagesLoading: true, activeSessionId: sessionId, messages: [], errorCode: null });
+    publish({
+      messagesLoading: true,
+      activeSessionId: sessionId,
+      messages: [],
+      messagesErrorCode: null,
+    });
     try {
       const page = await api.messages({ sessionId, limit: 100 });
       if (disposed || token !== generation) return;
@@ -71,7 +84,7 @@ export function createConversationsController(api: WechatDataApi): Conversations
       publish({
         messagesLoading: false,
         messages: [],
-        errorCode: readWechatErrorCode(error) ?? "WECHAT_CONNECTION_INVALID",
+        messagesErrorCode: readWechatErrorCode(error) ?? "WECHAT_CONNECTION_INVALID",
       });
     }
   };
@@ -82,15 +95,21 @@ export function createConversationsController(api: WechatDataApi): Conversations
     const token = ++generation;
     // Starting a load supersedes every pending read, and their loading flags
     // would otherwise stay raised forever: the superseded answers fail the
-    // generation check and never publish again.
-    publish({ sessionsLoading: true, messagesLoading: false, errorCode: null });
+    // generation check and never publish again. Both panes' failures belong to
+    // the superseded reads, so the load start clears them together.
+    publish({
+      sessionsLoading: true,
+      messagesLoading: false,
+      sessionsErrorCode: null,
+      messagesErrorCode: null,
+    });
     try {
       const status = await api.ensureConnected();
       if (disposed || token !== generation) return;
       if (status.state !== "connected") {
         publish({
           sessionsLoading: false,
-          errorCode: status.errorCode ?? "WECHAT_NOT_CONNECTED",
+          sessionsErrorCode: status.errorCode ?? "WECHAT_NOT_CONNECTED",
         });
         return;
       }
@@ -111,7 +130,7 @@ export function createConversationsController(api: WechatDataApi): Conversations
       if (disposed || token !== generation) return;
       publish({
         sessionsLoading: false,
-        errorCode: readWechatErrorCode(error) ?? "WECHAT_CONNECTION_INVALID",
+        sessionsErrorCode: readWechatErrorCode(error) ?? "WECHAT_CONNECTION_INVALID",
       });
     }
   };

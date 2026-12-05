@@ -105,8 +105,6 @@ export const zhCN = {
       customersBody: "只读客户档案将在后续版本提供。",
       dataTitle: "数据功能尚未开放",
       dataBody: "导出与归档工具将在后续版本提供。",
-      conversationsReadyTitle: "你的对话将显示在这里",
-      conversationsReadyBody: "对话列表将在下一阶段提供。",
     },
     conversations: {
       title: "对话",

@@ -5,6 +5,8 @@
  * centered settings card through the shared `ProductPlaceholder` — never a
  * mock dashboard. These tests render the real components through Vite's SSR
  * graph: the card is presentational and needs only the translation catalog.
+ * Conversations left this set when P1-B-2 replaced its ready placeholder with
+ * the conversation workbench.
  */
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -43,9 +45,6 @@ async function withPlaceholders(run) {
         await server.ssrLoadModule(`/src/features/wechat/placeholders/${name}.tsx`),
       );
     }
-    const { ConversationsReadyPlaceholder } = await server.ssrLoadModule(
-      "/src/features/wechat/conversations/ConversationsReadyPlaceholder.tsx",
-    );
     const i18n = createInstance();
     await i18n.init({
       lng: "en",
@@ -58,7 +57,6 @@ async function withPlaceholders(run) {
       );
     return await run({
       render,
-      ConversationsReadyPlaceholder,
       ...components,
     });
   } finally {
@@ -137,19 +135,5 @@ test("ProductPlaceholder renders any title and body through the shared card", as
     assert.match(html, /class="product-placeholder"[^>]*role="status"/);
     assert.match(html, /<h3 class="settings-card-heading">Example title<\/h3>/);
     assert.match(html, /<p>Example body\.<\/p>/);
-  });
-});
-
-test("the Conversations ready boundary keeps one card in the same pattern", async () => {
-  await withPlaceholders(({ render, ConversationsReadyPlaceholder }) => {
-    const html = render(ConversationsReadyPlaceholder);
-    assert.match(html, /class="conversations-ready-placeholder"[^>]*role="status"/);
-    assert.match(html, /Your conversations will appear here/);
-    assert.match(html, /The conversation list will be added in a later phase/);
-    assert.equal(
-      html.match(/settings-card-block/g)?.length,
-      1,
-      "the ready boundary composes the same single-card placeholder",
-    );
   });
 });

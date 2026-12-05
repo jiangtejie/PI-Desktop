@@ -73,8 +73,8 @@ async function withConversationsModules(run) {
     const { ConversationsOnboarding } = await server.ssrLoadModule(
       "/src/features/wechat/conversations/ConversationsOnboarding.tsx",
     );
-    const { ConversationsReadyPlaceholder } = await server.ssrLoadModule(
-      "/src/features/wechat/conversations/ConversationsReadyPlaceholder.tsx",
+    const { ConversationsWorkbench } = await server.ssrLoadModule(
+      "/src/features/wechat/conversations/ConversationsWorkbench.tsx",
     );
     const { ConversationsSurface, conversationsSurfaceView } = await server.ssrLoadModule(
       "/src/features/wechat/conversations/ConversationsSurface.tsx",
@@ -92,7 +92,7 @@ async function withConversationsModules(run) {
     return await run({
       render,
       ConversationsOnboarding,
-      ConversationsReadyPlaceholder,
+      ConversationsWorkbench,
       ConversationsSurface,
       conversationsSurfaceView,
     });
@@ -146,7 +146,7 @@ test("a failed action keeps its stable code and a retry in the onboarding", asyn
   });
 });
 
-test("the surface branch prefers loading, then onboarding, then the ready placeholder", async () => {
+test("the surface branch prefers loading, then onboarding, then the ready workbench", async () => {
   await withConversationsModules(({ conversationsSurfaceView }) => {
     assert.equal(
       conversationsSurfaceView(flowState({ status: null, loading: true })),
@@ -184,13 +184,18 @@ test("the surface branch prefers loading, then onboarding, then the ready placeh
   });
 });
 
-test("the configured surface renders the P1-B-2 placeholder boundary", async () => {
-  await withConversationsModules(({ render, ConversationsReadyPlaceholder }) => {
-    const html = render(ConversationsReadyPlaceholder);
-    assert.match(html, /class="conversations-ready-placeholder"/);
-    assert.match(html, /role="status"/);
-    assert.match(html, /Your conversations will appear here/);
-    assert.match(html, /The conversation list will be added in a later phase/);
+test("the configured surface renders the conversations workbench boundary", async () => {
+  await withConversationsModules(({ render, ConversationsWorkbench }) => {
+    // Server rendering runs no effects, so this is the workbench's first frame:
+    // no bridge, no data, but the session-column and reading-pane boundary must
+    // already hold where the P1-B-1 placeholder used to sit.
+    const html = render(ConversationsWorkbench);
+    assert.match(html, /class="conversations-workbench"/);
+    assert.match(html, /class="conversation-list"/);
+    assert.match(html, /class="conversation-thread/);
+    assert.match(html, /No conversations yet/);
+    assert.match(html, /Select a conversation/);
+    assert.doesNotMatch(html, /product-placeholder/, "no placeholder card replaces the workbench");
   });
 });
 

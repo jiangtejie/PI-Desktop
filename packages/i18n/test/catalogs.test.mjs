@@ -104,8 +104,6 @@ test("the private-domain shell rail and placeholders are cataloged in every loca
     "privateDomain.placeholders.customersBody",
     "privateDomain.placeholders.dataTitle",
     "privateDomain.placeholders.dataBody",
-    "privateDomain.placeholders.conversationsReadyTitle",
-    "privateDomain.placeholders.conversationsReadyBody",
   ];
 
   for (const [id, catalog] of Object.entries(catalogs)) {

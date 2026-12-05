@@ -142,9 +142,9 @@
 }
 
 /*
-  Conversations surface — the primary product page and its single scroll
-  container. P1-B-1 mounts the onboarding or the connected placeholder here;
-  P1-B-2 replaces the placeholder with the conversation list.
+  Conversations surface — the primary product page. The onboarding scrolls
+  here as one page; the connected workbench fills the same box and scrolls
+  inside its two panes instead.
 */
 
 .conversations-surface {
@@ -157,14 +157,36 @@
 }
 
 /*
-  Centered single-card page. Conversations' onboarding and ready boundary and
-  every product placeholder (Monitor, Customers, Data) share this column, so a
-  destination that has not shipped reads as one settings card, not a mock
-  dashboard.
+  Conversations workbench — the connected two-pane body. The session column is
+  a bounded scroll region and the reading pane flexes into the rest; the
+  workbench itself never scrolls, so the session head and the thread header
+  stay in view while each list scrolls on its own.
+*/
+
+.conversations-workbench {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.conversations-workbench .conversation-list {
+  flex: 0 0 auto;
+  width: clamp(220px, 30%, 320px);
+  overflow: hidden;
+}
+
+.conversations-workbench .conversation-thread {
+  overflow: hidden;
+}
+
+/*
+  Centered single-card page. Conversations' onboarding and every product
+  placeholder (Monitor, Customers, Data) share this column, so a destination
+  that has not shipped reads as one settings card, not a mock dashboard.
 */
 
 .conversations-onboarding,
-.conversations-ready-placeholder,
 .product-placeholder {
   display: flex;
   width: 100%;

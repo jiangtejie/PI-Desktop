@@ -105,8 +105,6 @@ export const zhTW = {
       customersBody: "唯讀客戶檔案將在後續版本提供。",
       dataTitle: "資料功能尚未開放",
       dataBody: "匯出與封存工具將在後續版本提供。",
-      conversationsReadyTitle: "你的對話將顯示在這裡",
-      conversationsReadyBody: "對話列表將在下一階段提供。",
     },
     conversations: {
       title: "對話",

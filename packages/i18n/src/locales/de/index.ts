@@ -105,8 +105,6 @@ export const de = {
       customersBody: "Read-only customer profiles will be added in a later phase.",
       dataTitle: "Data is not available yet",
       dataBody: "Export and archive tools will be added in a later phase.",
-      conversationsReadyTitle: "Your conversations will appear here",
-      conversationsReadyBody: "The conversation list will be added in a later phase.",
     },
     conversations: {
       title: "Conversations",
