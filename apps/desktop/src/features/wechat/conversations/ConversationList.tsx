@@ -4,7 +4,7 @@ import type {
   WechatSessionKind,
   WechatSessionSummary,
 } from "@pi-desktop/shared";
-import { Badge, Button, cx } from "../../../components/ui";
+import { Badge, Button } from "../../../components/ui";
 import { IconRefresh } from "../../../components/icons";
 import { WechatActionErrorNotice } from "../WechatActionErrorNotice";
 import { WechatCoverageNotice } from "./WechatCoverageNotice";
@@ -19,6 +19,13 @@ import { wechatTimeLabel } from "./wechat-time";
  * service's last-activity order; the conversation kind is a badge on the row,
  * never a section heading, because the list is the reading order the data
  * source already decided. Selecting a row asks the caller to load its thread.
+ *
+ * A refresh keeps the previous sessions on screen (the controller retains
+ * them), so `loading` with rows only marks the list `aria-busy` instead of
+ * blanking it; the loading row is reserved for a load with nothing to retain.
+ * A failure renders above whatever body the snapshot has: above the retained
+ * rows during a refresh, above the loading row, and in place of the empty
+ * state, which must never read as "no conversations" while a read failed.
  */
 export type ConversationListProps = {
   sessions: WechatSessionSummary[];
@@ -65,12 +72,16 @@ export function ConversationList({
           onRetry={onRetry}
         />
       )}
-      {loading ? (
+      {loading && sessions.length === 0 ? (
         <div className="private-domain-loading" role="status">
           {t("privateDomain.conversations.loading")}
         </div>
       ) : sessions.length > 0 ? (
-        <ul className="conversation-list-items" aria-labelledby={TITLE_ID}>
+        <ul
+          className="conversation-list-items"
+          aria-labelledby={TITLE_ID}
+          aria-busy={loading || undefined}
+        >
           {sessions.map((session) => {
             const active = session.id === activeSessionId;
             const time = wechatTimeLabel(session.lastMessageAt, locale);
@@ -78,7 +89,7 @@ export function ConversationList({
               <li key={session.id}>
                 <button
                   type="button"
-                  className={cx("conversation-row", active && "is-active")}
+                  className="conversation-row"
                   aria-current={active ? "true" : undefined}
                   onClick={() => onSelect(session.id)}
                 >

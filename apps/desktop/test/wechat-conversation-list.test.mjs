@@ -4,9 +4,10 @@
  * The list is presentational: it renders one controller snapshot (sessions,
  * selection, loading, coverage, error) and forwards user intent, so every state
  * is driven through Vite's SSR graph with synthetic sessions and the real
- * English catalog. Server rendering runs no handlers, so the visible wiring
- * (row click forwards the id, the empty action re-reads) is pinned on the
- * component source, the same way the onboarding surface test does.
+ * English catalog. Server rendering runs no handlers, so one case is a
+ * source-level wiring check: it pins the callback expressions (row click
+ * forwards the id, the empty action re-reads), not a simulated click, the
+ * same way the onboarding surface test does.
  *
  * Only synthetic sessions are used; no account data, keys, or message bodies.
  */
@@ -52,6 +53,15 @@ const UNKNOWN_TIME = {
   kind: "group",
   unread: 0,
   lastMessageAt: 0,
+};
+
+// Finite but outside `Date`'s range: a corrupt source value, not a real moment.
+const OUT_OF_RANGE_TIME = {
+  id: "out-of-range-time-1",
+  title: "Corrupt timestamp chat",
+  kind: "direct",
+  unread: 0,
+  lastMessageAt: 1e300,
 };
 
 const PARTIAL_COVERAGE = {
@@ -139,6 +149,24 @@ test("the first frame is a loading row with the conversations copy", async () =>
   });
 });
 
+test("a refresh keeps the retained rows and marks the list busy", async () => {
+  // The controller keeps `sessions` while `loading` is raised for a refresh;
+  // replacing them with the loading row would blank the user's read position.
+  await withListModules(({ render, ConversationList }) => {
+    const html = render(
+      ConversationList,
+      listProps({ sessions: [DIRECT, GROUP], loading: true }),
+    );
+    assert.match(html, /Li Wei/, "the retained direct row stays on screen");
+    assert.match(html, /Studio group/, "the retained group row stays on screen");
+    assert.doesNotMatch(html, /private-domain-loading/, "no loading row replaces the rows");
+    const list = html.match(/<ul([^>]*)>/);
+    assert.ok(list, "the list region renders while refreshing");
+    assert.match(list[1], /aria-busy="true"/);
+    assert.doesNotMatch(html, /No conversations yet/, "retained rows are not an empty list");
+  });
+});
+
 test("an empty list explains itself and offers the refresh action", async () => {
   await withListModules(({ render, ConversationList }) => {
     const html = render(ConversationList, listProps());
@@ -165,9 +193,11 @@ test("rows render title, kind badge, unread count, and the last-activity time in
     const official = html.indexOf("Product updates");
     assert.ok(direct !== -1 && direct < group && group < official, "rows keep service order");
 
-    assert.match(html, /<span class="badge badge-neutral">Direct<\/span>/);
-    assert.match(html, /<span class="badge badge-neutral">Group<\/span>/);
-    assert.match(html, /<span class="badge badge-neutral">Official<\/span>/);
+    // The kind is visible row text; the badge's class string is presentation
+    // and would churn with the design system, so it is not pinned here.
+    assert.match(html, />Direct<\/span>/);
+    assert.match(html, />Group<\/span>/);
+    assert.match(html, />Official<\/span>/);
 
     assert.match(html, /Unread 3/);
     assert.match(html, /Unread 12/);
@@ -177,7 +207,9 @@ test("rows render title, kind badge, unread count, and the last-activity time in
     const groupItem = items.find((item) => item.includes("Studio group"));
     assert.ok(groupItem, "the group row renders");
     const time = groupItem.match(
-      /<time class="conversation-row-time" dateTime="([^"]*)">([^<]*)<\/time>/,
+      // Attribute casing is React's business (SSR preserves the JSX prop
+      // casing); the DOM treats it case-insensitively, so match it that way.
+      /<time class="conversation-row-time" dateTime="([^"]*)">([^<]*)<\/time>/i,
     );
     assert.ok(time, "each row carries a <time> label for lastMessageAt");
     assert.equal(time[2], expectedTime(GROUP.lastMessageAt));
@@ -201,7 +233,7 @@ test("only the active row is current", async () => {
   });
 });
 
-test("a session without a timestamp says so instead of painting epoch time", async () => {
+test("a session without a usable timestamp says so instead of painting epoch time", async () => {
   await withListModules(({ render, ConversationList }) => {
     const html = render(ConversationList, listProps({ sessions: [UNKNOWN_TIME] }));
     const time = html.match(/<time class="conversation-row-time"([^>]*)>([^<]*)<\/time>/);
@@ -209,6 +241,17 @@ test("a session without a timestamp says so instead of painting epoch time", asy
     assert.equal(time[2], "Time unavailable");
     assert.doesNotMatch(time[1], /dateTime=/i, "an unknown moment has no dateTime value");
     assert.doesNotMatch(html, /1970/);
+
+    // A finite but out-of-range timestamp must read as unknown, not render
+    // the runtime's "Invalid Date" string.
+    const corrupt = render(ConversationList, listProps({ sessions: [OUT_OF_RANGE_TIME] }));
+    const corruptTime = corrupt.match(
+      /<time class="conversation-row-time"([^>]*)>([^<]*)<\/time>/,
+    );
+    assert.ok(corruptTime);
+    assert.equal(corruptTime[2], "Time unavailable");
+    assert.doesNotMatch(corruptTime[1], /dateTime=/i);
+    assert.doesNotMatch(corrupt, /Invalid Date/);
   });
 });
 
@@ -219,6 +262,7 @@ test("wechatTimeLabel formats a real moment and refuses unknown ones", async () 
     assert.equal(wechatTimeLabel(Number.NaN, "en"), null);
     assert.equal(wechatTimeLabel(Number.POSITIVE_INFINITY, "en"), null);
     assert.equal(wechatTimeLabel(-1, "en"), null);
+    assert.equal(wechatTimeLabel(1e300, "en"), null, "out-of-range is unknown, not Invalid Date");
   });
 });
 
@@ -262,11 +306,27 @@ test("the error state reuses the shared notice with the stable code and Retry", 
     assert.match(idle, /<code>WECHAT_KEY_PARTIAL<\/code>/);
     assert.match(idle, /Retry/);
     assert.doesNotMatch(idle, /<button[^>]*disabled[^>]*>[\s\S]*?Retry/);
+
+    // A failed refresh keeps the previous rows: the alert sits above them and
+    // the empty state never replaces the list behind a failure.
+    const withRows = render(
+      ConversationList,
+      listProps({ sessions: [DIRECT, GROUP], errorCode: "WECHAT_KEY_PARTIAL" }),
+    );
+    assert.match(withRows, /<code>WECHAT_KEY_PARTIAL<\/code>/);
+    assert.ok(
+      withRows.indexOf("WECHAT_KEY_PARTIAL") < withRows.indexOf("Li Wei"),
+      "the alert sits above the retained rows",
+    );
+    assert.match(withRows, /Li Wei/);
+    assert.match(withRows, /Studio group/);
+    assert.doesNotMatch(withRows, /No conversations yet/);
   });
 });
 
-test("row selection and the empty action forward to the caller's callbacks", async () => {
-  // SSR markup carries no handlers, so the wiring is pinned on the source:
+test("the source wires row selection and the empty action to the caller's callbacks", async () => {
+  // No DOM harness exists here, so this is a wiring-expression check, not a
+  // simulated click: SSR markup carries no handlers, and the source pins that
   // the row click must pass its own id and the empty action must re-read.
   const source = await readFile(
     new URL("../src/features/wechat/conversations/ConversationList.tsx", import.meta.url),
