@@ -80,8 +80,37 @@ export const zhTW = {
       remoteUnsupported: "遠端專案不支援隔離工作階段。",
     },
   },
+  privateDomain: {
+    nav: {
+      label: "私域導覽",
+      conversations: "對話",
+      monitor: "監控",
+      customers: "客戶",
+      data: "資料",
+      more: "更多",
+    },
+    more: {
+      assistant: "助理",
+      scheduled: "排程任務",
+      plugins: "外掛",
+    },
+    onboarding: {
+      title: "連接你的微信帳號",
+      body: "用助理讀取本機微信對話，微信資料保持唯讀。",
+    },
+    placeholders: {
+      monitorTitle: "監控功能尚未開放",
+      monitorBody: "問題追蹤與跟進將在後續版本提供。",
+      customersTitle: "客戶功能尚未開放",
+      customersBody: "唯讀客戶檔案將在後續版本提供。",
+      dataTitle: "資料功能尚未開放",
+      dataBody: "匯出與封存工具將在後續版本提供。",
+      conversationsReadyTitle: "你的對話將顯示在這裡",
+      conversationsReadyBody: "對話列表將在下一階段提供。",
+    },
+  },
   app: {
-    shellName: "PI-Desktop",
+    shellName: "私域助手",
     tagline: "本地 AI 程式設計助手",
     starting: "正在啟動 PI-Desktop…",
     loadingView: "正在載入頁面…",

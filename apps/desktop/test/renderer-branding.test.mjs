@@ -32,9 +32,9 @@ const [
     read("../src/lib/renderer-language.ts"),
   ]);
 
-test("renderer surfaces the PI-Desktop brand instead of the Codex shell brand", () => {
-  assert.match(english, /shellName:\s*"PI-Desktop"/);
-  assert.match(chinese, /shellName:\s*"PI-Desktop"/);
+test("renderer surfaces the private-domain brand instead of the Codex shell brand", () => {
+  assert.match(english, /shellName:\s*"Private-Domain Assistant"/);
+  assert.match(chinese, /shellName:\s*"私域助手"/);
   assert.match(english, /placeholder:\s*"Ask PI-Desktop to help with anything"/);
   assert.match(chinese, /placeholder:\s*"让 PI-Desktop 帮你做任何事"/);
   assert.doesNotMatch(english, /shellName:\s*"Codex"/);

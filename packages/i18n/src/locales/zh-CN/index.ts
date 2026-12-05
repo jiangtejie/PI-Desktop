@@ -80,8 +80,37 @@ export const zhCN = {
       remoteUnsupported: "远程项目不支持隔离会话。",
     },
   },
+  privateDomain: {
+    nav: {
+      label: "私域导航",
+      conversations: "对话",
+      monitor: "监控",
+      customers: "客户",
+      data: "数据",
+      more: "更多",
+    },
+    more: {
+      assistant: "助手",
+      scheduled: "定时任务",
+      plugins: "插件",
+    },
+    onboarding: {
+      title: "连接你的微信账号",
+      body: "用助手读取本地微信对话，微信数据保持只读。",
+    },
+    placeholders: {
+      monitorTitle: "监控功能尚未开放",
+      monitorBody: "问题跟踪与跟进将在后续版本提供。",
+      customersTitle: "客户功能尚未开放",
+      customersBody: "只读客户档案将在后续版本提供。",
+      dataTitle: "数据功能尚未开放",
+      dataBody: "导出与归档工具将在后续版本提供。",
+      conversationsReadyTitle: "你的对话将显示在这里",
+      conversationsReadyBody: "对话列表将在下一阶段提供。",
+    },
+  },
   app: {
-    shellName: "PI-Desktop",
+    shellName: "私域助手",
     tagline: "本地 AI 编程助手",
     starting: "正在启动 PI-Desktop…",
     loadingView: "正在加载页面…",

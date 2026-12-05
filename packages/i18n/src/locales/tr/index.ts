@@ -80,8 +80,37 @@ export const tr = {
       remoteUnsupported: "Yalıtılmış oturumlar uzak projelerde kullanılamaz.",
     },
   },
+  privateDomain: {
+    nav: {
+      label: "Private-domain navigation",
+      conversations: "Conversations",
+      monitor: "Monitor",
+      customers: "Customers",
+      data: "Data",
+      more: "More",
+    },
+    more: {
+      assistant: "Assistant",
+      scheduled: "Scheduled",
+      plugins: "Plugins",
+    },
+    onboarding: {
+      title: "Connect your WeChat account",
+      body: "Read your local WeChat conversations with the assistant. WeChat data stays read-only.",
+    },
+    placeholders: {
+      monitorTitle: "Monitor is not available yet",
+      monitorBody: "Issue tracking and follow-up will be added in a later phase.",
+      customersTitle: "Customers is not available yet",
+      customersBody: "Read-only customer profiles will be added in a later phase.",
+      dataTitle: "Data is not available yet",
+      dataBody: "Export and archive tools will be added in a later phase.",
+      conversationsReadyTitle: "Your conversations will appear here",
+      conversationsReadyBody: "The conversation list is the next product slice.",
+    },
+  },
   app: {
-    shellName: "PI-Desktop",
+    shellName: "Private-Domain Assistant",
     tagline: "Yerel AI kodlama ortağı",
     starting: "PI-Desktop başlatılıyor…",
     loadingView: "Görünüm yükleniyor…",
