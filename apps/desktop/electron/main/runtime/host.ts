@@ -9,6 +9,7 @@ import type { RuntimeState } from "./context";
 import type { FinishTurn } from "./plans";
 import { getActiveRemoteHostsBoot } from "../bootstrap/remote-hosts";
 import { createRemoteWorkspaceToolRelay, type RemoteWorkspaceToolRequest } from "../remote/remote-workspace-tools";
+import type { WechatToolExecutor } from "../wechat-tools";
 
 export type HostRuntimeDependencies = {
   runtimeState: RuntimeState;
@@ -19,6 +20,12 @@ export type HostRuntimeDependencies = {
   activeToolCallKey: (sessionId: string, toolCallId: string) => string;
   sessionProjects: Map<string, string | null>;
   plugins: PluginRuntime;
+  /**
+   * Native WeChat tools: host-core approves and dispatches `wechat_*` here, and
+   * the executor answers through the WeChat data service. Injected so this
+   * module stays free of the Electron service edge.
+   */
+  wechatTools: WechatToolExecutor;
   userMcp: UserMcpRuntime;
   pluginActiveInProject: (pluginId: string, projectPath: string | null | undefined) => boolean;
   sendToRenderer: (channel: string, payload: unknown) => void;
@@ -58,6 +65,7 @@ export function createHostRuntime({
   activeToolCallKey,
   sessionProjects,
   plugins,
+  wechatTools,
   userMcp,
   pluginActiveInProject,
   sendToRenderer,
@@ -327,6 +335,69 @@ export function createHostRuntime({
         }
         for (const toast of plugins.drainToasts()) {
           sendToRenderer(IPC.event.toast, { message: toast });
+        }
+      })();
+    } else if (method === "wechat.execute") {
+      void (async () => {
+        const q = params as {
+          executionId: string;
+          sessionId?: string;
+          turnId?: string;
+          toolCallId?: string;
+          toolName: string;
+          args: unknown;
+        };
+        const toolName = typeof q.toolName === "string" ? q.toolName : "";
+        // Same last gate as the plugin bridge: a turn that was cancelled or
+        // began finalizing must not reach WeChat data. A payload that names no
+        // turn cannot be attributed to one this process knows about, so it is
+        // indistinguishable from a call belonging to a turn that already ended
+        // and is refused on the original execution id — host-core would
+        // otherwise wait out its RPC timeout.
+        let payload: Record<string, unknown>;
+        if (!isTurnDispatchable(q.sessionId ?? "", q.turnId)) {
+          payload = {
+            executionId: q.executionId,
+            ok: false,
+            errorCode: "TOOL_TURN_CANCELLED",
+            content: {
+              error: `turn ${q.turnId ?? "(none)"} is no longer dispatchable`,
+            },
+          };
+        } else {
+          try {
+            const result = await wechatTools.execute({ toolName, args: q.args });
+            payload = result.ok
+              ? { executionId: q.executionId, ok: true, content: result.content }
+              : {
+                  executionId: q.executionId,
+                  ok: false,
+                  errorCode: result.errorCode ?? "TOOL_FAILED",
+                  content: result.content,
+                };
+          } catch {
+            // The executor answers everything itself; this only keeps a broken
+            // injection from leaving host-core without a resolution.
+            payload = {
+              executionId: q.executionId,
+              ok: false,
+              errorCode: "TOOL_FAILED",
+              content: { error: "WeChat tool execution failed" },
+            };
+          }
+        }
+        // Only the identity and outcome: arguments and content never reach the
+        // log (they carry message text and image bytes).
+        logger.app("tool", "info", "wechat tool executed", {
+          toolCallId: q.toolCallId,
+          data: { toolName, ok: payload.ok === true },
+        });
+        try {
+          await h.call("wechat.resolveExecution", payload);
+        } catch (e) {
+          logger.app("tool", "warn", "wechat execution resolve failed", {
+            data: String(e),
+          });
         }
       })();
     } else if (

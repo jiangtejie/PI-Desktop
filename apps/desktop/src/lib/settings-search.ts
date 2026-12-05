@@ -24,6 +24,7 @@ export type SettingsTabId =
   | "subagents"
   | "modes"
   | "projects"
+  | "wechat"
   | "system"
   | "sync"
   | "remoteHosts"
@@ -347,6 +348,24 @@ export const SETTINGS_NAV: SettingsNavEntry[] = [
       "project.archive",
       "project.restore",
       "project.delete",
+    ],
+  },
+  {
+    id: "wechat",
+    labelKey: "settings.nav.wechat",
+    titleKey: "settings.wechat",
+    subtitleKey: "settings.wechatSubtitle",
+    group: "workspace",
+    keywordKeys: [
+      "wechat.connection.title",
+      "wechat.connection.dataRoot",
+      "wechat.connection.keyRing",
+      "wechat.connection.imageKeys",
+      "wechat.connection.connect",
+      "wechat.connection.disconnect",
+      "wechat.connection.refresh",
+      "wechat.connection.fileFallbackWarning",
+      "wechat.consent.title",
     ],
   },
   {

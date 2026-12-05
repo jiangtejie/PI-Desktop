@@ -1,21 +1,22 @@
 import { app, utilityProcess } from "electron";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
+import { minimalChildEnv } from "./child-process-env";
 import { getModuleDirectory } from "./module-path";
+import {
+  WechatServiceSupervisor,
+  type ServiceProcess,
+} from "./wechat-service-supervisor";
 
-/** P0 spike client for the fixture WeChat data utility process. */
-
-type ServiceError = { code: string; message: string };
-type ServiceResponse = { id: number; ok: boolean; data?: unknown; error?: ServiceError };
-type Pending = {
-  resolve: (value: unknown) => void;
-  reject: (error: Error) => void;
-  timer: NodeJS.Timeout;
-};
-
-let child: ReturnType<typeof utilityProcess.fork> | null = null;
-let nextId = 1;
-const pending = new Map<number, Pending>();
+/**
+ * P1-A adapter for the WeChat data utility process.
+ *
+ * The supervisor owns generations and the pending map; this module owns the
+ * Electron boundary only: the entry path, the service name, and the child
+ * environment. The child receives the closed minimal allowlist and never
+ * `...process.env`, so no provider key, `PI_WECHAT_*` value, or key-file path
+ * can reach it. Key material only travels through `connection.connect`.
+ */
 
 function resolveServiceEntry(): string {
   const candidates = [
@@ -32,83 +33,39 @@ function resolveServiceEntry(): string {
   throw new Error("wechat-data service entry not found");
 }
 
-function rejectAll(error: Error): void {
-  for (const [id, entry] of pending) {
-    clearTimeout(entry.timer);
-    entry.reject(error);
-    pending.delete(id);
-  }
+function forkServiceProcess(env: Record<string, string>): ServiceProcess {
+  const service = utilityProcess.fork(resolveServiceEntry(), [], {
+    serviceName: "wechat-data",
+    env: { ...minimalChildEnv(), ...env },
+  });
+  return {
+    postMessage: (message) => service.postMessage(message),
+    on: (event, handler) => {
+      if (event === "exit") service.on("exit", handler);
+      else service.on("message", handler);
+    },
+    kill: () => {
+      service.kill();
+    },
+    pid: service.pid,
+  };
 }
 
-function ensureService(): ReturnType<typeof utilityProcess.fork> {
-  if (child) return child;
-  const spawned = utilityProcess.fork(resolveServiceEntry(), [], {
-    serviceName: "wechat-data-spike",
-    env: {
-      ...process.env,
-      PI_WECHAT_DATA_ROOT: process.env.PI_SPIKE_WECHAT_ROOT ?? "",
-      PI_WECHAT_KEYS_FILE:
-        process.env.PI_SPIKE_WECHAT_KEYS_FILE ?? process.env.PI_WECHAT_KEYS_FILE ?? "",
-      PI_WECHAT_IMAGE_KEYS_FILE:
-        process.env.PI_SPIKE_WECHAT_IMAGE_KEYS_FILE ??
-        process.env.PI_WECHAT_IMAGE_KEYS_FILE ??
-        "",
-      PI_WECHAT_REAL:
-        process.env.PI_SPIKE_WECHAT_REAL ?? process.env.PI_WECHAT_REAL ?? "",
-    },
-  });
-  spawned.on("message", (message: unknown) => {
-    const response = message as ServiceResponse;
-    if (!response || typeof response.id !== "number") return;
-    const entry = pending.get(response.id);
-    if (!entry) return;
-    pending.delete(response.id);
-    clearTimeout(entry.timer);
-    if (response.ok) {
-      entry.resolve(response.data);
-      return;
-    }
-    const error = new Error(response.error?.message ?? "wechat data service failed");
-    const code = response.error?.code;
-    entry.reject(Object.assign(error, { code, errorCode: code }));
-  });
-  spawned.on("exit", (code: number) => {
-    child = null;
-    rejectAll(new Error(`wechat data service exited with code ${code}`));
-  });
-  app.once("before-quit", () => {
-    child?.kill();
-    child = null;
-    rejectAll(new Error("wechat data service is shutting down"));
-  });
-  child = spawned;
-  return spawned;
-}
+/** The single supervisor shared with the connection controller and tools. */
+export const wechatServiceSupervisor = new WechatServiceSupervisor({
+  fork: forkServiceProcess,
+});
+
+app.once("before-quit", () => {
+  wechatServiceSupervisor.disconnect();
+});
 
 export function callWechatService<T>(
   method: string,
   params?: unknown,
   timeoutMs = 10000,
 ): Promise<T> {
-  let service: ReturnType<typeof utilityProcess.fork>;
-  try {
-    service = ensureService();
-  } catch (error) {
-    return Promise.reject(error);
-  }
-  const id = nextId++;
-  return new Promise<T>((resolve, reject) => {
-    const timer = setTimeout(() => {
-      pending.delete(id);
-      reject(new Error(`wechat data service timed out: ${method}`));
-    }, timeoutMs);
-    pending.set(id, {
-      resolve: resolve as (value: unknown) => void,
-      reject,
-      timer,
-    });
-    service.postMessage({ id, method, params });
-  });
+  return wechatServiceSupervisor.call<T>(method, params, timeoutMs);
 }
 
 export function wechatSessionsList(params?: unknown): Promise<unknown> {
@@ -123,18 +80,10 @@ export function wechatScopeStatus(): Promise<unknown> {
   return callWechatService("scope.status");
 }
 
-export function wechatReadFile(params?: unknown): Promise<unknown> {
-  return callWechatService("files.read", params);
-}
-
 export function wechatKeyStatus(): Promise<unknown> {
   return callWechatService("keys.status", undefined, 60000);
 }
 
 export function wechatMediaGet(params?: unknown): Promise<unknown> {
   return callWechatService("media.get", params, 60000);
-}
-
-export function wechatServiceHealth(): Promise<unknown> {
-  return callWechatService("health");
 }

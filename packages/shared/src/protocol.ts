@@ -88,15 +88,25 @@ export const IPC = {
     appQuit: "pi-desktop/app/quit",
     /** Installed system font families, resolved by Electron main. */
     systemFontsList: "pi-desktop/app/systemFonts",
-    /** P0 spike: fixture WeChat data through the dedicated data service. */
+    /**
+     * Retained WeChat data channels: typed and sender-asserted, used by P1-B
+     * surfaces and tests. P1-A's Settings page uses only the connection
+     * channels; the agent path goes through `wechat.execute`.
+     */
     wechatSessionsList: "pi-desktop/wechat/sessions.list",
     wechatMessagesList: "pi-desktop/wechat/messages.list",
     wechatScopeStatus: "pi-desktop/wechat/scope.status",
-    wechatReadFile: "pi-desktop/wechat/files.read",
     wechatKeyStatus: "pi-desktop/wechat/keys.status",
     wechatMediaGet: "pi-desktop/wechat/media.get",
-    /** P0 spike: inspect and execute the built-in fixture plugin tool. */
-    wechatPluginToolProbe: "pi-desktop/wechat/pluginToolProbe",
+    /** P1-A: host-owned WeChat connection surface (all sender-asserted). */
+    wechatConnectionGet: "pi-desktop/wechat/connection.get",
+    wechatConnectionChooseRoot: "pi-desktop/wechat/connection.chooseRoot",
+    wechatConnectionImportKeyRing: "pi-desktop/wechat/connection.importKeyRing",
+    wechatConnectionImportImageKeys: "pi-desktop/wechat/connection.importImageKeys",
+    wechatConnectionConnect: "pi-desktop/wechat/connection.connect",
+    wechatConnectionCancel: "pi-desktop/wechat/connection.cancel",
+    wechatConnectionDisconnect: "pi-desktop/wechat/connection.disconnect",
+    wechatConnectionStatus: "pi-desktop/wechat/connection.status",
     updatesGetState: "pi-desktop/updates/getState",
     updatesCheck: "pi-desktop/updates/check",
     updatesDownload: "pi-desktop/updates/download",

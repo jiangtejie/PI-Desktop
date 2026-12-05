@@ -225,6 +225,8 @@ identify the platform validation still needed.
 | Acceptance | Scenarios |
 |---|---|
 | B / Quality — Model limit presets and list layout | E2E-MODELS-list-layout |
+| C / E / Security — WeChat model tool dispatch | E2E-WECHAT-model-tool-dispatch |
+| E / F / Security — WeChat real-account tools | E2E-WECHAT-real-account-tools |
 | C / E / Security / Quality — Gemini work setup | E2E-LIVE-VOICE-gemini-work-schema |
 | C / Quality — Continue after malformed tool output | E2E-RUNTIME-malformed-tool-call-continue-recovery |
 | B / Security / Quality — Optional provider client certificate requests | E2E-PROVIDER-optional-client-certificate |

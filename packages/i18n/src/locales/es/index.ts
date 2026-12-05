@@ -1059,6 +1059,8 @@ export const es = {
     "gotIt": "Entendido",
   },
   "settings": {
+    "wechat": "WeChat",
+    "wechatSubtitle": "Acceso de solo lectura a los datos de WeChat de este equipo Windows para las herramientas de WeChat de PI.",
     "startupGuide": "Guía de inicio",
     "startupGuideDesc": "Vuelve a ver las indicaciones de configuración del modelo y del atajo del lanzador de plugins.",
     "openStartupGuide": "Abrir guía",
@@ -1270,7 +1272,8 @@ sklm: {
       "sync": "Sincronización en la nube",
       "remoteHosts": "Hosts remotos",
       "info": "Información",
-      "voice": "Voz"
+      "voice": "Voz",
+      "wechat": "WeChat"
     },
     "configSync": {
       title: "Cloud sync",
@@ -3295,6 +3298,85 @@ sklm: {
     readiness: { disabled: "Proveedor desactivado", "missing-provider": "Proveedor no disponible", "missing-credentials": "Faltan credenciales", "wrong-auth-kind": "Autenticación no compatible", "unsupported-adapter": "Adaptador no compatible", "invalid-settings": "Configuración no válida" },
     openPanel: "Abrir controles de voz", start: "Iniciar voz en tiempo real", end: "Finalizar llamada", mute: "Silenciar micrófono", unmute: "Activar micrófono", resumePlayback: "Reanudar sonido", errorGeneric: "La voz en tiempo real se detuvo. Revisa el proveedor e inténtalo de nuevo.", noProvider: "Elige un proveedor compatible en Ajustes → Voz.", enableInSettings: "Activa la voz en tiempo real en Ajustes → Voz.",
     phase: { idle: "Desactivado", preparing: "Preparando", "acquiring-mic": "Esperando el micrófono", negotiating: "Negociando", connecting: "Conectando…", connected: "Conectado", reconnecting: "Reconectando", closing: "Finalizando…", ended: "Finalizado", failed: "Detenido" },
+  },
+  "wechat": {
+    "consent": {
+      "title": "Conectar datos de WeChat",
+      "message": "¿Permitir que PI lea los datos de esta cuenta de WeChat?",
+      "detail": "El acceso es local y de solo lectura.\n\nEl contenido de los mensajes relacionados puede entrar en las transcripciones de PI y enviarse al proveedor de IA que hayas configurado.\n\nEl servicio de datos de WeChat no envía mensajes de WeChat ni realiza solicitudes de red.",
+      "deny": "Cancelar",
+      "allow": "Permitir y conectar"
+    },
+    "picker": {
+      "chooseRoot": "Selecciona la carpeta de datos de la cuenta de WeChat",
+      "keyRing": "Selecciona el archivo JSON del anillo de claves de WeChat",
+      "imageKeys": "Selecciona el archivo JSON de claves de imagen de WeChat",
+      "jsonFiles": "Archivos JSON"
+    },
+    "status": {
+      "disconnected": "Sin conexión",
+      "verifying": "Verificando…",
+      "connected": "Conectado",
+      "error": "Requiere atención",
+      "unsupported": "No compatible"
+    },
+    "connection": {
+      "title": "Conexión con WeChat",
+      "state": "Estado de conexión",
+      "stateDescription": "El servicio de datos de WeChat lee una carpeta de cuenta local sin modificarla.",
+      "dataRoot": "Carpeta de datos",
+      "chooseRoot": "Elegir carpeta",
+      "changeRoot": "Cambiar carpeta",
+      "keyRing": "Anillo de claves",
+      "keyRingImported": "Importado ({{count}} claves, v{{version}})",
+      "keyRingMissing": "Sin importar",
+      "importKeyRing": "Importar anillo de claves",
+      "imageKeys": "Claves de imagen",
+      "imageKeysImported": "Importadas",
+      "imageKeysMissing": "Sin importar",
+      "importImageKeys": "Importar claves de imagen",
+      "connect": "Conectar WeChat",
+      "connectHint": "PI solo lee la carpeta elegida. Las claves se quedan en este equipo.",
+      "cancel": "Cancelar",
+      "refresh": "Actualizar",
+      "replaceKeys": "Reemplazar claves",
+      "replaceKeptLive": "La conexión actual sigue activa hasta que se verifiquen las nuevas claves.",
+      "disconnect": "Desconectar",
+      "disconnectConfirm": "¿Desconectar WeChat? Las claves guardadas se eliminan de este equipo.",
+      "verifyingDetail": "Comprobando la carpeta y las claves elegidas. Puede tardar un momento.",
+      "coverage": "Cobertura de claves",
+      "coverageValue": "{{matched}} / {{total}} claves",
+      "coverageWarning": "Faltan algunas claves de base de datos o no son válidas, así que parte de los datos puede no estar disponible.",
+      "layerPassphrase": "Frase de paso y claves de base de datos",
+      "layerDbKeys": "Claves de base de datos",
+      "layerNone": "Sin claves de base de datos",
+      "imageKeyStatus": "Claves de imagen",
+      "fileFallbackWarning": "Las claves se guardan en un archivo cifrado local, no en un llavero del sistema (file_fallback).",
+      "consentLabel": "Entiendo este acceso y doy mi consentimiento",
+      "consentNative": "Al conectar seguirá apareciendo un diálogo de confirmación; cancelarlo deniega el acceso.",
+    },
+    "error": {
+      "title": "La conexión con WeChat requiere atención",
+      "retry": "Reintentar",
+      "unknown": "La conexión no se completó. Inténtalo de nuevo.",
+      "WECHAT_NOT_CONNECTED": "WeChat no está conectado. Elige una carpeta y las claves, y luego conecta.",
+      "WECHAT_KEY_INVALID": "Las claves no coinciden con las bases de datos de esta cuenta. Importa un anillo de claves creado para esta cuenta de WeChat.",
+      "WECHAT_KEY_PARTIAL": "Solo se pudieron descifrar algunas bases de datos. Importa un anillo de claves completo e inténtalo de nuevo.",
+      "WECHAT_DB_UNSUPPORTED": "El servicio de datos de solo lectura no admite esta versión de WeChat.",
+      "WECHAT_DB_BUSY": "WeChat está usando la base de datos ahora mismo. Cierra WeChat e inténtalo de nuevo.",
+      "WECHAT_MEDIA_UNAVAILABLE": "Ese elemento multimedia ya no está disponible. Vuelve a listar los mensajes e inténtalo de nuevo.",
+      "WECHAT_MEDIA_UNSUPPORTED": "Este tipo de archivo no es compatible y no se entrega.",
+      "WECHAT_IMAGE_KEY_REQUIRED": "Las imágenes requieren claves de imagen. Importa las claves de imagen y vuelve a conectar.",
+      "WECHAT_PERMISSION_DENIED": "No se concedió el acceso. Vuelve a conectar y permite el diálogo de confirmación.",
+      "WECHAT_SECRET_UNAVAILABLE": "No se pueden leer las claves guardadas. Vuelve a importar el anillo de claves.",
+      "WECHAT_RESTARTING": "El servicio de datos de WeChat se está reiniciando. Reintenta en un momento.",
+      "WECHAT_TIMEOUT": "El servicio de datos de WeChat no respondió a tiempo. Reintenta.",
+      "WECHAT_CONNECTION_INVALID": "El registro de conexión o el archivo importado no es válido. Elige la carpeta y las claves de nuevo.",
+      "WECHAT_UNSUPPORTED": "El acceso a los datos de WeChat solo está disponible en Windows."
+    },
+    "unsupported": {
+      "detail": "El acceso a los datos de WeChat solo está disponible en Windows. Este equipo no puede conectar una cuenta."
+    }
   },
   "errors": {
     COMPOSER_MCP_UNAVAILABLE: "El servidor MCP seleccionado está desconectado o no está disponible en este proyecto. Vuelve a conectarlo y seleccionarlo.",

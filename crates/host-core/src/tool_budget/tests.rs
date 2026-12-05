@@ -514,3 +514,19 @@ async fn an_abandoned_hold_releases_waiting_calls() {
     drop(admitted(late.as_mut()));
     drop(running);
 }
+
+/// Native WeChat tools are bounded reads, not plugin executions: they must
+/// consume read capacity so a media call cannot crowd out unrelated reads
+/// (ADR 0349). The class is by name, so every future `wechat_*` tool inherits
+/// it without a second mapping.
+#[test]
+fn wechat_tools_use_the_read_budget() {
+    assert_eq!(
+        super::ToolClass::from_name("wechat_list_sessions"),
+        super::ToolClass::Read
+    );
+    assert_eq!(
+        super::ToolClass::from_name("wechat_get_media"),
+        super::ToolClass::Read
+    );
+}

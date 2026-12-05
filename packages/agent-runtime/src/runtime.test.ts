@@ -3746,6 +3746,74 @@ describe("DesktopAgentRuntime configuration matching", () => {
     await runtime.dispose();
   });
 
+  // WeChat reads are read-only as well, but their host round trip may wait on
+  // a data service that is still settling: Stop must not hold the turn open.
+  it("ends the turn when a stop lands while a WeChat read is still running", async () => {
+    let finishExecution!: (value: { ok: boolean; content: unknown }) => void;
+    const execution = new Promise<{ ok: boolean; content: unknown }>((resolve) => {
+      finishExecution = resolve;
+    });
+    const host = {
+      call: vi.fn((method: string) =>
+        method === "tools.execute"
+          ? execution
+          : method === "tools.abort"
+            ? Promise.resolve({ ok: true, found: true })
+            : Promise.resolve({ ok: true, content: "done" }),
+      ),
+      onNotification: vi.fn(() => () => undefined),
+    };
+    const runtime = createRuntime({ host });
+    const listSessions = runtimeTool(runtime, "wechat_list_sessions");
+    const controller = new AbortController();
+    const pending = listSessions.execute("wechat-stop", { limit: 2 }, controller.signal);
+    await new Promise<void>((resolve) => setImmediate(resolve));
+
+    controller.abort();
+
+    // The host call is still running; only this turn stops waiting.
+    await expect(pending).rejects.toMatchObject({ errorCode: "TOOL_ABORTED" });
+    expect(host.call).toHaveBeenCalledWith("tools.abort", {
+      sessionId: "session-1",
+      toolCallId: "wechat-stop",
+      toolName: "wechat_list_sessions",
+    });
+    // The orphaned call settling later must not resurface as an unhandled
+    // rejection or a second tool result.
+    finishExecution({ ok: true, content: "late result" });
+    await runtime.dispose();
+  });
+
+  it.each([
+    ["wechat_list_sessions", { limit: 2 }],
+    ["wechat_get_messages", { sessionId: "session-1" }],
+    ["wechat_get_media", { mediaId: "media-1" }],
+  ])("abandons the %s wait on stop", async (toolName, params) => {
+    const host = {
+      call: vi.fn((method: string) =>
+        method === "tools.execute"
+          ? new Promise<never>(() => undefined)
+          : Promise.resolve({ ok: true, content: "abort requested" }),
+      ),
+      onNotification: vi.fn(() => () => undefined),
+    };
+    const runtime = createRuntime({ host });
+    const tool = runtimeTool(runtime, toolName);
+    const controller = new AbortController();
+    const pending = tool.execute(`${toolName}-stop`, params, controller.signal);
+    await new Promise<void>((resolve) => setImmediate(resolve));
+
+    controller.abort();
+
+    await expect(pending).rejects.toMatchObject({ errorCode: "TOOL_ABORTED" });
+    expect(host.call).toHaveBeenCalledWith("tools.abort", {
+      sessionId: "session-1",
+      toolCallId: `${toolName}-stop`,
+      toolName,
+    });
+    await runtime.dispose();
+  });
+
   it("stops waiting for a Bash call that ignores tools.abort once the grace window closes", async () => {
     vi.useFakeTimers();
     try {
@@ -4332,6 +4400,10 @@ describe("DesktopAgentRuntime deferred tool catalog", () => {
       "Write",
       "Glob",
       "Grep",
+      // Fixed, not ToolSearch-deferred: the native WeChat read family (ADR 0349).
+      "wechat_list_sessions",
+      "wechat_get_messages",
+      "wechat_get_media",
       "asktool",
       "Skill",
       // Goal runs as a staged mode the user selects; EnterGoalMode is gone.
@@ -4747,6 +4819,51 @@ describe("DesktopAgentRuntime mode and tool composition", () => {
       .rejects.toThrow("not allowed in goal mode");
 
     await runtime.dispose();
+  });
+
+  it("declares the two WeChat reads in Plan/Goal and all three in Agent", async () => {
+    // Host-core lists the native WeChat family regardless of connection state
+    // (ADR 0349). The declarations are fixed, so presence here without any
+    // ToolSearch activation is what makes them non-deferred; the contract
+    // modes keep only the low-risk reads and deny get_media.
+    type WireTool = {
+      name: string;
+      parameters?: { required?: unknown; properties?: Record<string, unknown> };
+    };
+    const wireTools = (runtime: DesktopAgentRuntime): WireTool[] => {
+      const internal = runtime as unknown as { agent: { state: { tools: AgentTool[] } } };
+      return internal.agent.state.tools.map(
+        (tool) => toToolDeclaration(tool as never) as unknown as WireTool,
+      );
+    };
+    const wechatNames = (runtime: DesktopAgentRuntime) =>
+      wireTools(runtime).map((tool) => tool.name).filter((name) => name.startsWith("wechat_"));
+
+    const agentRuntime = createRuntime();
+    expect(wechatNames(agentRuntime)).toEqual([
+      "wechat_list_sessions",
+      "wechat_get_messages",
+      "wechat_get_media",
+    ]);
+    const declared = new Map(wireTools(agentRuntime).map((tool) => [tool.name, tool]));
+    expect(declared.get("wechat_list_sessions")?.parameters?.properties).toHaveProperty("limit");
+    expect(declared.get("wechat_get_messages")?.parameters).toMatchObject({
+      required: ["sessionId"],
+    });
+    expect(declared.get("wechat_get_media")?.parameters).toMatchObject({
+      required: ["mediaId"],
+      properties: { mediaId: expect.objectContaining({ minLength: 1 }) },
+    });
+    await agentRuntime.dispose();
+
+    for (const mode of ["plan", "goal"] as const) {
+      const contractRuntime = createRuntime({ mode });
+      expect(wechatNames(contractRuntime)).toEqual([
+        "wechat_list_sessions",
+        "wechat_get_messages",
+      ]);
+      await contractRuntime.dispose();
+    }
   });
 });
 

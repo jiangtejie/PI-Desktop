@@ -1,0 +1,582 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { createHandler } from "./handler.cjs";
+
+const KEY_HEX = "0123456789abcdef".repeat(4);
+const DATA_ROOT = "/tmp/wechat-account";
+const TOOL_TEXT_CAP_BYTES = 64 * 1024;
+const TOOL_TITLE_MAX = 200;
+const TOOL_MESSAGE_TEXT_MAX = 2000;
+
+function fakeReal(overrides = {}) {
+  const calls = { configure: [], init: 0, status: 0 };
+  const instance = {
+    configure(payload) {
+      calls.configure.push(payload);
+    },
+    init() {
+      calls.init += 1;
+      return { dbStoragePath: `${DATA_ROOT}/db_storage` };
+    },
+    status() {
+      calls.status += 1;
+      return {
+        mode: "real",
+        configured: true,
+        keyRingVersion: 2,
+        coverage: { layer: "db-keys", matched: 2, total: 2 },
+      };
+    },
+    ...overrides,
+  };
+  return { instance, calls };
+}
+
+function connectionPayload(extra = {}) {
+  return {
+    dataRoot: DATA_ROOT,
+    keyRing: { version: 2, passphrase: KEY_HEX, keys: { "session/session.db": KEY_HEX } },
+    ...extra,
+  };
+}
+
+test("starts idle and refuses data before connect", async () => {
+  const handler = createHandler();
+  const result = await handler.handle({ method: "sessions.list", params: {} });
+  assert.equal(result.ok, false);
+  assert.equal(result.error.code, "WECHAT_NOT_CONNECTED");
+});
+
+test("health reports the wechat-data service identity", async () => {
+  const handler = createHandler();
+  const idle = await handler.handle({ method: "health", params: {} });
+  assert.equal(idle.ok, true);
+  assert.equal(idle.data.service, "wechat-data");
+  assert.equal(idle.data.mode, "none");
+  assert.equal(idle.data.configured, false);
+
+  await handler.handle({ method: "connection.connect", params: { fixture: true } });
+  const fixture = await handler.handle({ method: "health", params: {} });
+  assert.equal(fixture.data.service, "wechat-data");
+  assert.equal(fixture.data.mode, "fixture");
+  assert.equal(fixture.data.sessions, 3);
+});
+
+test("connects fixture data only when explicitly asked", async () => {
+  const handler = createHandler();
+  const connected = await handler.handle({
+    method: "connection.connect",
+    params: { fixture: true },
+  });
+  assert.equal(connected.ok, true);
+  const sessions = await handler.handle({ method: "sessions.list", params: { limit: 10 } });
+  assert.equal(sessions.ok, true);
+  assert.equal(sessions.data.sessions.length, 3);
+  await handler.handle({ method: "connection.disconnect", params: {} });
+  const after = await handler.handle({ method: "sessions.list", params: {} });
+  assert.equal(after.error.code, "WECHAT_NOT_CONNECTED");
+});
+
+test("does not read key paths from the environment", async () => {
+  process.env.PI_WECHAT_KEYS_FILE = "C:\\should-not-be-read.json";
+  try {
+    const handler = createHandler();
+    const result = await handler.handle({ method: "connection.status", params: {} });
+    assert.equal(JSON.stringify(result).includes("should-not-be-read"), false);
+    assert.deepEqual(result.data, { mode: "none", configured: false });
+  } finally {
+    delete process.env.PI_WECHAT_KEYS_FILE;
+  }
+});
+
+test("accepts P0 passphrase-only and legacy flat key rings at the service boundary", async () => {
+  const rings = [
+    { keyRing: { version: 2, passphrase: KEY_HEX, keys: {} }, keys: {} },
+    { keyRing: { passphraseHex: KEY_HEX }, keys: {} },
+    {
+      keyRing: { "session/session.db": KEY_HEX, accountKey: KEY_HEX },
+      keys: { "session/session.db": KEY_HEX },
+    },
+  ];
+  for (const { keyRing, keys } of rings) {
+    const { instance, calls } = fakeReal();
+    const handler = createHandler({ realFactory: () => instance });
+    const connected = await handler.handle({
+      method: "connection.connect",
+      params: { dataRoot: DATA_ROOT, keyRing },
+    });
+    assert.equal(connected.ok, true, JSON.stringify(keyRing));
+    assert.equal(calls.init, 1);
+    assert.equal(JSON.stringify(connected).includes(KEY_HEX), false);
+    const normalized = calls.configure[0].keyRing;
+    assert.equal(normalized.version, keyRing.version ?? 1, JSON.stringify(keyRing));
+    assert.equal(normalized.passphrase, KEY_HEX, "aliases are canonicalized");
+    assert.equal(
+      Object.prototype.hasOwnProperty.call(normalized, "accountKey"),
+      false,
+      "alias fields never reach the adapter",
+    );
+    assert.deepEqual(normalized.keys, keys, JSON.stringify(keyRing));
+  }
+});
+
+test("rejects payloads outside the connection contract", async () => {
+  const handler = createHandler({
+    realFactory: () => {
+      throw new Error("the real adapter must not be created");
+    },
+  });
+  const keyRing = connectionPayload().keyRing;
+  const cases = [
+    undefined,
+    { dataRoot: "", keyRing },
+    { dataRoot: "x".repeat(32 * 1024 + 1), keyRing },
+    { dataRoot: DATA_ROOT, keyRing: { version: 3, keys: keyRing.keys } },
+    { dataRoot: DATA_ROOT, keyRing: { version: 1, keys: [] } },
+    { dataRoot: DATA_ROOT, keyRing: { version: 1, keys: {} } },
+    { dataRoot: DATA_ROOT, keyRing: { version: 2, passphrase: "not-hex", keys: {} } },
+    { dataRoot: DATA_ROOT, keyRing: { version: 1 } },
+    { dataRoot: DATA_ROOT, keyRing, imageKeys: { xorKey: "12", aesKey: "0123456789abcdef" } },
+    { dataRoot: DATA_ROOT, keyRing, imageKeys: { xorKey: 18, aesKey: "too-short" } },
+  ];
+  for (const params of cases) {
+    const result = await handler.handle({ method: "connection.connect", params });
+    assert.equal(result.ok, false, JSON.stringify(params));
+    assert.equal(result.error.code, "WECHAT_CONNECTION_INVALID", JSON.stringify(params));
+  }
+  const status = await handler.handle({ method: "connection.status", params: {} });
+  assert.deepEqual(status.data, { mode: "none", configured: false });
+});
+
+test("connects a real key ring in memory without echoing keys", async () => {
+  const { instance, calls } = fakeReal();
+  const handler = createHandler({ realFactory: () => instance });
+  const payload = connectionPayload({ imageKeys: { xorKey: 18, aesKey: "0123456789abcdef" } });
+  const connected = await handler.handle({ method: "connection.connect", params: payload });
+  assert.equal(connected.ok, true);
+  assert.deepEqual(calls.configure, [payload]);
+  assert.equal(calls.init, 1);
+  assert.equal(JSON.stringify(connected).includes(KEY_HEX), false);
+  const status = await handler.handle({ method: "connection.status", params: {} });
+  assert.deepEqual(status.data, {
+    mode: "real",
+    configured: true,
+    coverage: { layer: "db-keys", matched: 2, total: 2 },
+  });
+  assert.equal(JSON.stringify(status).includes(KEY_HEX), false);
+  const keys = await handler.handle({ method: "keys.status", params: {} });
+  assert.equal(keys.ok, true);
+  assert.equal(JSON.stringify(keys).includes(KEY_HEX), false);
+});
+
+function toolPayload(result) {
+  assert.equal(result.ok, true, JSON.stringify(result));
+  assert.equal(typeof result.data.text, "string");
+  return JSON.parse(result.data.text);
+}
+
+/** A real-shaped adapter: raw dbExplorer rows, no `preflight` (tools skip it). */
+function toolReal(overrides = {}) {
+  return fakeReal({
+    async listSessions(limit) {
+      return Array.from({ length: limit }, (_, index) => ({
+        会话: `session-${index}`,
+        显示名: `Session ${index}`,
+        sessionType: "private",
+        未读: index,
+        最后时间: index,
+      }));
+    },
+    async listMessages(_sessionId, limit) {
+      return Array.from({ length: limit }, (_, index) => ({
+        localId: index + 1,
+        serverId: String(index + 1),
+        sender: "peer",
+        localType: 1,
+        content: "x".repeat(10),
+        createTime: 1_796_000_000 + index,
+      }));
+    },
+    ...overrides,
+  });
+}
+
+async function connectedToolHandler(overrides = {}) {
+  const fake = toolReal(overrides);
+  const handler = createHandler({ realFactory: () => fake.instance });
+  const connected = await handler.handle({
+    method: "connection.connect",
+    params: connectionPayload(),
+  });
+  assert.equal(connected.ok, true, JSON.stringify(connected));
+  return { handler, calls: fake.calls };
+}
+
+test("tool methods fail closed before connect", async () => {
+  const handler = createHandler({
+    realFactory: () => {
+      throw new Error("the real adapter must not be created");
+    },
+  });
+  for (const method of ["tools.list_sessions", "tools.get_messages", "tools.get_media"]) {
+    const result = await handler.handle({
+      method,
+      params: { sessionId: "session-1", mediaId: "srv:1" },
+    });
+    assert.equal(result.ok, false, method);
+    assert.equal(result.error.code, "WECHAT_NOT_CONNECTED", method);
+  }
+});
+
+test("clamps session tool limits and truncates titles", async () => {
+  const { handler } = await connectedToolHandler({
+    async listSessions(limit) {
+      return Array.from({ length: limit }, (_, index) => ({
+        会话: `session-${index}`,
+        显示名: "s".repeat(TOOL_TITLE_MAX + 50),
+        sessionType: "private",
+        未读: index,
+        最后时间: index,
+      }));
+    },
+  });
+  const capped = toolPayload(
+    await handler.handle({ method: "tools.list_sessions", params: { limit: 500 } }),
+  );
+  assert.equal(capped.sessions.length, 100);
+  assert.equal(capped.sessions[0].title.length, TOOL_TITLE_MAX);
+  assert.equal(capped.truncated, true);
+  assert.equal(capped.deliveredCount, 100);
+  assert.deepEqual(capped.coverage, { layer: "db-keys", matched: 2, total: 2 });
+
+  const floor = toolPayload(
+    await handler.handle({ method: "tools.list_sessions", params: { limit: 0 } }),
+  );
+  assert.equal(floor.sessions.length, 1);
+
+  const short = await connectedToolHandler();
+  const fallback = toolPayload(
+    await short.handler.handle({ method: "tools.list_sessions", params: {} }),
+  );
+  assert.equal(fallback.sessions.length, 50);
+  assert.equal(fallback.truncated, false);
+  assert.equal(fallback.deliveredCount, undefined);
+
+  const wide = await connectedToolHandler({
+    async listSessions(limit) {
+      return Array.from({ length: limit }, (_, index) => ({
+        会话: `session-${index}`,
+        显示名: "通".repeat(TOOL_TITLE_MAX),
+        sessionType: "private",
+        未读: index,
+        最后时间: index,
+      }));
+    },
+  });
+  const bounded = await wide.handler.handle({
+    method: "tools.list_sessions",
+    params: { limit: 100 },
+  });
+  assert.equal(bounded.ok, true, JSON.stringify(bounded));
+  assert.ok(Buffer.byteLength(bounded.data.text, "utf8") <= TOOL_TEXT_CAP_BYTES);
+  const boundedPayload = JSON.parse(bounded.data.text);
+  assert.equal(boundedPayload.truncated, true);
+  assert.ok(boundedPayload.sessions.length < 100);
+  assert.equal(boundedPayload.sessions.length, boundedPayload.deliveredCount);
+});
+
+test("clamps message tool limits and truncates each message", async () => {
+  const { handler } = await connectedToolHandler({
+    async listMessages(_sessionId, limit) {
+      return Array.from({ length: limit }, (_, index) => ({
+        localId: index + 1,
+        serverId: String(index + 1),
+        sender: "peer",
+        localType: 1,
+        content: "x".repeat(10),
+        createTime: 1_796_000_000 + index,
+      }));
+    },
+  });
+  const capped = toolPayload(
+    await handler.handle({
+      method: "tools.get_messages",
+      params: { sessionId: "session-1", limit: 500 },
+    }),
+  );
+  assert.equal(capped.messages.length, 50);
+  assert.equal(capped.deliveredCount, 50);
+  assert.equal(capped.truncated, false);
+  assert.equal(capped.sessionId, "session-1");
+
+  const fallback = toolPayload(
+    await handler.handle({ method: "tools.get_messages", params: { sessionId: "session-1" } }),
+  );
+  assert.equal(fallback.messages.length, 20);
+
+  const floor = toolPayload(
+    await handler.handle({
+      method: "tools.get_messages",
+      params: { sessionId: "session-1", limit: 0 },
+    }),
+  );
+  assert.equal(floor.messages.length, 1);
+
+  const missing = await handler.handle({ method: "tools.get_messages", params: {} });
+  assert.equal(missing.ok, false);
+  assert.equal(missing.error.code, "INVALID_ARGUMENT");
+});
+
+test("caps tool text at 64 KiB with truncated and deliveredCount", async () => {
+  const { handler } = await connectedToolHandler({
+    async listMessages(_sessionId, limit) {
+      return Array.from({ length: limit }, (_, index) => ({
+        localId: index + 1,
+        serverId: String(index + 1),
+        sender: "peer",
+        localType: 1,
+        content: "x".repeat(4000),
+        createTime: index,
+      }));
+    },
+  });
+  const result = await handler.handle({
+    method: "tools.get_messages",
+    params: { sessionId: "session-1", limit: 100 },
+  });
+  assert.equal(result.ok, true, JSON.stringify(result));
+  assert.ok(Buffer.byteLength(result.data.text, "utf8") <= TOOL_TEXT_CAP_BYTES);
+  const payload = JSON.parse(result.data.text);
+  assert.equal(payload.truncated, true);
+  assert.ok(payload.deliveredCount < 50);
+  assert.equal(payload.messages.length, payload.deliveredCount);
+  for (const message of payload.messages) {
+    assert.equal(message.text.length, TOOL_MESSAGE_TEXT_MAX);
+  }
+});
+
+function mediaMessages() {
+  return [
+    { localId: 1, serverId: "1", sender: "peer", localType: 3, content: "", createTime: 1 },
+    { localId: 2, serverId: "2", sender: "peer", localType: 34, content: "", createTime: 2 },
+    { localId: 3, serverId: "3", sender: "peer", localType: 43, content: "", createTime: 3 },
+  ];
+}
+
+function recordingMedia(mediaCalls) {
+  return {
+    mediaImage(descriptor, options) {
+      mediaCalls.push({ kind: "image", serverId: descriptor.serverId, options });
+      return options?.delivery === "tool"
+        ? {
+            kind: "image",
+            mime: "image/jpeg",
+            bytes: 100,
+            delivered: "thumbnail",
+            image: { data: "abc", mimeType: "image/jpeg" },
+          }
+        : {
+            kind: "image",
+            mime: "image/jpeg",
+            bytes: 100,
+            dataUrl: "data:image/jpeg;base64,abc",
+          };
+    },
+    mediaVoice(descriptor, options) {
+      mediaCalls.push({ kind: "voice", serverId: descriptor.serverId, options });
+      return options?.delivery === "tool"
+        ? { kind: "voice", available: true, delivered: "metadata-only" }
+        : { kind: "voice", mime: "audio/wav", bytes: 100, dataUrl: "data:audio/wav;base64,abc" };
+    },
+  };
+}
+
+test("returns image thumbnails and voice metadata only", async () => {
+  const mediaCalls = [];
+  const { handler } = await connectedToolHandler({
+    async listMessages() {
+      return mediaMessages();
+    },
+    ...recordingMedia(mediaCalls),
+  });
+  const listed = toolPayload(
+    await handler.handle({
+      method: "tools.get_messages",
+      params: { sessionId: "session-1", limit: 10 },
+    }),
+  );
+  assert.deepEqual(listed.messages.map((message) => message.mediaId), [
+    "srv:1",
+    "srv:2",
+    "srv:3",
+  ]);
+  assert.deepEqual(listed.messages.map((message) => message.mediaKind), [
+    "image",
+    "voice",
+    "video",
+  ]);
+
+  const image = await handler.handle({ method: "tools.get_media", params: { mediaId: "srv:1" } });
+  assert.equal(image.ok, true, JSON.stringify(image));
+  assert.deepEqual(image.data.image, { data: "abc", mimeType: "image/jpeg" });
+  assert.equal(image.data.text.includes("data:"), false);
+  assert.equal(JSON.stringify(image.data).includes("dataUrl"), false);
+  assert.equal(JSON.parse(image.data.text).delivered, "thumbnail");
+  assert.deepEqual(mediaCalls[0], {
+    kind: "image",
+    serverId: "1",
+    options: { delivery: "tool" },
+  });
+
+  const voice = await handler.handle({ method: "tools.get_media", params: { mediaId: "srv:2" } });
+  assert.equal(voice.ok, true, JSON.stringify(voice));
+  assert.equal(voice.data.image, undefined);
+  assert.equal(voice.data.text.includes("data:"), false);
+  const voicePayload = JSON.parse(voice.data.text);
+  assert.equal(voicePayload.delivered, "metadata-only");
+  assert.equal(voicePayload.available, true);
+  assert.deepEqual(mediaCalls[1], {
+    kind: "voice",
+    serverId: "2",
+    options: { delivery: "tool" },
+  });
+
+  const video = await handler.handle({ method: "tools.get_media", params: { mediaId: "srv:3" } });
+  assert.equal(video.ok, false);
+  assert.equal(video.error.code, "WECHAT_MEDIA_UNSUPPORTED");
+  assert.equal(mediaCalls.length, 2);
+
+  const missing = await handler.handle({
+    method: "tools.get_media",
+    params: { mediaId: "srv:99" },
+  });
+  assert.equal(missing.ok, false);
+  assert.equal(missing.error.code, "WECHAT_MEDIA_UNAVAILABLE");
+
+  const missingId = await handler.handle({ method: "tools.get_media", params: {} });
+  assert.equal(missingId.ok, false);
+  assert.equal(missingId.error.code, "INVALID_ARGUMENT");
+
+  await handler.handle({ method: "connection.disconnect", params: {} });
+  const disconnected = await handler.handle({
+    method: "tools.get_media",
+    params: { mediaId: "srv:1" },
+  });
+  assert.equal(disconnected.error.code, "WECHAT_NOT_CONNECTED");
+
+  await handler.handle({ method: "connection.connect", params: connectionPayload() });
+  const stale = await handler.handle({ method: "tools.get_media", params: { mediaId: "srv:1" } });
+  assert.equal(stale.ok, false);
+  assert.equal(stale.error.code, "WECHAT_MEDIA_UNAVAILABLE");
+});
+
+test("maps tool adapter failures to stable codes without details", async () => {
+  const { handler } = await connectedToolHandler({
+    async listMessages() {
+      const error = new Error("raw sqlite detail");
+      error.code = "WECHAT_DB_BUSY";
+      throw error;
+    },
+  });
+  const result = await handler.handle({
+    method: "tools.get_messages",
+    params: { sessionId: "session-1" },
+  });
+  assert.equal(result.ok, false);
+  assert.equal(result.error.code, "WECHAT_DB_BUSY");
+  assert.equal(result.error.message, "WeChat data could not be read");
+  assert.equal(JSON.stringify(result).includes("raw sqlite detail"), false);
+
+  const { handler: mediaHandler } = await connectedToolHandler({
+    async listMessages() {
+      return [mediaMessages()[0]];
+    },
+    mediaImage() {
+      const error = new Error("image key detail");
+      error.code = "WECHAT_IMAGE_KEY_REQUIRED";
+      throw error;
+    },
+  });
+  await mediaHandler.handle({
+    method: "tools.get_messages",
+    params: { sessionId: "session-1", limit: 1 },
+  });
+  const media = await mediaHandler.handle({
+    method: "tools.get_media",
+    params: { mediaId: "srv:1" },
+  });
+  assert.equal(media.ok, false);
+  assert.equal(media.error.code, "WECHAT_IMAGE_KEY_REQUIRED");
+  assert.equal(media.error.message, "media could not be delivered");
+  assert.equal(JSON.stringify(media).includes("image key detail"), false);
+});
+
+test("keeps full delivery for the legacy media.get path", async () => {
+  const mediaCalls = [];
+  const { handler } = await connectedToolHandler({
+    async listMessages() {
+      return [mediaMessages()[0]];
+    },
+    ...recordingMedia(mediaCalls),
+  });
+  await handler.handle({
+    method: "tools.get_messages",
+    params: { sessionId: "session-1", limit: 10 },
+  });
+  const full = await handler.handle({ method: "media.get", params: { mediaId: "srv:1" } });
+  assert.equal(full.ok, true, JSON.stringify(full));
+  assert.equal(full.data.dataUrl, "data:image/jpeg;base64,abc");
+  assert.equal(mediaCalls.at(-1).options, undefined);
+});
+
+test("serves bounded tool payloads from the fixture harness", async () => {
+  const handler = createHandler();
+  await handler.handle({ method: "connection.connect", params: { fixture: true } });
+  const sessions = toolPayload(
+    await handler.handle({ method: "tools.list_sessions", params: {} }),
+  );
+  assert.equal(sessions.sessions.length, 3);
+  assert.equal(sessions.coverage, undefined);
+
+  const messages = toolPayload(
+    await handler.handle({
+      method: "tools.get_messages",
+      params: { sessionId: "group-product", limit: 2 },
+    }),
+  );
+  assert.equal(messages.messages.length, 2);
+  assert.equal(messages.deliveredCount, 2);
+  assert.ok(messages.messages[0].text.length <= TOOL_MESSAGE_TEXT_MAX);
+
+  const media = await handler.handle({
+    method: "tools.get_media",
+    params: { mediaId: "srv:1" },
+  });
+  assert.equal(media.ok, false);
+  assert.equal(media.error.code, "WECHAT_MEDIA_UNAVAILABLE");
+});
+
+test("resets to idle when the real connection cannot be verified", async () => {
+  const handler = createHandler({
+    realFactory: () => ({
+      configure() {},
+      init() {},
+      status() {
+        const error = new Error("keys are not verified");
+        error.code = "WECHAT_KEY_INVALID";
+        throw error;
+      },
+    }),
+  });
+  const failed = await handler.handle({
+    method: "connection.connect",
+    params: connectionPayload(),
+  });
+  assert.equal(failed.ok, false);
+  assert.equal(failed.error.code, "WECHAT_KEY_INVALID");
+  assert.equal(JSON.stringify(failed).includes(KEY_HEX), false);
+  const status = await handler.handle({ method: "connection.status", params: {} });
+  assert.deepEqual(status.data, { mode: "none", configured: false });
+  const sessions = await handler.handle({ method: "sessions.list", params: {} });
+  assert.equal(sessions.error.code, "WECHAT_NOT_CONNECTED");
+});

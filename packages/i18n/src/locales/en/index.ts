@@ -1070,6 +1070,9 @@ deleteRunningSessionBlocked: "Stop the running session before deleting it.",
     gotIt: "Got it",
   },
   settings: {
+    wechat: "WeChat",
+    wechatSubtitle:
+      "Read-only access to this Windows computer's WeChat data for PI's WeChat tools.",
     startupGuide: "Startup guide",
     startupGuideDesc: "Replay the model setup and plugin launcher shortcut tips.",
     openStartupGuide: "Open guide",
@@ -1280,6 +1283,7 @@ sklm: {
       remoteHosts: "Remote hosts",
       info: "Info",
       voice: "Voice",
+      wechat: "WeChat",
     },
     conversation: "Conversation",
     agentBehavior: "Agent behavior",
@@ -3434,6 +3438,105 @@ importConfirm: "Imported extensions run inside the agent process with the same a
       closing: "Ending…",
       ended: "Ended",
       failed: "Stopped",
+    },
+  },
+  /**
+   * WeChat connection copy. The Settings page and the Main native
+   * consent/picker dialogs resolve these same keys, so the two surfaces
+   * cannot drift (P1-A spec §4.2, §7).
+   */
+  wechat: {
+    consent: {
+      title: "Connect WeChat data",
+      message: "Allow PI to read this WeChat account's data?",
+      detail:
+        "Access is local and read-only.\n\nRelated message content may enter PI chat transcripts and be sent to the AI provider you configured.\n\nThe WeChat data service does not send WeChat messages and does not make network requests.",
+      deny: "Cancel",
+      allow: "Allow and connect",
+    },
+    picker: {
+      chooseRoot: "Select the WeChat account data folder",
+      keyRing: "Select the WeChat key-ring JSON file",
+      imageKeys: "Select the WeChat image-keys JSON file",
+      jsonFiles: "JSON files",
+    },
+    status: {
+      disconnected: "Not connected",
+      verifying: "Verifying…",
+      connected: "Connected",
+      error: "Needs attention",
+      unsupported: "Unsupported",
+    },
+    connection: {
+      title: "WeChat connection",
+      state: "Connection state",
+      stateDescription:
+        "The WeChat data service reads a local account folder without changing it.",
+      dataRoot: "Data folder",
+      chooseRoot: "Choose folder",
+      changeRoot: "Change folder",
+      keyRing: "Key ring",
+      keyRingImported: "Imported ({{count}} keys, v{{version}})",
+      keyRingMissing: "Not imported",
+      importKeyRing: "Import key ring",
+      imageKeys: "Image keys",
+      imageKeysImported: "Imported",
+      imageKeysMissing: "Not imported",
+      importImageKeys: "Import image keys",
+      connect: "Connect WeChat",
+      connectHint: "PI only reads the chosen folder. Keys stay on this computer.",
+      cancel: "Cancel",
+      refresh: "Refresh",
+      replaceKeys: "Replace keys",
+      replaceKeptLive:
+        "The current connection stays active until the new keys verify.",
+      disconnect: "Disconnect",
+      disconnectConfirm: "Disconnect WeChat? The stored keys are deleted from this computer.",
+      verifyingDetail: "Checking the chosen folder and keys. This can take a moment.",
+      coverage: "Key coverage",
+      coverageValue: "{{matched}} / {{total}} keys",
+      coverageWarning:
+        "Some database keys are missing or invalid, so part of the data may be unavailable.",
+      layerPassphrase: "Passphrase and database keys",
+      layerDbKeys: "Database keys",
+      layerNone: "No database keys",
+      imageKeyStatus: "Image keys",
+      fileFallbackWarning:
+        "Keys are stored in a local encrypted file, not an OS keychain (file_fallback).",
+      consentLabel: "I understand and consent to this access",
+      consentNative:
+        "A confirmation dialog still appears when you connect; canceling it denies access.",
+    },
+    error: {
+      title: "WeChat connection needs attention",
+      retry: "Retry",
+      unknown: "The connection did not finish. Try again.",
+      WECHAT_NOT_CONNECTED:
+        "WeChat is not connected. Choose a folder and keys, then connect.",
+      WECHAT_KEY_INVALID:
+        "The keys did not match this account's databases. Import a key ring created for this WeChat account.",
+      WECHAT_KEY_PARTIAL:
+        "Only some databases could be decrypted. Import a complete key ring and try again.",
+      WECHAT_DB_UNSUPPORTED:
+        "This WeChat version is not supported by the read-only data service.",
+      WECHAT_DB_BUSY: "WeChat is using the database right now. Close WeChat and try again.",
+      WECHAT_MEDIA_UNAVAILABLE:
+        "That media item is no longer available. List messages again and retry.",
+      WECHAT_MEDIA_UNSUPPORTED: "This media type is not supported and is not delivered.",
+      WECHAT_IMAGE_KEY_REQUIRED:
+        "Image keys are required for images. Import image keys and connect again.",
+      WECHAT_PERMISSION_DENIED:
+        "Access was not granted. Connect again and allow the confirmation dialog.",
+      WECHAT_SECRET_UNAVAILABLE: "The stored keys cannot be read. Import the key ring again.",
+      WECHAT_RESTARTING: "The WeChat data service is restarting. Retry in a moment.",
+      WECHAT_TIMEOUT: "The WeChat data service did not answer in time. Retry.",
+      WECHAT_CONNECTION_INVALID:
+        "The connection record or imported file is invalid. Choose the folder and keys again.",
+      WECHAT_UNSUPPORTED: "WeChat data access is only available on Windows.",
+    },
+    unsupported: {
+      detail:
+        "WeChat data access is only available on Windows. This computer cannot connect an account.",
     },
   },
   errors: {

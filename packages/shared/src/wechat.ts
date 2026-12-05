@@ -1,4 +1,14 @@
-/** P0 spike contracts for the fixture WeChat data service. */
+/**
+ * P1-A WeChat data-path contracts (ADR 0349).
+ *
+ * Shared by host-core's native WeChat tool family, the Electron Main
+ * connection controller and tools executor, and the Settings -> WeChat
+ * renderer. Key material never crosses this surface: the Settings renderer
+ * receives connection status and metadata only (key counts, versions, and
+ * coverage). Bounded message text is confined to the model-facing tool
+ * payload described in the P1-A data-path spec; no key value is returned to
+ * the renderer or the model.
+ */
 
 export type WechatSessionKind = "group" | "direct" | "official";
 
@@ -65,4 +75,60 @@ export type WechatMessagePage = {
   messages: WechatMessageSummary[];
   coverage?: WechatKeyCoverage;
   nextCursor: string | null;
+};
+
+/** P1-A: host-owned connection surface, independent of the P0 spike channels. */
+
+export type WechatConnectionState =
+  | "disconnected"
+  | "verifying"
+  | "connected"
+  | "error";
+
+export type WechatConnectionConfig = {
+  version: 1;
+  dataRoot: string;
+  consentedAt: string;
+  keyRingSecretRef: string;
+  imageKeysSecretRef: string | null;
+  secretBackend: "file_fallback";
+};
+
+export type WechatKeyImportMeta = {
+  version: number;
+  keyCount: number;
+};
+
+export type WechatToolName =
+  | "wechat_list_sessions"
+  | "wechat_get_messages"
+  | "wechat_get_media";
+
+export type WechatToolErrorCode =
+  | "WECHAT_NOT_CONNECTED"
+  | "WECHAT_KEY_INVALID"
+  | "WECHAT_KEY_PARTIAL"
+  | "WECHAT_DB_UNSUPPORTED"
+  | "WECHAT_DB_BUSY"
+  | "WECHAT_MEDIA_UNAVAILABLE"
+  | "WECHAT_MEDIA_UNSUPPORTED"
+  | "WECHAT_IMAGE_KEY_REQUIRED"
+  | "WECHAT_PERMISSION_DENIED"
+  | "WECHAT_SECRET_UNAVAILABLE"
+  | "WECHAT_RESTARTING"
+  | "WECHAT_TIMEOUT"
+  | "WECHAT_CONNECTION_INVALID"
+  | "WECHAT_UNSUPPORTED";
+
+export type WechatConnectionStatus = {
+  state: WechatConnectionState;
+  configured: boolean;
+  platformSupported: boolean;
+  dataRoot?: string;
+  consentedAt?: string;
+  keyRingVersion?: number;
+  coverage?: WechatKeyCoverage;
+  hasImageKeys?: boolean;
+  secretBackend?: "file_fallback";
+  errorCode?: WechatToolErrorCode;
 };

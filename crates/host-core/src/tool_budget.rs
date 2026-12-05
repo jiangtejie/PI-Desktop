@@ -34,6 +34,9 @@ impl ToolClass {
     fn from_name(tool_name: &str) -> Self {
         match tool_name {
             "Read" | "Glob" | "Grep" => Self::Read,
+            // Native WeChat tools are bounded local-data reads, not plugin
+            // executions: they consume read capacity (ADR 0349).
+            name if name.starts_with("wechat_") => Self::Read,
             "Write" | "Edit" => Self::Mutation,
             "Bash" => Self::Shell,
             _ => Self::Plugin,

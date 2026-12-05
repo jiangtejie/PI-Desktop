@@ -1060,6 +1060,8 @@ export const de = {
     "gotIt": "Verstanden",
   },
   "settings": {
+    "wechat": "WeChat",
+    "wechatSubtitle": "Schreibgeschützter Zugriff auf die WeChat-Daten dieses Windows-Computers für die WeChat-Werkzeuge von PI.",
     "startupGuide": "Einführung",
     "startupGuideDesc": "Tipps zur Modelleinrichtung und zum Tastenkürzel des Plugin-Starters erneut ansehen.",
     "openStartupGuide": "Einführung öffnen",
@@ -1271,7 +1273,8 @@ sklm: {
       "sync": "Cloud-Synchronisierung",
       "remoteHosts": "Remote-Hosts",
       "info": "Informationen",
-      "voice": "Sprache"
+      "voice": "Sprache",
+      "wechat": "WeChat"
     },
     "configSync": {
       title: "Cloud sync",
@@ -3298,6 +3301,85 @@ sklm: {
     readiness: { disabled: "Anbieter deaktiviert", "missing-provider": "Anbieter nicht verfügbar", "missing-credentials": "Zugangsdaten fehlen", "wrong-auth-kind": "Authentifizierung nicht unterstützt", "unsupported-adapter": "Adapter nicht unterstützt", "invalid-settings": "Ungültige Einstellungen" },
     openPanel: "Live-Sprache öffnen", start: "Live-Sprache starten", end: "Anruf beenden", mute: "Mikrofon stummschalten", unmute: "Mikrofon aktivieren", resumePlayback: "Ton fortsetzen", errorGeneric: "Live-Sprache wurde beendet. Prüfe den Anbieter und versuche es erneut.", microphoneDenied: "Erlaube den Mikrofonzugriff in Browser- und Systemeinstellungen und versuche es erneut.", microphoneUnavailable: "Kein verwendbares Mikrofon gefunden. Prüfe das ausgewählte Gerät und seine Verbindung.", microphoneBusy: "Das Mikrofon wird von einer anderen Aufnahme verwendet. Beende sie, bevor du Live-Sprache startest.", noProvider: "Wähle unter Einstellungen → Sprache einen unterstützten Anbieter.", enableInSettings: "Aktiviere Live-Sprache unter Einstellungen → Sprache.",
     phase: { idle: "Aus", preparing: "Wird vorbereitet", "acquiring-mic": "Warte auf Mikrofon", negotiating: "Aushandlung", connecting: "Verbindung wird hergestellt…", connected: "Verbunden", reconnecting: "Verbindung wird wiederhergestellt", closing: "Wird beendet…", ended: "Beendet", failed: "Gestoppt" },
+  },
+  "wechat": {
+    "consent": {
+      "title": "WeChat-Daten verbinden",
+      "message": "Darf PI die Daten dieses WeChat-Kontos lesen?",
+      "detail": "Der Zugriff erfolgt lokal und schreibgeschützt.\n\nZugehörige Nachrichteninhalte können in PI-Gesprächsprotokolle gelangen und an den von dir konfigurierten KI-Anbieter gesendet werden.\n\nDer WeChat-Datendienst sendet keine WeChat-Nachrichten und stellt keine Netzwerkanfragen.",
+      "deny": "Abbrechen",
+      "allow": "Erlauben und verbinden"
+    },
+    "picker": {
+      "chooseRoot": "Datenordner des WeChat-Kontos auswählen",
+      "keyRing": "WeChat-Schlüsselring als JSON-Datei auswählen",
+      "imageKeys": "WeChat-Bildschlüssel als JSON-Datei auswählen",
+      "jsonFiles": "JSON-Dateien"
+    },
+    "status": {
+      "disconnected": "Nicht verbunden",
+      "verifying": "Wird geprüft…",
+      "connected": "Verbunden",
+      "error": "Handlungsbedarf",
+      "unsupported": "Nicht unterstützt"
+    },
+    "connection": {
+      "title": "WeChat-Verbindung",
+      "state": "Verbindungsstatus",
+      "stateDescription": "Der WeChat-Datendienst liest einen lokalen Kontoordner, ohne ihn zu verändern.",
+      "dataRoot": "Datenordner",
+      "chooseRoot": "Ordner auswählen",
+      "changeRoot": "Ordner ändern",
+      "keyRing": "Schlüsselring",
+      "keyRingImported": "Importiert ({{count}} Schlüssel, v{{version}})",
+      "keyRingMissing": "Nicht importiert",
+      "importKeyRing": "Schlüsselring importieren",
+      "imageKeys": "Bildschlüssel",
+      "imageKeysImported": "Importiert",
+      "imageKeysMissing": "Nicht importiert",
+      "importImageKeys": "Bildschlüssel importieren",
+      "connect": "WeChat verbinden",
+      "connectHint": "PI liest nur den gewählten Ordner. Schlüssel bleiben auf diesem Computer.",
+      "cancel": "Abbrechen",
+      "refresh": "Aktualisieren",
+      "replaceKeys": "Schlüssel ersetzen",
+      "replaceKeptLive": "Die aktuelle Verbindung bleibt aktiv, bis die neuen Schlüssel geprüft sind.",
+      "disconnect": "Trennen",
+      "disconnectConfirm": "WeChat trennen? Die gespeicherten Schlüssel werden von diesem Computer gelöscht.",
+      "verifyingDetail": "Der gewählte Ordner und die Schlüssel werden geprüft. Das kann einen Moment dauern.",
+      "coverage": "Schlüsselabdeckung",
+      "coverageValue": "{{matched}} / {{total}} Schlüssel",
+      "coverageWarning": "Einige Datenbankschlüssel fehlen oder sind ungültig, daher sind Teile der Daten möglicherweise nicht verfügbar.",
+      "layerPassphrase": "Passphrase und Datenbankschlüssel",
+      "layerDbKeys": "Datenbankschlüssel",
+      "layerNone": "Keine Datenbankschlüssel",
+      "imageKeyStatus": "Bildschlüssel",
+      "fileFallbackWarning": "Schlüssel liegen in einer lokalen verschlüsselten Datei, nicht in einem Systemschlüsselbund (file_fallback).",
+      "consentLabel": "Ich verstehe den Zugriff und stimme zu",
+      "consentNative": "Beim Verbinden erscheint weiterhin ein Bestätigungsdialog; sein Abbrechen verweigert den Zugriff.",
+    },
+    "error": {
+      "title": "WeChat-Verbindung erfordert Aufmerksamkeit",
+      "retry": "Erneut versuchen",
+      "unknown": "Die Verbindung wurde nicht abgeschlossen. Versuche es erneut.",
+      "WECHAT_NOT_CONNECTED": "WeChat ist nicht verbunden. Wähle Ordner und Schlüssel und verbinde dann.",
+      "WECHAT_KEY_INVALID": "Die Schlüssel passen nicht zu den Datenbanken dieses Kontos. Importiere einen Schlüsselring für dieses WeChat-Konto.",
+      "WECHAT_KEY_PARTIAL": "Nur einige Datenbanken konnten entschlüsselt werden. Importiere einen vollständigen Schlüsselring und versuche es erneut.",
+      "WECHAT_DB_UNSUPPORTED": "Diese WeChat-Version wird vom schreibgeschützten Datendienst nicht unterstützt.",
+      "WECHAT_DB_BUSY": "WeChat verwendet die Datenbank gerade. Schließe WeChat und versuche es erneut.",
+      "WECHAT_MEDIA_UNAVAILABLE": "Dieses Medium ist nicht mehr verfügbar. Liste die Nachrichten erneut auf und versuche es noch einmal.",
+      "WECHAT_MEDIA_UNSUPPORTED": "Dieser Medientyp wird nicht unterstützt und nicht geliefert.",
+      "WECHAT_IMAGE_KEY_REQUIRED": "Für Bilder sind Bildschlüssel erforderlich. Importiere Bildschlüssel und verbinde erneut.",
+      "WECHAT_PERMISSION_DENIED": "Der Zugriff wurde nicht erteilt. Verbinde erneut und erlaube den Bestätigungsdialog.",
+      "WECHAT_SECRET_UNAVAILABLE": "Die gespeicherten Schlüssel sind nicht lesbar. Importiere den Schlüsselring erneut.",
+      "WECHAT_RESTARTING": "Der WeChat-Datendienst startet neu. Versuche es gleich noch einmal.",
+      "WECHAT_TIMEOUT": "Der WeChat-Datendienst hat nicht rechtzeitig geantwortet. Versuche es erneut.",
+      "WECHAT_CONNECTION_INVALID": "Der Verbindungsdatensatz oder die importierte Datei ist ungültig. Wähle Ordner und Schlüssel erneut.",
+      "WECHAT_UNSUPPORTED": "Der WeChat-Datenzugriff ist nur unter Windows verfügbar."
+    },
+    "unsupported": {
+      "detail": "Der WeChat-Datenzugriff ist nur unter Windows verfügbar. Dieser Computer kann kein Konto verbinden."
+    }
   },
   "errors": {
     COMPOSER_MCP_UNAVAILABLE: "Der ausgewählte MCP-Server ist getrennt oder in diesem Projekt nicht verfügbar. Verbinde ihn erneut und wähle ihn noch einmal aus.",

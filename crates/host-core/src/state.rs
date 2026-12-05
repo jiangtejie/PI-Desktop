@@ -53,10 +53,13 @@ pub struct AppState {
     pub shutting_down: bool,
     /// session_id -> toolName grants
     pub session_grants: HashMap<String, Vec<String>>,
-    /// executionId -> responder for plugin tool dispatches awaiting the
-    /// desktop runner (Electron main executes the plugin JS and resolves).
+    /// executionId -> responder for remote-workspace tool dispatches awaiting
+    /// `tools.remoteExecute`.
     pub remote_execs: HashMap<String, tokio::sync::oneshot::Sender<serde_json::Value>>,
-    pub plugin_execs: HashMap<String, tokio::sync::oneshot::Sender<serde_json::Value>>,
+    /// executionId -> responder for tool dispatches awaiting the desktop
+    /// runner: Electron main executes plugin/MCP tools and WeChat service calls
+    /// and answers through the matching `*.resolveExecution` RPC.
+    pub desktop_execs: HashMap<String, tokio::sync::oneshot::Sender<serde_json::Value>>,
     /// Rolling plugin session API brakes. These are intentionally process-local;
     /// a restart is already a natural rate-window boundary.
     pub plugin_import_rates: HashMap<String, Vec<Instant>>,
@@ -179,7 +182,7 @@ impl AppState {
             handshook: false,
             shutting_down: false,
             session_grants: HashMap::new(),
-            plugin_execs: HashMap::new(),
+            desktop_execs: HashMap::new(),
             remote_execs: HashMap::new(),
             plugin_import_rates: HashMap::new(),
             plugin_batch_import_rates: HashMap::new(),
@@ -454,7 +457,7 @@ impl AppState {
         self.pending_permissions.clear();
 
         self.pending_bash_aborts.clear();
-        self.plugin_execs.clear();
+        self.desktop_execs.clear();
         self.remote_execs.clear();
     }
 

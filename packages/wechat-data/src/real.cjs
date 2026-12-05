@@ -1,11 +1,13 @@
 const fs = require("node:fs");
 const path = require("node:path");
+const { normalizeKeyRing } = require("./key-ring.cjs");
 
 /**
  * Adapter around the vendored MIT `wdecode` reader (see ../vendor/wx-decode).
- * It loads a local key ring once, verifies every database's page-1 HMAC, and
- * exposes session/message reads against the user-selected `db_storage`.
- * Read-only; keys never leave this process or enter logs.
+ * It receives the key ring and image keys in memory from `connection.connect`,
+ * verifies every database's page-1 HMAC, and exposes session/message reads
+ * against the user-selected `db_storage`. Read-only; keys never leave this
+ * process, are never written to disk, and never enter logs.
  */
 const vendorDist = path.join(__dirname, "../vendor/wx-decode/dist");
 const dbKeys = require(path.join(vendorDist, "dbKeys.js"));
@@ -15,16 +17,12 @@ const dbExplorer = require(path.join(vendorDist, "dbExplorer.js"));
 const mediaIndex = require(path.join(vendorDist, "mediaIndex.js"));
 const dat = require(path.join(vendorDist, "dat.js"));
 
-let loadedKeysFile = null;
-let loadedKeysSignature = null;
-let loadedKeysVersion = null;
 let cachedOptions = null;
 let cachedPreflight = null;
 let cachedPreflightSignature = null;
 let mediaIndexCache = null;
 let mediaIndexAccount = null;
-let loadedImageKeysFile = null;
-let loadedImageKeysSignature = null;
+let keyRingVersion = null;
 let imageKeys = null;
 
 function realError(code, message) {
@@ -62,54 +60,38 @@ function fileSignature(file) {
   }
 }
 
-function loadKeyFile(keysFile) {
-  const resolvedKeys = keysFile ? path.resolve(keysFile) : "";
-  if (!resolvedKeys || !fs.existsSync(resolvedKeys)) {
-    throw realError("WECHAT_KEY_INVALID", "key ring file was not found");
-  }
-  const stat = fs.statSync(resolvedKeys);
-  const signature = `${stat.size}:${stat.mtimeMs}`;
-  if (loadedKeysFile === resolvedKeys && loadedKeysSignature === signature) {
-    return;
-  }
-
-  let version = 1;
-  try {
-    version = Number(JSON.parse(fs.readFileSync(resolvedKeys, "utf8")).version ?? 1);
-  } catch {
-    throw realError("WECHAT_KEY_INVALID", "key ring could not be read");
-  }
-
+/** Apply the in-memory key ring; never write it to disk. */
+function configure({ dataRoot, keyRing, imageKeys: nextImageKeys } = {}) {
+  const dbStoragePath = resolveDbStorage(dataRoot);
+  // Accepts the P1-A envelope plus P0 passphrase-only rings and the legacy
+  // flat map; see key-ring.cjs. The canonical shape is what reaches dbKeys.
+  const ring = normalizeKeyRing(keyRing);
   dbKeys.resetKeyMap();
-  let count = 0;
-  try {
-    count = dbKeys.loadKeyMapFile(resolvedKeys);
-  } catch {
-    throw realError("WECHAT_KEY_INVALID", "key ring could not be loaded");
+  if (!ring) {
+    throw realError("WECHAT_KEY_INVALID", "key ring is invalid");
   }
-  if (!count) {
+  if (ring.passphrase) {
+    dbKeys.setAccountPassphrase(ring.passphrase);
+  }
+  const count = dbKeys.registerKeyMap(ring.keys);
+  if (!count && !ring.passphrase) {
     throw realError("WECHAT_KEY_INVALID", "key ring is empty");
   }
-
-  loadedKeysFile = resolvedKeys;
-  loadedKeysSignature = signature;
-  loadedKeysVersion = version;
+  cachedOptions = {
+    dbStoragePath,
+    keyHex: "",
+    myWxid: accountWxid(dbStoragePath),
+    useCache: true,
+  };
   cachedPreflight = null;
   cachedPreflightSignature = null;
+  keyRingVersion = ring.version;
+  imageKeys = nextImageKeys ?? null;
 }
 
-function init(root, keysFile) {
-  const dbStoragePath = resolveDbStorage(root);
-  loadKeyFile(keysFile);
-  if (!cachedOptions || cachedOptions.dbStoragePath !== dbStoragePath) {
-    cachedOptions = {
-      dbStoragePath,
-      keyHex: "",
-      myWxid: accountWxid(dbStoragePath),
-      useCache: true,
-    };
-    cachedPreflight = null;
-    cachedPreflightSignature = null;
+function init() {
+  if (!cachedOptions) {
+    throw realError("WECHAT_NOT_CONNECTED", "wechat data service is not configured");
   }
   return cachedOptions;
 }
@@ -135,7 +117,8 @@ function preflight(options) {
 
   const files = dbSession.listAllDbFiles(opts.dbStoragePath);
   const dbSignature = files.map(fileSignature).join("|");
-  const signature = `${loadedKeysSignature}|${opts.dbStoragePath}|${dbSignature}`;
+  const keySignature = `${dbKeys.keyLayer()}:${dbKeys.keyMapSize()}`;
+  const signature = `${keySignature}|${opts.dbStoragePath}|${dbSignature}`;
   if (cachedPreflight && cachedPreflightSignature === signature) {
     return cachedPreflight;
   }
@@ -219,43 +202,20 @@ function status() {
   return {
     mode: "real",
     configured: true,
-    keyRingVersion: loadedKeysVersion,
+    keyRingVersion,
     coverage,
   };
 }
 
-async function listSessions(options) {
-  return dbExplorer.getSessionsData(options);
+async function listSessions(limit) {
+  const options = init();
+  const rows = await dbExplorer.getSessionsData(options);
+  return Number.isFinite(limit) ? rows.slice(0, limit) : rows;
 }
 
-async function listMessages(options, sessionId, limit) {
+async function listMessages(sessionId, limit) {
+  const options = init();
   return dbExplorer.getMessagesData(options, sessionId, limit);
-}
-
-function loadImageKeys() {
-  const file = process.env.PI_WECHAT_IMAGE_KEYS_FILE || "";
-  if (!file) return null;
-  const resolved = path.resolve(file);
-  if (!fs.existsSync(resolved)) {
-    throw realError("WECHAT_IMAGE_KEY_REQUIRED", "image key file was not found");
-  }
-  const signature = fileSignature(resolved);
-  if (loadedImageKeysFile === resolved && loadedImageKeysSignature === signature) {
-    return imageKeys;
-  }
-  let parsed;
-  try {
-    parsed = JSON.parse(fs.readFileSync(resolved, "utf8"));
-  } catch {
-    throw realError("WECHAT_IMAGE_KEY_REQUIRED", "image key file could not be read");
-  }
-  if (typeof parsed?.xorKey !== "number" || typeof parsed?.aesKey !== "string") {
-    throw realError("WECHAT_IMAGE_KEY_REQUIRED", "image key file is incomplete");
-  }
-  imageKeys = { xorKey: parsed.xorKey, aesKey: parsed.aesKey };
-  loadedImageKeysFile = resolved;
-  loadedImageKeysSignature = signature;
-  return imageKeys;
 }
 
 function getMediaIndex(options) {
@@ -282,15 +242,92 @@ function datHint(descriptor) {
   return contentMatch?.[1]?.toLowerCase() ?? null;
 }
 
-function mediaImage(descriptor) {
-  const keys = loadImageKeys();
+const THUMBNAIL_MAX_BYTES = 256 * 1024;
+const FULL_IMAGE_MAX_BYTES = 8 * 1024 * 1024;
+
+/** Largest candidate whose cached size fits the tool thumbnail cap, or null. */
+function pickThumbnailCandidate(candidates, capBytes) {
+  if (!Array.isArray(candidates) || !Number.isFinite(capBytes)) return null;
+  let best = null;
+  for (const candidate of candidates) {
+    if (!candidate || !Number.isFinite(candidate.size)) continue;
+    if (candidate.size < 0 || candidate.size > capBytes) continue;
+    if (!best || candidate.size > best.size) best = candidate;
+  }
+  return best;
+}
+
+function imageMimeFor(data) {
+  const extension = String(dat.detectImageExtension(data) ?? "").replace(/^\./, "").toLowerCase();
+  if (extension === "jpg" || extension === "jpeg") return "image/jpeg";
+  if (extension === "gif") return "image/gif";
+  if (extension === "webp") return "image/webp";
+  return "image/png";
+}
+
+/** Decode one cached DAT tier; callers decide which tier to trust. */
+function decodeImageCandidate(candidate, keys) {
+  let raw;
+  let result;
+  try {
+    raw = fs.readFileSync(candidate.file);
+    result = dat.decryptDatBuffer(raw, {
+      xorKey: Number(keys.xorKey),
+      aesKey: keys.aesKey,
+    });
+  } catch {
+    throw realError("WECHAT_MEDIA_UNAVAILABLE", "image could not be decoded");
+  }
+  if (!result?.data || !dat.looksLikeImage(result.data)) {
+    throw realError("WECHAT_MEDIA_UNAVAILABLE", "image decode did not produce an image");
+  }
+  return { raw, data: result.data };
+}
+
+/**
+ * Bounded tool delivery: try the highest-quality tier at or under the cap and
+ * fall back to smaller tiers, so one corrupt tier cannot hide the others.
+ */
+function mediaImageThumbnail(keys, candidates) {
+  const eligible = candidates.filter((candidate) => candidate.size <= THUMBNAIL_MAX_BYTES);
+  let remaining = candidates;
+  let candidate = pickThumbnailCandidate(remaining, THUMBNAIL_MAX_BYTES);
+  let decodedOversize = false;
+  while (candidate) {
+    remaining = remaining.filter((entry) => entry !== candidate);
+    try {
+      const decoded = decodeImageCandidate(candidate, keys);
+      if (decoded.data.length <= THUMBNAIL_MAX_BYTES) {
+        const mime = imageMimeFor(decoded.data);
+        return {
+          kind: "image",
+          mime,
+          bytes: decoded.data.length,
+          version: dat.getDatVersion(decoded.raw),
+          tierCount: candidates.length,
+          delivered: "thumbnail",
+          image: { data: Buffer.from(decoded.data).toString("base64"), mimeType: mime },
+        };
+      }
+      decodedOversize = true;
+    } catch {
+      // A corrupt or oversized tier must not hide smaller tiers.
+    }
+    candidate = pickThumbnailCandidate(remaining, THUMBNAIL_MAX_BYTES);
+  }
+  if (!eligible.length || decodedOversize) {
+    return { kind: "image", tierCount: candidates.length, delivered: "metadata-only" };
+  }
+  throw realError("WECHAT_MEDIA_UNAVAILABLE", "image could not be decoded");
+}
+
+function mediaImage(descriptor, deliveryOptions) {
+  const delivery = deliveryOptions?.delivery === "tool" ? "tool" : "full";
+  const keys = imageKeys;
   if (!keys) {
     throw realError("WECHAT_IMAGE_KEY_REQUIRED", "image keys are not configured");
   }
-  const options = cachedOptions;
-  if (!options) {
-    throw realError("WECHAT_NOT_CONNECTED", "wechat data service is not initialized");
-  }
+  const options = init();
   const hint = datHint(descriptor);
   if (!hint) {
     throw realError("WECHAT_MEDIA_UNAVAILABLE", "image media hint was not found");
@@ -309,43 +346,25 @@ function mediaImage(descriptor) {
   } catch {
     throw realError("WECHAT_MEDIA_UNAVAILABLE", "image files could not be inspected");
   }
-  const source = candidates[0];
+  if (delivery === "tool") {
+    return mediaImageThumbnail(keys, candidates);
+  }
 
-  let raw;
-  let result;
-  try {
-    raw = fs.readFileSync(source.file);
-    result = dat.decryptDatBuffer(raw, {
-      xorKey: Number(keys.xorKey),
-      aesKey: keys.aesKey,
-    });
-  } catch {
-    throw realError("WECHAT_MEDIA_UNAVAILABLE", "image could not be decoded");
-  }
-  if (!result?.data || !dat.looksLikeImage(result.data)) {
-    throw realError("WECHAT_MEDIA_UNAVAILABLE", "image decode did not produce an image");
-  }
-  const bytes = result.data.length;
-  if (bytes > 8 * 1024 * 1024) {
+  const source = candidates[0];
+  const decoded = decodeImageCandidate(source, keys);
+  const bytes = decoded.data.length;
+  if (bytes > FULL_IMAGE_MAX_BYTES) {
     throw realError("WECHAT_MEDIA_UNAVAILABLE", "image exceeds the delivery limit");
   }
-  const extension = String(dat.detectImageExtension(result.data) ?? "").replace(/^\./, "").toLowerCase();
-  const mime =
-    extension === "jpg" || extension === "jpeg"
-      ? "image/jpeg"
-      : extension === "gif"
-        ? "image/gif"
-        : extension === "webp"
-          ? "image/webp"
-          : "image/png";
+  const mime = imageMimeFor(decoded.data);
   return {
     kind: "image",
     mime,
     bytes,
-    version: dat.getDatVersion(raw),
+    version: dat.getDatVersion(decoded.raw),
     tierCount: candidates.length,
     sourceBytes: source.size,
-    dataUrl: `data:${mime};base64,${Buffer.from(result.data).toString("base64")}`,
+    dataUrl: `data:${mime};base64,${Buffer.from(decoded.data).toString("base64")}`,
   };
 }
 
@@ -411,12 +430,13 @@ async function readVoiceData(options, descriptor) {
   return found;
 }
 
-async function mediaVoice(descriptor) {
-  const options = cachedOptions;
-  if (!options) {
-    throw realError("WECHAT_NOT_CONNECTED", "wechat data service is not initialized");
-  }
+async function mediaVoice(descriptor, deliveryOptions) {
+  const delivery = deliveryOptions?.delivery === "tool" ? "tool" : "full";
+  const options = init();
   const raw = await readVoiceData(options, descriptor);
+  if (delivery === "tool") {
+    return { kind: "voice", available: true, delivered: "metadata-only" };
+  }
   let silkWasm;
   try {
     silkWasm = require("silk-wasm");
@@ -445,6 +465,7 @@ async function mediaVoice(descriptor) {
 }
 
 module.exports = {
+  configure,
   init,
   preflight,
   status,
@@ -452,4 +473,6 @@ module.exports = {
   listMessages,
   mediaImage,
   mediaVoice,
+  pickThumbnailCandidate,
+  THUMBNAIL_MAX_BYTES,
 };

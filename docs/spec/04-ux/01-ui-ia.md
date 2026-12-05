@@ -481,6 +481,25 @@ shared capability contract:
   skeleton rows with the same anatomy and disable competing controls until the
   host refresh completes.
 
+### 3.5.1 Settings → WeChat (P1-A)
+
+A dedicated destination in the Workspace group owns the read-only WeChat
+data connection:
+
+- States: disconnected (choose root, import key ring, optional image keys,
+  review consent, Connect), verifying (candidate progress; failure keeps the
+  old connection), connected (root, key layer/coverage, image-key state,
+  `file_fallback` warning, Refresh, Replace keys, Disconnect), and error
+  (actionable message plus retry).
+- Directory and file pickers open from Electron Main; the renderer never
+  supplies a path or key value.
+- The page receives status and counts only. Key-ring/image-key content and
+  message data stay in Main/host storage; the page's consent checkbox is
+  presentation only because the native default-deny confirmation in Main is
+  authoritative.
+- WeChat tool declarations exist regardless of this destination's state; a
+  call without a connection fails closed and points here.
+
 ## 4. Overlays
 
 | Overlay | Trigger | Notes |
