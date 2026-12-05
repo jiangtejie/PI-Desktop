@@ -4,12 +4,14 @@
  * `ConversationsWorkbenchView` is the presentational SSR seam: it takes one
  * synthetic `ConversationsState` and renders the session column plus the
  * reading pane for the active session, so every combined state is reachable
- * without the preload bridge or the controller. Server rendering runs no
- * effects, so this file never exercises async loading or stale-selection
- * behavior — that stays with the controller tests. Where the contract is an
- * event wiring (row selection, Retry, the 200 ms search debounce) the
- * assertion is an explicit source check, not a simulated click or timer, and
- * it says so.
+ * without the preload bridge or the controller. The reading pane follows the
+ * state's `activeSession` summary, not the filtered list: a search that hides
+ * the open session narrows the column without taking the thread down. Server
+ * rendering runs no effects, so this file never exercises async loading or
+ * stale-selection behavior — that stays with the controller tests. Where the
+ * contract is an event wiring (row selection, Retry, the 200 ms search
+ * debounce) the assertion is an explicit source check, not a simulated click
+ * or timer, and it says so.
  *
  * `conversationsConnectionKey` is the workbench's remount identity: a Settings
  * reconnect or key replacement changes the status fields it reads, so the
@@ -90,6 +92,7 @@ function conversationsState(overrides = {}) {
     sessions: [],
     sessionsLoading: false,
     activeSessionId: null,
+    activeSession: null,
     messages: [],
     messagesLoading: false,
     coverage: null,
@@ -160,6 +163,7 @@ test("the workbench renders the session column and the active thread from one sn
         conversationsState({
           sessions: [DIRECT, GROUP],
           activeSessionId: DIRECT.id,
+          activeSession: DIRECT,
           messages: [MESSAGE_DIRECT],
         }),
       ),
@@ -193,6 +197,7 @@ test("the view threads the caller's search field into the session column", async
         conversationsState({
           sessions: [DIRECT, GROUP],
           activeSessionId: DIRECT.id,
+          activeSession: DIRECT,
           messages: [MESSAGE_DIRECT],
         }),
       ),
@@ -211,6 +216,7 @@ test("the assistant slot closes the panes row, after the reading pane", async ()
         conversationsState({
           sessions: [DIRECT, GROUP],
           activeSessionId: DIRECT.id,
+          activeSession: DIRECT,
           messages: [MESSAGE_DIRECT],
         }),
       ),
@@ -288,6 +294,7 @@ test("the coverage banner renders once above both panes, including with a neutra
           conversationsState({
             sessions: [DIRECT, GROUP],
             activeSessionId: DIRECT.id,
+            activeSession: DIRECT,
             messages: [MESSAGE_DIRECT],
             coverage: COVERAGE,
           }),
@@ -344,13 +351,14 @@ test("another active session re-derives the thread instead of reusing the previo
         conversationsState({
           sessions,
           activeSessionId: DIRECT.id,
+          activeSession: DIRECT,
           messages: [MESSAGE_DIRECT],
         }),
       ),
     );
     assert.match(first, /See you at six\./);
 
-    // A render is a pure function of the snapshot: changing activeSessionId
+    // A render is a pure function of the snapshot: changing activeSession
     // changes the thread, so a stale thread cannot survive the switch.
     const second = render(
       ConversationsWorkbenchView,
@@ -358,6 +366,7 @@ test("another active session re-derives the thread instead of reusing the previo
         conversationsState({
           sessions,
           activeSessionId: GROUP.id,
+          activeSession: GROUP,
           messages: [MESSAGE_GROUP],
         }),
       ),
@@ -371,6 +380,34 @@ test("another active session re-derives the thread instead of reusing the previo
   });
 });
 
+test("a search that filters the open session out keeps its thread on screen", async () => {
+  await withWorkbenchModules(({ render, ConversationsWorkbenchView }) => {
+    // Search changes only the list: the controller keeps the open session's
+    // summary even when the filtered rows no longer contain it, so the reading
+    // pane must not go neutral while the search is on screen.
+    const html = render(
+      ConversationsWorkbenchView,
+      viewProps(
+        conversationsState({
+          sessions: [GROUP],
+          activeSessionId: DIRECT.id,
+          activeSession: DIRECT,
+          messages: [MESSAGE_DIRECT],
+        }),
+      ),
+    );
+    const list =
+      html.match(/<section class="conversation-list"[\s\S]*?<\/section>/)?.[0] ?? "";
+    assert.ok(list, "the session column renders");
+    assert.match(list, /Studio group/, "the filtered row renders");
+    assert.doesNotMatch(list, /Li Wei/, "the filtered-out row is gone from the column");
+    assert.doesNotMatch(list, /aria-current="true"/, "no filtered row is the active row");
+    assert.match(html, /<h2[^>]*>Li Wei<\/h2>/, "the open thread keeps its heading");
+    assert.match(html, /See you at six\./, "the open thread keeps its messages");
+    assert.doesNotMatch(html, /Select a conversation/, "the reading pane never goes neutral");
+  });
+});
+
 test("each pane renders only its own failure through the shared notice with Retry", async () => {
   await withWorkbenchModules(({ render, ConversationsWorkbenchView }) => {
     const listFailure = render(
@@ -379,6 +416,7 @@ test("each pane renders only its own failure through the shared notice with Retr
         conversationsState({
           sessions: [DIRECT, GROUP],
           activeSessionId: DIRECT.id,
+          activeSession: DIRECT,
           messages: [MESSAGE_DIRECT],
           sessionsErrorCode: "WECHAT_KEY_PARTIAL",
         }),
@@ -400,6 +438,7 @@ test("each pane renders only its own failure through the shared notice with Retr
         conversationsState({
           sessions: [DIRECT, GROUP],
           activeSessionId: DIRECT.id,
+          activeSession: DIRECT,
           messages: [MESSAGE_DIRECT],
           messagesErrorCode: "WECHAT_TIMEOUT",
         }),
@@ -429,8 +468,9 @@ test("the workbench forwards row selection, both retry scopes, the search field,
   // reloads the whole workbench), the reading pane re-selects only the active
   // session so a failed message read never moves the selection. The search
   // wiring is pinned the same way: the container owns the typed text, waits
-  // out the 200 ms debounce for subsequent queries (the hook's mount load
-  // already read the empty one), and never clears the text on selection.
+  // out the 200 ms debounce for later edits (the hook's mount load already
+  // read the empty query, and a StrictMode replay must find nothing new to
+  // request), and never clears the text on selection.
   const source = await readFile(
     new URL(
       "../src/features/wechat/conversations/ConversationsWorkbench.tsx",
@@ -452,13 +492,13 @@ test("the workbench forwards row selection, both retry scopes, the search field,
   );
   assert.match(
     source,
-    /const skipInitialSearch = useRef\(true\);/,
-    "the first frame is marked before any debounced search",
+    /const lastRequested = useRef\(""\);/,
+    "the empty query is the mount load's request before any debounced search",
   );
   assert.match(
     source,
-    /useEffect\(\(\) => \{\s*if \(skipInitialSearch\.current\) \{\s*skipInitialSearch\.current = false;\s*return;\s*\}\s*const handle = window\.setTimeout\(\(\) => \{\s*void search\(query\);\s*\}, SEARCH_DEBOUNCE_MS\);\s*return \(\) => window\.clearTimeout\(handle\);\s*\}, \[query, search\]\);/,
-    "the mount load owns the empty query; later typing reaches the controller after the debounce",
+    /useEffect\(\(\) => \{\s*if \(query === lastRequested\.current\) return;\s*lastRequested\.current = query;\s*const handle = window\.setTimeout\(\(\) => \{\s*void search\(query\);\s*\}, SEARCH_DEBOUNCE_MS\);\s*return \(\) => window\.clearTimeout\(handle\);\s*\}, \[query, search\]\);/,
+    "a StrictMode replay finds the query already requested; a later edit (including clearing back) searches after the debounce",
   );
   assert.match(
     source,
@@ -485,6 +525,11 @@ test("the workbench forwards row selection, both retry scopes, the search field,
     source,
     /const retryThread = \(\) => \{[\s\S]*?onSelect\(active\.id\);[\s\S]*?onRetry\(\);[\s\S]*?\};/,
     "the thread retry re-reads the active session and falls back to the full reload",
+  );
+  assert.match(
+    source,
+    /const active = state\.activeSession;/,
+    "the reading pane follows the open summary, not the filtered list",
   );
   assert.match(
     source,
@@ -585,8 +630,8 @@ test("the container hands the panel the connection identity and the active conve
   );
   assert.match(
     source,
-    /const activeWechat =\s*state\.sessions\.find\(\(session\) => session\.id === state\.activeSessionId\) \?\? null/,
-    "the panel follows the controller's active session on every render",
+    /const activeWechat = state\.activeSession;/,
+    "the panel follows the controller's active session summary on every render",
   );
   assert.match(
     source,

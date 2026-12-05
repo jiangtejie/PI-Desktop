@@ -29,6 +29,14 @@
  * never cancels a message read and a refresh still wins over a stale answer.
  * Rows and the typed query stay on screen while a search loads, and a failed
  * search keeps the rows and reports its stable code on the list pane.
+ *
+ * The selected thread is carried as both its id and its summary. The list can
+ * be filtered to rows that no longer contain the open session (a search only
+ * changes the list), so the reading pane and the thread retry read the
+ * summary, never a lookup in the filtered rows: a load publishes the chosen
+ * summary (first or preserved), a selection publishes the row's summary, and
+ * re-selecting the open session keeps the summary it already has so the
+ * retry still targets the thread that is on screen.
  */
 import type {
   WechatKeyCoverage,
@@ -43,6 +51,12 @@ export type ConversationsState = {
   query: string;
   sessionsLoading: boolean;
   activeSessionId: string | null;
+  /**
+   * The open session's summary. Kept beside the id so the thread survives a
+   * filtered list that no longer contains its row (search changes only the
+   * list). `null` means the reading pane is neutral.
+   */
+  activeSession: WechatSessionSummary | null;
   messages: WechatMessageSummary[];
   messagesLoading: boolean;
   coverage: WechatKeyCoverage | null;
@@ -68,6 +82,7 @@ export function createConversationsController(api: WechatDataApi): Conversations
     // loading state avoids flashing the empty state at the user.
     sessionsLoading: true,
     activeSessionId: null,
+    activeSession: null,
     messages: [],
     messagesLoading: false,
     coverage: null,
@@ -154,6 +169,10 @@ export function createConversationsController(api: WechatDataApi): Conversations
         sessionsLoading: false,
         coverage: page.coverage ?? null,
         activeSessionId: next?.id ?? null,
+        // The summary travels with the id, so a preserved selection re-reads
+        // the new page's row (a search may have removed it from the list) and
+        // a vanished selection clears the reading pane with the thread.
+        activeSession: next,
         // With no sessions nothing is selected any more, so the previous
         // thread and its loading flag must not survive on screen.
         ...(next === null ? { messages: [], messagesLoading: false } : {}),
@@ -195,6 +214,13 @@ export function createConversationsController(api: WechatDataApi): Conversations
     // Selecting during a pending load ends that load's list spinner here; the
     // late answer is stale and can never clear it itself.
     if (state.sessionsLoading) publish({ sessionsLoading: false });
+    // The summary follows the id. A row selection reads it from the list; the
+    // thread retry re-selects the open session, which a filtered list may no
+    // longer hold, so the current summary survives when the ids match.
+    const summary =
+      state.sessions.find((session) => session.id === sessionId) ??
+      (state.activeSession?.id === sessionId ? state.activeSession : null);
+    publish({ activeSession: summary });
     await loadMessages(sessionId, token);
   };
   return {

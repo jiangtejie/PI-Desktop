@@ -272,11 +272,9 @@
   letter-spacing: var(--tracking-tight);
 }
 
-/* The shared field fills the session column (clamped to 220-320px); the head
-   owns the vertical spacing between the title and the field. */
-.conversation-search {
-  width: 100%;
-}
+/* The shared field already fills its container (`.field-input` sets
+   `width: 100%`); the head owns the vertical spacing between the title and
+   the field. */
 
 /* The shared alert frame keeps its warning ink but loses its page margins
    inside the column. */

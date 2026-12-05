@@ -15,9 +15,12 @@
  * The container also owns the search text: typing is local state, reaches the
  * controller's `search` after a 200 ms debounce, and never clears on row
  * selection, because selecting a result must not undo the search that found
- * it. The mount load already read the empty query, so the first render is
- * skipped and only later edits schedule a read; the controller keeps the rows
- * on screen while a search loads and drops stale answers itself.
+ * it. The empty query belongs to the hook's mount load, so the effect tracks
+ * the last query it requested instead of skipping the first render: a
+ * StrictMode effect replay finds `""` already requested and schedules nothing,
+ * while a later edit (including clearing back to `""`) reaches the controller
+ * after the debounce. The controller keeps the rows on screen while a search
+ * loads and drops stale answers itself.
  *
  * The container also derives the active WeChat conversation from the same
  * controller snapshot and mounts `AssistantPanel` in the view's assistant
@@ -26,13 +29,15 @@
  * lifetime.
  *
  * `ConversationsWorkbenchView` is the presentational seam: it derives the
- * reading pane from `state.activeSessionId` on every render and forwards user
- * intent (including the caller's search text), so every combined state is
- * renderable in tests without the preload bridge. Each pane takes its own
- * failure field, so a failed thread never paints as a failed list, and the
- * partial-key coverage banner renders once here above both panes instead of
- * once per pane. The `assistant` slot is the panes' last child, which is the
- * anchor the narrow-window overlay needs.
+ * reading pane from `state.activeSession` on every render — the id only marks
+ * the list row — so a search that filters the open session out narrows the
+ * column without taking the thread down, and forwards user intent (including
+ * the caller's search text), so every combined state is renderable in tests
+ * without the preload bridge. Each pane takes its own failure field, so a
+ * failed thread never paints as a failed list, and the partial-key coverage
+ * banner renders once here above both panes instead of once per pane. The
+ * `assistant` slot is the panes' last child, which is the anchor the
+ * narrow-window overlay needs.
  */
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { ConversationsState } from "./conversations-controller";
@@ -65,8 +70,10 @@ export function ConversationsWorkbenchView({
   onRetry,
   assistant,
 }: ConversationsWorkbenchViewProps) {
-  const active =
-    state.sessions.find((session) => session.id === state.activeSessionId) ?? null;
+  // The list can be filtered to rows that no longer contain the open session
+  // (search changes only the list), so the thread follows the state's summary,
+  // never a lookup in the filtered rows.
+  const active = state.activeSession;
   // The thread retry keeps the selection: re-selecting the active session
   // re-reads only its messages. The neutral pane has no session to re-read, so
   // it falls back to the view's retry.
@@ -121,16 +128,17 @@ export function ConversationsWorkbench({
 }: ConversationsWorkbenchProps) {
   const { state, selectSession, search, refresh } = useWechatConversations(api);
   const [query, setQuery] = useState("");
-  const skipInitialSearch = useRef(true);
-  // The hook's mount load already asked for the empty query, so the first
-  // render has nothing new to read; only later edits wait out the debounce.
-  // A superseded keystroke cancels its pending search, and the controller's
-  // list generation drops answers that were already sent for an older query.
+  const lastRequested = useRef("");
+  // The hook's mount load already asked for the empty query, so the effect
+  // tracks the last query it requested instead of skipping the first frame: a
+  // StrictMode effect replay sees `""` already requested and schedules
+  // nothing, while a later edit — including clearing back to `""` — searches
+  // after the debounce. A superseded keystroke cancels its pending search, and
+  // the controller's list generation drops answers that were already sent for
+  // an older query.
   useEffect(() => {
-    if (skipInitialSearch.current) {
-      skipInitialSearch.current = false;
-      return;
-    }
+    if (query === lastRequested.current) return;
+    lastRequested.current = query;
     const handle = window.setTimeout(() => {
       void search(query);
     }, SEARCH_DEBOUNCE_MS);
@@ -146,8 +154,9 @@ export function ConversationsWorkbench({
     }
     void refresh();
   };
-  const activeWechat =
-    state.sessions.find((session) => session.id === state.activeSessionId) ?? null;
+  // The list can be filtered to rows that no longer contain the open session,
+  // so the panel reads the controller's summary of the thread on screen.
+  const activeWechat = state.activeSession;
   return (
     <ConversationsWorkbenchView
       state={state}

@@ -8,6 +8,11 @@
  * failed thread never paints as a failed list (and vice versa); the tests here
  * assert the field that owns each failure.
  *
+ * The state carries the open session's summary beside its id: a filtered list
+ * that no longer holds the open session must not take the reading pane down
+ * with it, so a search leaves the summary alone and a thread retry re-reads
+ * the summary instead of a row.
+ *
  * Only synthetic sessions and messages; no account data, keys, or real message
  * bodies are used anywhere in this file.
  */
@@ -69,6 +74,7 @@ test("the initial snapshot starts in the list's loading state", () => {
     "the workbench's first frame is the loading row, not a flash of the empty state",
   );
   assert.equal(state.activeSessionId, null);
+  assert.equal(state.activeSession, null, "nothing is selected on the first frame");
   assert.deepEqual(state.messages, []);
   assert.equal(state.messagesLoading, false);
   assert.equal(state.sessionsErrorCode, null);
@@ -102,6 +108,7 @@ test("load connects, lists sessions, then opens the first thread", async () => {
   assert.deepEqual(state.sessions, [SESSION_A, SESSION_B]);
   assert.equal(state.sessionsLoading, false);
   assert.equal(state.activeSessionId, "a");
+  assert.deepEqual(state.activeSession, SESSION_A, "the load publishes the chosen summary");
   assert.deepEqual(state.messages, [MESSAGE_A]);
   assert.equal(state.messagesLoading, false);
   assert.deepEqual(state.coverage, COVERAGE);
@@ -549,6 +556,11 @@ test("search updates the session list and never moves the open thread", async ()
     "rows stay on screen while the search loads",
   );
   assert.equal(atStart.activeSessionId, "a", "a search never changes the open thread");
+  assert.deepEqual(
+    atStart.activeSession,
+    SESSION_A,
+    "a search never drops the open session's summary",
+  );
   assert.deepEqual(atStart.messages, [MESSAGE_A]);
   assert.equal(atStart.messagesLoading, false);
 
@@ -562,6 +574,11 @@ test("search updates the session list and never moves the open thread", async ()
   assert.equal(state.query, "wang");
   assert.equal(state.sessionsLoading, false);
   assert.equal(state.activeSessionId, "a");
+  assert.deepEqual(
+    state.activeSession,
+    SESSION_A,
+    "the filtered-out open session keeps its summary for the reading pane",
+  );
   assert.deepEqual(state.messages, [MESSAGE_A]);
   assert.equal(state.messagesLoading, false);
   assert.deepEqual(
@@ -569,6 +586,45 @@ test("search updates the session list and never moves the open thread", async ()
     ["sessions", { query: "wang", limit: 50 }],
     "the search reads the bounded page with the typed query",
   );
+});
+
+test("a thread retry after a filtered search still targets the open session", async () => {
+  const messageReads = [];
+  const api = {
+    ensureConnected: async () => CONNECTED,
+    sessions: async (query) =>
+      query.query === "studio"
+        ? { sessions: [SESSION_B], nextCursor: null }
+        : { sessions: [SESSION_A, SESSION_B], nextCursor: null },
+    messages: async (query) => {
+      messageReads.push(query.sessionId);
+      return query.sessionId === "a"
+        ? { messages: [MESSAGE_A], nextCursor: null }
+        : { messages: [MESSAGE_B], nextCursor: null };
+    },
+  };
+  const controller = createConversationsController(api);
+  await controller.load();
+  await controller.search("studio");
+  const filtered = controller.getState();
+  assert.deepEqual(filtered.sessions, [SESSION_B], "the search filtered the open session out");
+  assert.equal(filtered.activeSessionId, "a");
+  assert.deepEqual(filtered.activeSession, SESSION_A);
+
+  // The reading pane's Retry re-selects the open session by id. The filtered
+  // rows no longer contain it, so the summary must come from the open session
+  // itself and the read must still target it.
+  await controller.selectSession("a");
+  const state = controller.getState();
+  assert.equal(state.activeSessionId, "a");
+  assert.deepEqual(state.activeSession, SESSION_A, "the retry keeps the open summary");
+  assert.deepEqual(state.messages, [MESSAGE_A], "the retry re-reads the open session");
+  assert.equal(messageReads.at(-1), "a", "the retry never reads a filtered row");
+
+  // A row from the filtered page still opens its own summary.
+  await controller.selectSession("b");
+  assert.equal(controller.getState().activeSessionId, "b");
+  assert.deepEqual(controller.getState().activeSession, SESSION_B);
 });
 
 test("a newer search wins over a slow earlier search", async () => {
@@ -700,6 +756,7 @@ test("a search error keeps the rows and lands its stable code on the list", asyn
   assert.equal(state.sessionsErrorCode, "WECHAT_DB_BUSY");
   assert.equal(state.query, "wang", "the typed query stays for retry");
   assert.equal(state.activeSessionId, "a", "a failed search never moves the thread");
+  assert.deepEqual(state.activeSession, SESSION_A);
   assert.deepEqual(state.messages, [MESSAGE_A]);
   assert.equal(state.messagesErrorCode, null);
 });
