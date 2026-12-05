@@ -4403,6 +4403,8 @@ describe("DesktopAgentRuntime deferred tool catalog", () => {
       // Fixed, not ToolSearch-deferred: the native WeChat read family (ADR 0349).
       "wechat_list_sessions",
       "wechat_get_messages",
+      "wechat_list_contacts",
+      "wechat_search_messages",
       "wechat_get_media",
       "asktool",
       "Skill",
@@ -4843,12 +4845,28 @@ describe("DesktopAgentRuntime mode and tool composition", () => {
     expect(wechatNames(agentRuntime)).toEqual([
       "wechat_list_sessions",
       "wechat_get_messages",
+      "wechat_list_contacts",
+      "wechat_search_messages",
       "wechat_get_media",
     ]);
     const declared = new Map(wireTools(agentRuntime).map((tool) => [tool.name, tool]));
     expect(declared.get("wechat_list_sessions")?.parameters?.properties).toHaveProperty("limit");
     expect(declared.get("wechat_get_messages")?.parameters).toMatchObject({
       required: ["sessionId"],
+    });
+    expect(declared.get("wechat_list_contacts")?.parameters).toMatchObject({
+      required: [],
+      properties: {
+        query: expect.objectContaining({ minLength: 1, maxLength: 200 }),
+        limit: expect.objectContaining({ minimum: 1, maximum: 50 }),
+      },
+    });
+    expect(declared.get("wechat_search_messages")?.parameters).toMatchObject({
+      required: ["query"],
+      properties: {
+        query: expect.objectContaining({ minLength: 1, maxLength: 200 }),
+        limit: expect.objectContaining({ minimum: 1, maximum: 20 }),
+      },
     });
     expect(declared.get("wechat_get_media")?.parameters).toMatchObject({
       required: ["mediaId"],
@@ -4861,6 +4879,8 @@ describe("DesktopAgentRuntime mode and tool composition", () => {
       expect(wechatNames(contractRuntime)).toEqual([
         "wechat_list_sessions",
         "wechat_get_messages",
+        "wechat_list_contacts",
+        "wechat_search_messages",
       ]);
       await contractRuntime.dispose();
     }

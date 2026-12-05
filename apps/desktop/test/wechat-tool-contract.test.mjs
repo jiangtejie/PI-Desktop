@@ -11,18 +11,105 @@ const ts = readFileSync(
   "utf8",
 );
 
-test("Rust and TypeScript declare the same WeChat tools", () => {
-  for (const name of [
-    "wechat_list_sessions",
-    "wechat_get_messages",
-    "wechat_get_media",
-  ]) {
+const NAMES = [
+  "wechat_list_sessions",
+  "wechat_get_messages",
+  "wechat_list_contacts",
+  "wechat_search_messages",
+  "wechat_get_media",
+];
+
+/** The JSON definition of one tool, up to the next `"name": "` marker. */
+function rustDefinition(name) {
+  const start = rust.indexOf(`"name": "${name}"`);
+  assert.notEqual(start, -1, `Rust declares ${name}`);
+  const next = rust.indexOf('"name": "', start + 1);
+  return rust.slice(start, next === -1 ? rust.length : next);
+}
+
+/** The TypeBox parameter block of one tool, up to the next tool entry. */
+function tsParameterBlock(name) {
+  const start = ts.indexOf(`${name}: {`);
+  assert.notEqual(start, -1, `TypeScript declares ${name} parameters`);
+  const next = ts.indexOf("\n  wechat_", start + 1);
+  return ts.slice(start, next === -1 ? ts.length : next);
+}
+
+test("Rust and TypeScript declare the same five WeChat tools", () => {
+  for (const name of NAMES) {
     assert.match(rust, new RegExp(`"${name}"`));
     assert.match(ts, new RegExp(`"${name}"`));
   }
+  assert.match(rust, /pub const TOOL_NAMES: \[&str; 5\]/);
+});
+
+test("both surfaces keep the pre-existing tool shapes", () => {
   assert.match(ts, /sessionId: Type\.String/);
   assert.match(ts, /mediaId: Type\.String/);
   assert.match(rust, /"required": \["sessionId"\]/);
   assert.match(rust, /"required": \["mediaId"\]/);
   assert.match(rust, /"risk": "medium"/);
+});
+
+test("both surfaces declare the contact and message-search parameters", () => {
+  const contacts = rustDefinition("wechat_list_contacts");
+  assert.match(contacts, /"required": \[\]/);
+  assert.match(
+    contacts,
+    /"query": \{ "type": "string", "minLength": 1, "maxLength": 200 \}/,
+  );
+  assert.match(
+    contacts,
+    /"limit": \{ "type": "integer", "minimum": 1, "maximum": 50 \}/,
+  );
+  assert.match(contacts, /"risk": "low"/);
+
+  const search = rustDefinition("wechat_search_messages");
+  assert.match(search, /"required": \["query"\]/);
+  assert.match(
+    search,
+    /"query": \{ "type": "string", "minLength": 1, "maxLength": 200 \}/,
+  );
+  assert.match(
+    search,
+    /"limit": \{ "type": "integer", "minimum": 1, "maximum": 20 \}/,
+  );
+  assert.match(search, /"risk": "low"/);
+
+  const contactParams = tsParameterBlock("wechat_list_contacts");
+  assert.match(
+    contactParams,
+    /query: Type\.Optional\(Type\.String\(\{ minLength: 1, maxLength: 200 \}\)\)/,
+  );
+  assert.match(
+    contactParams,
+    /limit: Type\.Optional\(Type\.Number\(\{ minimum: 1, maximum: 50 \}\)\)/,
+  );
+
+  const searchParams = tsParameterBlock("wechat_search_messages");
+  assert.match(
+    searchParams,
+    /query: Type\.String\(\{ minLength: 1, maxLength: 200 \}\)/,
+  );
+  assert.match(
+    searchParams,
+    /limit: Type\.Optional\(Type\.Number\(\{ minimum: 1, maximum: 20 \}\)\)/,
+  );
+});
+
+test("both surfaces describe the new tools with identical wording", () => {
+  const descriptions = [
+    "List or search WeChat contacts. Read-only. Requires Settings -> WeChat. `query` matches display name, remark, nickname, alias, or username; at most `limit` contacts (default 20, max 50).",
+    "Search WeChat message bodies on the connected account. Read-only. Requires the WeChat search index. At most `limit` hits (default 10, max 20); snippets are truncated. Use wechat_get_messages for a session's history.",
+  ];
+  for (const description of descriptions) {
+    assert.ok(
+      rust.includes(`"description": "${description}"`),
+      `Rust carries the description: ${description}`,
+    );
+    assert.ok(
+      ts.includes(`"${description}"`),
+      `TypeScript carries the description: ${description}`,
+    );
+  }
 });
