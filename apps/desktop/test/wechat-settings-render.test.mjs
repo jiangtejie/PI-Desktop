@@ -333,6 +333,12 @@ test("the settings destination wires the page and no component calls invoke dire
   const pageSource = await read("features/wechat/WechatSettingsPage.tsx");
   assert.match(
     pageSource,
+    /useWechatConnectionFlow\(\)/,
+    "the page shares the connection-flow hook with the Conversations onboarding",
+  );
+  const hookSource = await read("features/wechat/use-wechat-connection-flow.ts");
+  assert.match(
+    hookSource,
     /discardStaged\(\);\s*\n\s*flow\.dispose\(\)/,
     "unmount releases a verifying candidate or staged selection before dispose",
   );

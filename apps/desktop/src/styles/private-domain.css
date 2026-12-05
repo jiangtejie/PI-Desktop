@@ -66,3 +66,55 @@
     display: none;
   }
 }
+
+/*
+  Conversations surface — the primary product page and its single scroll
+  container. P1-B-1 mounts the onboarding or the connected placeholder here;
+  P1-B-2 replaces the placeholder with the conversation list.
+*/
+
+.conversations-surface {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  flex-direction: column;
+  overflow-y: auto;
+  background: var(--ds-bg-primary);
+}
+
+.conversations-onboarding,
+.conversations-ready-placeholder {
+  display: flex;
+  width: 100%;
+  max-width: 640px;
+  flex-direction: column;
+  margin: 0 auto;
+  padding: 48px 24px;
+  gap: 20px;
+}
+
+.conversations-onboarding-intro h1 {
+  margin: 0;
+  color: var(--ds-text-primary);
+  font-size: var(--text-2xl);
+  font-weight: var(--font-weight-semibold);
+  letter-spacing: var(--tracking-tight);
+  line-height: var(--leading-heading);
+}
+
+.conversations-onboarding-intro p {
+  margin: 8px 0 0;
+  color: var(--ds-text-muted);
+  font-size: var(--text-base);
+  line-height: var(--leading-body);
+}
+
+.private-domain-loading {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  padding: 48px 24px;
+  color: var(--ds-text-muted);
+  font-size: var(--text-base);
+}
