@@ -3345,6 +3345,13 @@ importConfirm: "가져온 확장은 에이전트 프로세스 안에서 에이�
       deny: "취소",
       allow: "허용하고 연결",
     },
+    acquireConsent: {
+      title: "Read WeChat keys",
+      message: "Allow PI to scan the running WeChat process for this account's database keys?",
+      detail: "This is a read-only memory scan. Keys stay on this computer in the protected host secret store, and message content is not read. WeChat must be running and signed in.",
+      deny: "Cancel",
+      allow: "Allow and read keys",
+    },
     picker: {
       chooseRoot: "WeChat 계정 데이터 폴더 선택",
       keyRing: "WeChat 키링 JSON 파일 선택",
@@ -3392,6 +3399,12 @@ importConfirm: "가져온 확장은 에이전트 프로세스 안에서 에이�
       fileFallbackWarning: "키는 OS 키체인이 아닌 로컬 암호화 파일에 저장됩니다(file_fallback).",
       consentLabel: "위 접근을 이해하고 동의합니다",
       consentNative: "연결할 때 확인 대화상자가 계속 표시되며, 취소하면 접근이 거부됩니다.",
+      acquireKeys: "Get keys from WeChat",
+      acquireAgain: "Get keys again",
+      acquireHint: "Read-only scan of the running WeChat process. Keys stay on this computer.",
+      keyRingAcquired: "Acquired ({{count}} keys)",
+      acquireSummary: "{{count}} keys from {{provider}} · {{matched}}/{{total}} matched",
+      acquireVersionUnknown: "WeChat version not detected; a compatible key provider was used.",
     },
     error: {
       title: "WeChat 연결에 확인이 필요합니다",
@@ -3411,6 +3424,7 @@ importConfirm: "가져온 확장은 에이전트 프로세스 안에서 에이�
       WECHAT_TIMEOUT: "WeChat 데이터 서비스가 제때 응답하지 않았습니다. 다시 시도하세요.",
       WECHAT_CONNECTION_INVALID: "연결 기록 또는 가져온 파일이 유효하지 않습니다. 폴더와 키를 다시 선택하세요.",
       WECHAT_UNSUPPORTED: "WeChat 데이터 접근은 Windows에서만 사용할 수 있습니다.",
+      KEY_PROVIDER_FAILED: "Could not read keys from WeChat. Keep WeChat signed in and try again.",
     },
     unsupported: {
       detail: "WeChat 데이터 접근은 Windows에서만 사용할 수 있습니다. 이 컴퓨터에서는 계정을 연결할 수 없습니다.",

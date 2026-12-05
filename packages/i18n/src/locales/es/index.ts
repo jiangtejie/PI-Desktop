@@ -3307,6 +3307,13 @@ sklm: {
       "deny": "Cancelar",
       "allow": "Permitir y conectar"
     },
+    "acquireConsent": {
+      "title": "Read WeChat keys",
+      "message": "Allow PI to scan the running WeChat process for this account's database keys?",
+      "detail": "This is a read-only memory scan. Keys stay on this computer in the protected host secret store, and message content is not read. WeChat must be running and signed in.",
+      "deny": "Cancel",
+      "allow": "Allow and read keys",
+    },
     "picker": {
       "chooseRoot": "Selecciona la carpeta de datos de la cuenta de WeChat",
       "keyRing": "Selecciona el archivo JSON del anillo de claves de WeChat",
@@ -3354,6 +3361,12 @@ sklm: {
       "fileFallbackWarning": "Las claves se guardan en un archivo cifrado local, no en un llavero del sistema (file_fallback).",
       "consentLabel": "Entiendo este acceso y doy mi consentimiento",
       "consentNative": "Al conectar seguirá apareciendo un diálogo de confirmación; cancelarlo deniega el acceso.",
+      "acquireKeys": "Get keys from WeChat",
+      "acquireAgain": "Get keys again",
+      "acquireHint": "Read-only scan of the running WeChat process. Keys stay on this computer.",
+      "keyRingAcquired": "Acquired ({{count}} keys)",
+      "acquireSummary": "{{count}} keys from {{provider}} · {{matched}}/{{total}} matched",
+      "acquireVersionUnknown": "WeChat version not detected; a compatible key provider was used.",
     },
     "error": {
       "title": "La conexión con WeChat requiere atención",
@@ -3372,7 +3385,8 @@ sklm: {
       "WECHAT_RESTARTING": "El servicio de datos de WeChat se está reiniciando. Reintenta en un momento.",
       "WECHAT_TIMEOUT": "El servicio de datos de WeChat no respondió a tiempo. Reintenta.",
       "WECHAT_CONNECTION_INVALID": "El registro de conexión o el archivo importado no es válido. Elige la carpeta y las claves de nuevo.",
-      "WECHAT_UNSUPPORTED": "El acceso a los datos de WeChat solo está disponible en Windows."
+      "WECHAT_UNSUPPORTED": "El acceso a los datos de WeChat solo está disponible en Windows.",
+      "KEY_PROVIDER_FAILED": "Could not read keys from WeChat. Keep WeChat signed in and try again.",
     },
     "unsupported": {
       "detail": "El acceso a los datos de WeChat solo está disponible en Windows. Este equipo no puede conectar una cuenta."

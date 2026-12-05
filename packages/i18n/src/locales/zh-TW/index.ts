@@ -3327,6 +3327,13 @@ sklm: {
       deny: "取消",
       allow: "允許並連接",
     },
+    acquireConsent: {
+      title: "讀取微信密鑰",
+      message: "允許 PI 掃描執行中的微信程序並讀取此帳號的資料庫密鑰？",
+      detail: "這是唯讀記憶體掃描。密鑰只保存在本機受保護的 host secret store 中，不讀取訊息內容。微信需要保持執行並已登入。",
+      deny: "取消",
+      allow: "允許並讀取密鑰",
+    },
     picker: {
       chooseRoot: "選擇微信帳號資料資料夾",
       keyRing: "選擇微信金鑰環 JSON 檔案",
@@ -3374,6 +3381,12 @@ sklm: {
       fileFallbackWarning: "金鑰儲存在本機加密檔案中，而不是系統鑰匙圈（file_fallback）。",
       consentLabel: "我已瞭解並同意上述存取",
       consentNative: "連接時仍會顯示系統確認對話框；取消即拒絕存取。",
+      acquireKeys: "從微信取得密鑰",
+      acquireAgain: "重新取得密鑰",
+      acquireHint: "唯讀掃描執行中的微信程序，密鑰只保存在本機。",
+      keyRingAcquired: "已取得（{{count}} 把密鑰）",
+      acquireSummary: "已從 {{provider}} 取得 {{count}} 把密鑰 · {{matched}}/{{total}} 符合",
+      acquireVersionUnknown: "未識別微信版本，已使用相容的密鑰 provider。",
     },
     error: {
       title: "微信連接需要處理",
@@ -3393,6 +3406,7 @@ sklm: {
       WECHAT_TIMEOUT: "微信資料服務未及時回應，請重試。",
       WECHAT_CONNECTION_INVALID: "連接記錄或匯入檔案無效。請重新選擇資料夾和金鑰。",
       WECHAT_UNSUPPORTED: "微信資料存取僅在 Windows 上可用。",
+      KEY_PROVIDER_FAILED: "無法從微信讀取密鑰。請保持微信登入後重試。",
     },
     unsupported: {
       detail: "微信資料存取僅在 Windows 上可用，此電腦無法連接帳號。",

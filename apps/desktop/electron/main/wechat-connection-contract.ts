@@ -2,8 +2,10 @@ import type { EnglishCatalog } from "@pi-desktop/i18n";
 import type {
   WechatConnectionConfig,
   WechatConnectionStatus,
+  WechatKeyAcquisitionMeta,
   WechatKeyCoverage,
   WechatKeyImportMeta,
+  WechatKeyProviderRef,
   WechatToolErrorCode,
 } from "@pi-desktop/shared";
 import type { WechatServiceStatus } from "./wechat-service-supervisor";
@@ -65,6 +67,7 @@ export type WechatDialogLabels = {
   importImageKeysTitle: string;
   jsonFilesFilterName: string;
   consent: WechatConsentRequest;
+  acquireConsent: WechatConsentRequest;
 };
 
 /**
@@ -88,6 +91,13 @@ export function wechatDialogLabels(catalog: EnglishCatalog): WechatDialogLabels 
       detail: consent.detail,
       denyLabel: consent.deny,
       allowLabel: consent.allow,
+    },
+    acquireConsent: {
+      title: catalog.wechat.acquireConsent.title,
+      message: catalog.wechat.acquireConsent.message,
+      detail: catalog.wechat.acquireConsent.detail,
+      denyLabel: catalog.wechat.acquireConsent.deny,
+      allowLabel: catalog.wechat.acquireConsent.allow,
     },
   };
 }
@@ -117,6 +127,10 @@ export type WechatConnectionControllerDeps = {
   readFile: (path: string, maxBytes: number) => Promise<string>;
   hostCall: (method: string, params?: unknown) => Promise<unknown>;
   supervisor: WechatConnectionSupervisor;
+  /** Runs the isolated key-discovery service; injected for tests. */
+  acquireKeys?: (params: { accountDir: string }) => Promise<unknown>;
+  /** Native default-deny confirmation for the memory scan. */
+  showAcquireConsent?: (request: WechatConsentRequest) => Promise<boolean>;
   randomUUID?: () => string;
   now?: () => Date;
 };
@@ -125,6 +139,7 @@ export type WechatConnectionController = {
   chooseRoot(): Promise<WechatRootSelection>;
   importKeyRing(): Promise<WechatImportResult<WechatKeyImportMeta>>;
   importImageKeys(): Promise<WechatImportResult<{ configured: true }>>;
+  acquireKeys(): Promise<WechatKeyAcquisitionMeta>;
   connect(): Promise<WechatConnectionStatus>;
   cancel(): Promise<WechatConnectionStatus>;
   disconnect(): Promise<WechatConnectionStatus>;
@@ -164,6 +179,13 @@ export const WECHAT_TOOL_ERROR_CODES: ReadonlySet<string> = new Set<WechatToolEr
   "WECHAT_TIMEOUT",
   "WECHAT_CONNECTION_INVALID",
   "WECHAT_UNSUPPORTED",
+  "KEY_PROVIDER_UNSUPPORTED",
+  "KEY_PROVIDER_PROBE_FAILED",
+  "KEY_PROVIDER_ACQUIRE_FAILED",
+  "KEY_PROVIDER_TIMEOUT",
+  "KEY_PROVIDER_CANCELLED",
+  "KEY_PROVIDER_INVALID_MANIFEST",
+  "KEY_PROVIDER_VERIFICATION_FAILED",
 ]);
 
 export function isRecord(value: unknown): value is Record<string, unknown> {
@@ -176,6 +198,47 @@ export function readErrorCode(value: unknown): string | null {
   if (typeof value.errorCode === "string") return value.errorCode;
   if (typeof value.code === "string") return value.code;
   return null;
+}
+
+export type WechatKeyAcquisition = {
+  keyRing: WechatKeyRing;
+  meta: WechatKeyAcquisitionMeta;
+};
+
+/** Validate the untrusted keys.acquire envelope; key values stay Main-only. */
+export function readKeyAcquisition(value: unknown): WechatKeyAcquisition | null {
+  if (!isRecord(value)) return null;
+  const keyRing = normalizeKeyRingDocument(value.keyRing);
+  const coverage = readCoverage(value.coverage);
+  const provider = value.provider;
+  if (!keyRing || !coverage || !isRecord(provider)) return null;
+  if (typeof provider.id !== "string" || typeof provider.version !== "string") return null;
+  const wechatVersion =
+    provider.wechatVersion === undefined || provider.wechatVersion === null
+      ? null
+      : typeof provider.wechatVersion === "string"
+        ? provider.wechatVersion
+        : undefined;
+  if (wechatVersion === undefined) return null;
+  const candidates = Number(value.candidates);
+  if (!Number.isSafeInteger(candidates) || candidates < 0) return null;
+  if (typeof value.versionUnknown !== "boolean") return null;
+  const ref: WechatKeyProviderRef = {
+    id: provider.id,
+    version: provider.version,
+    wechatVersion,
+  };
+  return {
+    keyRing,
+    meta: {
+      version: keyRing.version,
+      keyCount: Object.keys(keyRing.keys).length,
+      coverage,
+      provider: ref,
+      candidates,
+      versionUnknown: value.versionUnknown,
+    },
+  };
 }
 
 export function toolErrorCode(

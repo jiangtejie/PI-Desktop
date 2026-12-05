@@ -182,7 +182,10 @@ function boundToolText(build, itemCount) {
   return best ?? JSON.stringify(build(0, true));
 }
 
-function createHandler({ realFactory = () => require("./real.cjs") } = {}) {
+function createHandler({
+  realFactory = () => require("./real.cjs"),
+  keyAcquirer = (options) => require("./key-provider-acquire.cjs").acquireKeyRing(options),
+} = {}) {
   let real = null;
   let fixture = false;
   let configured = false;
@@ -543,10 +546,31 @@ function createHandler({ realFactory = () => require("./real.cjs") } = {}) {
     return fail("WECHAT_MEDIA_UNSUPPORTED", "media type is not supported");
   }
 
+  async function acquireKeys(params) {
+    if (typeof params.accountDir !== "string" || params.accountDir.trim().length === 0) {
+      return fail("INVALID_ARGUMENT", "accountDir required");
+    }
+    try {
+      const result = await keyAcquirer({
+        accountDir: params.accountDir,
+        wechatVersion:
+          typeof params.wechatVersion === "string" ? params.wechatVersion : null,
+        timeoutMs: params.timeoutMs,
+      });
+      return { ok: true, data: result };
+    } catch (error) {
+      return fail(
+        typeof error?.code === "string" ? error.code : "KEY_PROVIDER_ACQUIRE_FAILED",
+        "key acquisition failed",
+      );
+    }
+  }
+
   async function handle(request) {
     const method = request?.method;
     const params = request?.params ?? {};
 
+    if (method === "keys.acquire") return acquireKeys(params);
     if (method === "connection.connect") return connect(params);
     if (method === "connection.disconnect") {
       reset();

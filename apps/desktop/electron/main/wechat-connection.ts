@@ -3,6 +3,7 @@ import type {
   WechatConnectionConfig,
   WechatConnectionState,
   WechatConnectionStatus,
+  WechatKeyAcquisitionMeta,
   WechatKeyCoverage,
   WechatKeyImportMeta,
   WechatToolErrorCode,
@@ -16,6 +17,7 @@ import {
   parseKeyRing,
   readConnectionConfig,
   readCoverage,
+  readKeyAcquisition,
   toolErrorCode,
   WECHAT_IMAGE_KEYS_MAX_BYTES,
   WECHAT_IMAGE_KEYS_SECRET_REF_PREFIX,
@@ -316,6 +318,61 @@ export function createWechatConnectionController(
     }
     staged.imageKeys = imageKeys;
     return { configured: true };
+  }
+
+  async function acquireKeys(): Promise<WechatKeyAcquisitionMeta> {
+    if (!supported) {
+      throw controllerError(
+        "WECHAT_UNSUPPORTED",
+        "WeChat key discovery is only available on Windows",
+      );
+    }
+    if (!deps.acquireKeys || !deps.showAcquireConsent) {
+      throw controllerError(
+        "WECHAT_UNSUPPORTED",
+        "WeChat key discovery is not configured",
+      );
+    }
+    const dataRoot = staged.dataRoot?.trim() ?? "";
+    if (!dataRoot) {
+      throw controllerError("WECHAT_CONNECTION_INVALID", "select a data folder first");
+    }
+    // Never overlap a connect or a disconnect: the acquired ring is staged for
+    // the same explicit Connect/consent path as an imported ring.
+    if (inFlight) await inFlight.catch(() => undefined);
+    await waitForDisconnect();
+    const fence = disconnectEpoch;
+    const epoch = cancelEpoch;
+    const consented = await deps.showAcquireConsent(
+      deps.dialogLabels().acquireConsent,
+    );
+    if (!consented) {
+      throw controllerError("WECHAT_PERMISSION_DENIED", "key discovery was denied");
+    }
+    if (cancelEpoch !== epoch || disconnectEpoch !== fence) {
+      throw controllerError("WECHAT_RESTARTING", "key discovery was cancelled");
+    }
+    let raw: unknown;
+    try {
+      raw = await deps.acquireKeys({ accountDir: dataRoot });
+    } catch (error) {
+      throw controllerError(
+        toolErrorCode(error, "KEY_PROVIDER_ACQUIRE_FAILED"),
+        "WeChat key discovery failed",
+      );
+    }
+    if (cancelEpoch !== epoch || disconnectEpoch !== fence) {
+      throw controllerError("WECHAT_RESTARTING", "key discovery was cancelled");
+    }
+    const parsed = readKeyAcquisition(raw);
+    if (!parsed) {
+      throw controllerError(
+        "WECHAT_CONNECTION_INVALID",
+        "the key-discovery result was invalid",
+      );
+    }
+    staged.keyRing = parsed.keyRing;
+    return parsed.meta;
   }
 
   async function startCandidate(
@@ -636,6 +693,7 @@ export function createWechatConnectionController(
     chooseRoot,
     importKeyRing,
     importImageKeys,
+    acquireKeys,
     connect,
     cancel,
     disconnect,

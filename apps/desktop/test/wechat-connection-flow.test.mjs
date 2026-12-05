@@ -57,6 +57,24 @@ function createFakeApi(overrides = {}) {
     chooseRoot: async () => ({ canceled: true }),
     importKeyRing: async () => ({ canceled: true }),
     importImageKeys: async () => ({ canceled: true }),
+    acquireKeys: async () => ({
+      version: 2,
+      keyCount: 20,
+      coverage: {
+        layer: "db-keys",
+        matched: 20,
+        total: 20,
+        missing: [],
+        invalid: [],
+        skipped: [],
+        required: { session: true, contact: true, message: true },
+        ok: true,
+        partial: false,
+      },
+      provider: { id: "config-cipher-2026", version: "1.0.0", wechatVersion: null },
+      candidates: 46,
+      versionUnknown: true,
+    }),
     connect: async () => status({ state: "connected", configured: true }),
     cancel: async () => status(),
     disconnect: async () => status(),
@@ -479,4 +497,42 @@ test("unmounting with a candidate or staging best-effort cancels without blockin
   verifyingFlow.discardStaged();
   assert.equal(count(verifying, "cancel"), 1, "a status-triggered candidate is released");
   verifyingFlow.dispose();
+});
+
+test("stages acquired key metadata and enables the connect path", async () => {
+  const api = createFakeApi({
+    chooseRoot: async () => ({ path: String.raw`D:\WeChat\account` }),
+  });
+  const flow = createWechatConnectionFlow(api);
+  await flow.chooseRoot();
+  await flow.acquireKeys();
+  const state = flow.getState();
+  assert.deepEqual(state.staged.keyRing, { version: 2, keyCount: 20 });
+  assert.equal(state.acquisition.provider.id, "config-cipher-2026");
+  assert.equal(state.acquisition.versionUnknown, true);
+  assert.equal(state.busy, null);
+  assert.deepEqual(api.calls, ["chooseRoot", "acquireKeys"]);
+});
+
+test("does not acquire without a staged root and keeps failures visible", async () => {
+  const api = createFakeApi();
+  const flow = createWechatConnectionFlow(api);
+  await flow.acquireKeys();
+  assert.deepEqual(api.calls, []);
+  assert.equal(flow.getState().staged.root, null);
+
+  const failing = createFakeApi({
+    chooseRoot: async () => ({ path: String.raw`D:\WeChat\account` }),
+    acquireKeys: async () => {
+      const error = new Error("scan failed");
+      error.code = "KEY_PROVIDER_TIMEOUT";
+      throw error;
+    },
+  });
+  const second = createWechatConnectionFlow(failing);
+  await second.chooseRoot();
+  await second.acquireKeys();
+  assert.equal(second.getState().actionError, "KEY_PROVIDER_TIMEOUT");
+  assert.equal(second.getState().busy, null);
+  assert.equal(second.getState().staged.keyRing, null);
 });

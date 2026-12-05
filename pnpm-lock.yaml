@@ -628,6 +628,12 @@ importers:
       fzstd:
         specifier: ^0.1.1
         version: 0.1.1
+      koffi:
+        specifier: ^2.16.4
+        version: 2.16.4
+      semver:
+        specifier: ^7.8.5
+        version: 7.8.5
       silk-wasm:
         specifier: ^3.7.1
         version: 3.7.1
@@ -3611,6 +3617,9 @@ packages:
 
   khroma@2.1.0:
     resolution: {integrity: sha512-Ls993zuzfayK269Svk9hzpeGUKob/sIgZzyHYdjQoAdQetRKpOLj+k/QQQ/6Qi0Yz65mlROrfd+Ev+1+7dz9Kw==}
+
+  koffi@2.16.4:
+    resolution: {integrity: sha512-EE31wJCADvsUntlzrbWvSh9Eii6hRJRWYSREWqWnKT+f3j0PWt7cFp7Gzb6FKtEk/yBIJu/HxfzfDl+FcDp1Sg==}
 
   koffi@3.3.1:
     resolution: {integrity: sha512-FZYfhBfYQr/cmHhZpaQ9rhbKpkjHhxaytn2A0mbPhiD5yV8QzF3SiQwR1w/34rCJ1fw+6qBQSj/ZoXRdC+Xc2Q==}
@@ -8638,6 +8647,8 @@ snapshots:
       json-buffer: 3.0.1
 
   khroma@2.1.0: {}
+
+  koffi@2.16.4: {}
 
   koffi@3.3.1:
     optionalDependencies:

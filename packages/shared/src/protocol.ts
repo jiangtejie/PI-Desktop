@@ -103,6 +103,7 @@ export const IPC = {
     wechatConnectionChooseRoot: "pi-desktop/wechat/connection.chooseRoot",
     wechatConnectionImportKeyRing: "pi-desktop/wechat/connection.importKeyRing",
     wechatConnectionImportImageKeys: "pi-desktop/wechat/connection.importImageKeys",
+    wechatConnectionAcquireKeys: "pi-desktop/wechat/connection.acquireKeys",
     wechatConnectionConnect: "pi-desktop/wechat/connection.connect",
     wechatConnectionCancel: "pi-desktop/wechat/connection.cancel",
     wechatConnectionDisconnect: "pi-desktop/wechat/connection.disconnect",

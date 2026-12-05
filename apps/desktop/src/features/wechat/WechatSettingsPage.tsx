@@ -79,6 +79,7 @@ export function WechatSettingsPage() {
       <WechatConnectionCard
         status={state.status}
         staged={state.staged}
+        acquisition={state.acquisition}
         consentChecked={state.consentChecked}
         onConsentChange={flow.setConsent}
         busy={busy}
@@ -86,6 +87,7 @@ export function WechatSettingsPage() {
         onChooseRoot={() => void flow.chooseRoot()}
         onImportKeyRing={() => void flow.importKeyRing()}
         onImportImageKeys={() => void flow.importImageKeys()}
+        onAcquireKeys={() => void flow.acquireKeys()}
         onConnect={() => void flow.connect()}
         onCancel={() => void flow.cancel()}
         onDisconnect={disconnect}

@@ -3377,6 +3377,13 @@ sklm: {
       deny: "取消",
       allow: "允许并连接",
     },
+    acquireConsent: {
+      title: "读取微信密钥",
+      message: "允许 PI 扫描正在运行的微信进程并读取该账号的数据库密钥？",
+      detail: "这是只读内存扫描。密钥只保存在本机受保护的 host secret store 中，不读取消息内容。微信需要保持运行并已登录。",
+      deny: "取消",
+      allow: "允许并读取密钥",
+    },
     picker: {
       chooseRoot: "选择微信账号数据文件夹",
       keyRing: "选择微信密钥环 JSON 文件",
@@ -3424,6 +3431,12 @@ sklm: {
       fileFallbackWarning: "密钥保存在本地加密文件中，而不是系统钥匙串（file_fallback）。",
       consentLabel: "我已了解并同意上述访问",
       consentNative: "连接时仍会显示系统确认对话框；取消即拒绝访问。",
+      acquireKeys: "从微信获取密钥",
+      acquireAgain: "重新获取密钥",
+      acquireHint: "只读扫描正在运行的微信进程，密钥只保存在本机。",
+      keyRingAcquired: "已获取（{{count}} 把密钥）",
+      acquireSummary: "已从 {{provider}} 获取 {{count}} 把密钥 · {{matched}}/{{total}} 匹配",
+      acquireVersionUnknown: "未识别微信版本，已使用兼容的密钥 provider。",
     },
     error: {
       title: "微信连接需要处理",
@@ -3443,6 +3456,7 @@ sklm: {
       WECHAT_TIMEOUT: "微信数据服务未及时响应，请重试。",
       WECHAT_CONNECTION_INVALID: "连接记录或导入文件无效。请重新选择文件夹和密钥。",
       WECHAT_UNSUPPORTED: "微信数据访问仅在 Windows 上可用。",
+      KEY_PROVIDER_FAILED: "无法从微信读取密钥。请保持微信登录后重试。",
     },
     unsupported: {
       detail: "微信数据访问仅在 Windows 上可用，此计算机无法连接账号。",
