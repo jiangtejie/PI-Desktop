@@ -2,7 +2,9 @@
  * Per-row WeChat media controller behavior: lazy start, ready/error outcomes,
  * synchronous loader throws contained as a normal error outcome, retry after
  * failure, stale-attempt protection, and the dispose lifecycle that a session
- * or message change triggers.
+ * or message change triggers — including the React StrictMode replay, where
+ * the same memoized controller is disposed and then re-armed and must revive
+ * instead of staying on the loading copy forever.
  *
  * The controller is framework-free: it owns one row's load state and calls the
  * injected loader with the media id it was created for. Only synthetic media
@@ -218,11 +220,83 @@ test("dispose silences a late answer and drops every listener", async () => {
   assert.equal(controller.getState().phase, "loading", "a late resolve must not publish");
   assert.equal(controller.getState().result, null);
   assert.equal(notified, 1, "dispose clears the listener set");
+  assert.deepEqual(calls, ["srv:9"], "a disposal on its own issues no further load");
+});
+
+test("start after dispose revives a loading row: one new load, the pre-dispose answer stays stale", async () => {
+  const deferreds = [];
+  const controller = createWechatMediaController("srv:13", () => {
+    const next = deferred();
+    deferreds.push(next);
+    return next.promise;
+  });
+  let notified = 0;
+  controller.subscribe(() => notified += 1);
   controller.start();
-  controller.retry();
-  assert.deepEqual(calls, ["srv:9"], "a disposed controller never loads again");
+  assert.equal(notified, 1);
   await flush();
+  assert.equal(deferreds.length, 1);
+  controller.dispose();
+  assert.equal(notified, 1, "dispose clears the listener set");
+  // StrictMode replay: useSyncExternalStore re-subscribes, then the arming
+  // effect runs again and starts the revived controller.
+  controller.subscribe(() => notified += 1);
+  controller.start();
   assert.equal(controller.getState().phase, "loading");
+  assert.equal(notified, 2, "a revival re-publishes loading to the new listener");
+  await flush();
+  assert.equal(deferreds.length, 2, "the revival issues exactly one new load");
+  deferreds[0].resolve(VOICE);
+  await flush();
+  assert.equal(controller.getState().phase, "loading", "the pre-dispose answer is stale");
+  assert.equal(controller.getState().result, null);
+  assert.equal(deferreds.length, 2, "a stale answer must not start another load");
+  deferreds[1].resolve(IMAGE);
+  await flush();
+  assert.equal(controller.getState().phase, "ready");
+  assert.deepEqual(controller.getState().result, IMAGE);
+});
+
+test("start after dispose keeps a ready result and does not refetch", async () => {
+  const calls = [];
+  const controller = createWechatMediaController("srv:14", async (mediaId) => {
+    calls.push(mediaId);
+    return IMAGE;
+  });
+  controller.start();
+  await flush();
+  assert.equal(controller.getState().phase, "ready");
+  assert.deepEqual(calls, ["srv:14"]);
+  controller.dispose();
+  controller.start();
+  await flush();
+  assert.deepEqual(calls, ["srv:14"], "a replay must not refetch a ready row");
+  assert.equal(controller.getState().phase, "ready");
+  assert.deepEqual(controller.getState().result, IMAGE);
+});
+
+test("retry after dispose starts a new load", async () => {
+  const deferreds = [];
+  const controller = createWechatMediaController("srv:15", () => {
+    const next = deferred();
+    deferreds.push(next);
+    return next.promise;
+  });
+  controller.start();
+  await flush();
+  assert.equal(deferreds.length, 1);
+  deferreds[0].reject(Object.assign(new Error("partial"), { errorCode: "WECHAT_KEY_PARTIAL" }));
+  await flush();
+  assert.equal(controller.getState().phase, "error");
+  controller.dispose();
+  controller.retry();
+  assert.equal(controller.getState().phase, "loading");
+  await flush();
+  assert.equal(deferreds.length, 2);
+  deferreds[1].resolve(VOICE);
+  await flush();
+  assert.equal(controller.getState().phase, "ready");
+  assert.deepEqual(controller.getState().result, VOICE);
 });
 
 test("disposing mid-flight leaves no unhandled rejection when the load fails late", async () => {

@@ -47,9 +47,9 @@ export function WechatMediaView({ kind, sender, state, onRetry }: WechatMediaVie
     if (state.phase !== "error") {
       return (
         <p className="wechat-media-loading" role="status">
-          {t(kind === "image"
-            ? "privateDomain.conversations.mediaLoadingImage"
-            : "privateDomain.conversations.mediaLoadingVoice")}
+          {kind === "image"
+            ? t("privateDomain.conversations.mediaLoadingImage")
+            : t("privateDomain.conversations.mediaLoadingVoice")}
         </p>
       );
     }
