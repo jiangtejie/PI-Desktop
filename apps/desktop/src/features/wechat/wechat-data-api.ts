@@ -1,5 +1,6 @@
 /**
- * Typed renderer access to the WeChat data service (sessions, messages, media).
+ * Typed renderer access to the WeChat data service (sessions, contacts,
+ * messages, media).
  *
  * Every call goes through the retained, sender-asserted data channels; the
  * connection channel family stays in `wechat-api`. Defaults match the initial
@@ -7,12 +8,15 @@
  * session limit to at most 100. Message search defaults to 20 hits and the
  * service caps it at 50; an explicit 0 falls back to that 20 default rather
  * than a 1-hit page (the shared clamp treats a falsy limit as omitted).
- * Image/voice reads name one message media id and return the decoded payload
- * the host already produced; a video read returns the host-minted stream URL
- * instead of bytes (ADR 0350), never a filesystem path.
+ * Contact reads default to the service's 200-row page and the contacts
+ * controller asks for the 500-row cap explicitly. Image/voice reads name one
+ * message media id and return the decoded payload the host already produced;
+ * a video read returns the host-minted stream URL instead of bytes (ADR 0350),
+ * never a filesystem path.
  */
 import type {
   WechatConnectionStatus,
+  WechatContactPage,
   WechatMediaResult,
   WechatMessagePage,
   WechatMessageSearchPage,
@@ -23,6 +27,7 @@ import { IPC } from "@pi-desktop/shared";
 import { invokeWechat, wechatApi } from "./wechat-api";
 
 export type WechatSessionsQuery = { query?: string; limit?: number };
+export type WechatContactsQuery = { query?: string; limit?: number };
 export type WechatMessagesQuery = { sessionId: string; limit?: number };
 export type WechatMessageSearchQuery = { query: string; limit?: number };
 export type WechatMediaQuery = { mediaId: string };
@@ -31,6 +36,7 @@ export type WechatDataApi = {
   /** Explicit lazy-start edge; never call during passive boot. */
   ensureConnected(): Promise<WechatConnectionStatus>;
   sessions(query?: WechatSessionsQuery): Promise<WechatSessionPage>;
+  contacts(query?: WechatContactsQuery): Promise<WechatContactPage>;
   messages(query: WechatMessagesQuery): Promise<WechatMessagePage>;
   searchMessages(query: WechatMessageSearchQuery): Promise<WechatMessageSearchPage>;
   media(query: WechatMediaQuery): Promise<WechatMediaResult>;
@@ -43,6 +49,11 @@ export const wechatDataApi: WechatDataApi = {
     invokeWechat<WechatSessionPage>(IPC.invoke.wechatSessionsList, {
       query: query.query ?? "",
       limit: query.limit ?? 50,
+    }),
+  contacts: (query = {}) =>
+    invokeWechat<WechatContactPage>(IPC.invoke.wechatContactsList, {
+      query: query.query ?? "",
+      limit: query.limit ?? 200,
     }),
   messages: (query) =>
     invokeWechat<WechatMessagePage>(IPC.invoke.wechatMessagesList, {
