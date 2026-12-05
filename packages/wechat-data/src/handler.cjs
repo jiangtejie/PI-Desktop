@@ -28,6 +28,9 @@ const MESSAGE_SEARCH_LIMIT_DEFAULT = 20;
 const MESSAGE_SEARCH_LIMIT_MAX = 50;
 const MESSAGE_SEARCH_SNIPPET_MAX = 200;
 
+const CONTACT_LIMIT_DEFAULT = 200;
+const CONTACT_LIMIT_MAX = 500;
+
 const FIXTURE_SESSIONS = [
   ["group-product", "产品交流群", "group", 3, 1_796_000_300_000],
   ["direct-customer-a", "客户 A", "direct", 1, 1_796_000_200_000],
@@ -39,6 +42,17 @@ const FIXTURE_MESSAGES = [
   ["m3", "group-product", "客户 B", "text", "帮我留两件。", 1_796_000_300_000],
   ["m4", "direct-customer-a", "客户 A", "text", "下午能到吗？", 1_796_000_200_000],
   ["m5", "official-notice", "公众号通知", "text", "本周活动已开始。", 1_796_000_100_000],
+];
+/** Synthetic contacts: one friend, one group, one official account. */
+const FIXTURE_CONTACTS = [
+  {
+    username: "wxid_fixture_friend",
+    alias: "fixture-friend",
+    nick_name: "示例好友",
+    remark: "示例客户",
+  },
+  { username: "88888888@chatroom", nick_name: "示例群聊" },
+  { username: "gh_fixture_official", nick_name: "示例公众号" },
 ];
 
 function loadDatabase() {
@@ -128,6 +142,42 @@ function matchesSessionQuery(session, query) {
   );
 }
 
+/**
+ * One bounded contact summary. The raw row's description, avatar URL, and
+ * session classification never cross the data channel; an empty username
+ * drops the row because it cannot address anything.
+ */
+function mapContact(row) {
+  const username = String(row.username ?? "").trim();
+  if (!username) return null;
+  const remark = String(row.remark ?? "").trim();
+  const nickname = String(row.nick_name ?? "").trim();
+  const alias = String(row.alias ?? "").trim();
+  const displayName =
+    String(row.displayName ?? "").trim() || remark || nickname || alias || username;
+  return {
+    id: username,
+    username,
+    displayName,
+    ...(remark ? { remark } : {}),
+    ...(nickname ? { nickname } : {}),
+    ...(alias ? { alias } : {}),
+  };
+}
+
+function contactMatches(contact, query) {
+  if (!query) return true;
+  return [
+    contact.displayName,
+    contact.remark,
+    contact.nickname,
+    contact.alias,
+    contact.username,
+  ].some(
+    (value) => typeof value === "string" && value.toLowerCase().includes(query),
+  );
+}
+
 function mapMessageKind(localType) {
   switch (Number(localType)) {
     case 1:
@@ -166,6 +216,13 @@ function clampToolLimit(value, fallback, max) {
   const numeric = Number(value ?? fallback);
   if (!Number.isFinite(numeric)) return fallback;
   return Math.max(1, Math.min(max, Math.floor(numeric)));
+}
+
+/** Contact pages clamp into a fixed window; an explicit 0 still reads one row. */
+function clampContactLimit(value) {
+  const numeric = Number(value ?? CONTACT_LIMIT_DEFAULT);
+  if (!Number.isFinite(numeric)) return CONTACT_LIMIT_DEFAULT;
+  return Math.max(1, Math.min(CONTACT_LIMIT_MAX, Math.floor(numeric)));
 }
 
 function truncateText(value, max) {
@@ -346,6 +403,43 @@ function createHandler({
       ok: true,
       data: { sessions, coverage: preflight, nextCursor: null },
     };
+  }
+
+  /**
+   * Bounded contact page: map, filter by the query across the display fields,
+   * then cap. A missing/invalid contact key is an explicit error, not an
+   * empty list; fixture mode serves synthetic rows and no coverage.
+   */
+  async function getContacts(params) {
+    const limit = clampContactLimit(params.limit);
+    const query = String(params.query ?? "").trim().toLowerCase();
+    let rows;
+    let coverage;
+    if (!real) {
+      rows = FIXTURE_CONTACTS;
+    } else {
+      const preflight = real.preflight();
+      if (!preflight.required.contact) {
+        const contactInvalid = preflight.invalid.includes("contact/contact.db");
+        return fail(
+          contactInvalid ? "WECHAT_KEY_INVALID" : "WECHAT_KEY_PARTIAL",
+          "contact database keys are not verified",
+        );
+      }
+      try {
+        rows = await real.listContacts();
+      } catch (error) {
+        return toolError(error, "WeChat contacts could not be read");
+      }
+      coverage = preflight;
+    }
+    const contacts = rows
+      .map(mapContact)
+      .filter((contact) => contact && contactMatches(contact, query))
+      .slice(0, limit);
+    const data = { contacts, nextCursor: null };
+    if (coverage) data.coverage = coverage;
+    return { ok: true, data };
   }
 
   async function listMessages(limit, params) {
@@ -736,6 +830,8 @@ function createHandler({
           : { ok: true, data: { mode: "fixture", configured: false } };
       case "sessions.list":
         return listSessions(limit, params);
+      case "contacts.list":
+        return getContacts(params);
       case "messages.list":
         return listMessages(limit, params);
       case "messages.search":

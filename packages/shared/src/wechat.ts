@@ -47,6 +47,27 @@ export type WechatSessionPage = {
   nextCursor: string | null;
 };
 
+/**
+ * D1 contacts: bounded contact metadata for the Customers page. The summary
+ * carries no description, avatar URL, database path, or key material.
+ */
+export type WechatContactSummary = {
+  id: string;
+  username: string;
+  displayName: string;
+  remark?: string;
+  nickname?: string;
+  alias?: string;
+};
+
+export type WechatContactPage = {
+  contacts: WechatContactSummary[];
+  coverage?: WechatKeyCoverage;
+  nextCursor: null;
+};
+
+export type WechatContactsQuery = { query?: string; limit?: number };
+
 export type WechatMessageKind = "text" | "image" | "voice" | "video" | "file" | "other";
 
 export type WechatMessageSummary = {

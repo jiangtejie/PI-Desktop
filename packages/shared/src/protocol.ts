@@ -96,6 +96,8 @@ export const IPC = {
      * channels; the agent path goes through `wechat.execute`.
      */
     wechatSessionsList: "pi-desktop/wechat/sessions.list",
+    /** D1: bounded, read-only contact metadata for the Customers page. */
+    wechatContactsList: "pi-desktop/wechat/contacts.list",
     wechatMessagesList: "pi-desktop/wechat/messages.list",
     /** D3: bounded message-body hits from the FTS index; no cursor. */
     wechatMessagesSearch: "pi-desktop/wechat/messages.search",

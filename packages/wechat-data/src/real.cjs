@@ -213,6 +213,12 @@ async function listSessions(limit) {
   return Number.isFinite(limit) ? rows.slice(0, limit) : rows;
 }
 
+/** Raw contact rows from `contact/contact.db`; the handler bounds the payload. */
+async function listContacts() {
+  const options = init();
+  return dbExplorer.getContactsData(options);
+}
+
 async function listMessages(sessionId, limit) {
   const options = init();
   return dbExplorer.getMessagesData(options, sessionId, limit);
@@ -574,6 +580,7 @@ module.exports = {
   preflight,
   status,
   listSessions,
+  listContacts,
   listMessages,
   hasMessageFts,
   searchMessages,

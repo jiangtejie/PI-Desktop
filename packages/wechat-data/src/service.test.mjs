@@ -1240,3 +1240,288 @@ test("returns a stable keys.acquire error without leaking key material", async (
   assert.equal(result.error.code, "KEY_PROVIDER_ACQUIRE_FAILED");
   assert.equal(JSON.stringify(result).includes("a".repeat(64)), false);
 });
+
+function contactPreflight(overrides = {}) {
+  return {
+    layer: "db-keys",
+    matched: 3,
+    total: 3,
+    missing: [],
+    invalid: [],
+    skipped: [],
+    required: { session: true, contact: true, message: true },
+    ok: true,
+    partial: false,
+    ...overrides,
+  };
+}
+
+/** A raw contact row shaped like the vendored reader output. */
+function contactRow(overrides = {}) {
+  return {
+    username: "wxid_fixture_contact",
+    alias: "",
+    nick_name: "",
+    remark: "",
+    description: "never crosses the channel",
+    displayName: "",
+    avatarUrl: "/api/avatar?user=wxid_fixture_contact",
+    sessionType: "private",
+    ...overrides,
+  };
+}
+
+async function connectedContactHandler({ rows = [], preflight, listContacts } = {}) {
+  const calls = { listContacts: 0 };
+  const fake = fakeReal({
+    preflight: preflight ?? (() => contactPreflight()),
+    async listContacts() {
+      calls.listContacts += 1;
+      return listContacts ? listContacts() : rows;
+    },
+  });
+  const handler = createHandler({ realFactory: () => fake.instance });
+  const connected = await handler.handle({
+    method: "connection.connect",
+    params: connectionPayload(),
+  });
+  assert.equal(connected.ok, true, JSON.stringify(connected));
+  return { handler, calls };
+}
+
+test("maps contact rows to bounded summaries", async () => {
+  const { handler } = await connectedContactHandler({
+    rows: [
+      contactRow({
+        username: " wxid_alice ",
+        displayName: " Alice Display ",
+        remark: " Alice Remark ",
+        nick_name: " Alice ",
+        alias: " alice-alias ",
+        description: "private note",
+      }),
+      contactRow({
+        username: "wxid_bob",
+        displayName: "",
+        remark: "",
+        nick_name: "Bob Nick",
+        alias: "",
+      }),
+      contactRow({ username: "  ", nick_name: "Ghost" }),
+      contactRow({
+        username: "wxid_carol",
+        displayName: "",
+        remark: "   ",
+        nick_name: "  ",
+        alias: " ",
+      }),
+    ],
+  });
+  const result = await handler.handle({ method: "contacts.list", params: {} });
+  assert.equal(result.ok, true, JSON.stringify(result));
+  assert.deepEqual(result.data.contacts, [
+    {
+      id: "wxid_alice",
+      username: "wxid_alice",
+      displayName: "Alice Display",
+      remark: "Alice Remark",
+      nickname: "Alice",
+      alias: "alice-alias",
+    },
+    {
+      id: "wxid_bob",
+      username: "wxid_bob",
+      displayName: "Bob Nick",
+      nickname: "Bob Nick",
+    },
+    { id: "wxid_carol", username: "wxid_carol", displayName: "wxid_carol" },
+  ]);
+  const serialized = JSON.stringify(result);
+  assert.equal(serialized.includes("private note"), false);
+  assert.equal(serialized.includes("avatar"), false);
+});
+
+test("filters contacts case-insensitively across the five display fields", async () => {
+  const { handler } = await connectedContactHandler({
+    rows: [
+      contactRow({ username: "wxid_1", displayName: "ACME Customer A" }),
+      contactRow({ username: "wxid_2", displayName: "Customer B", remark: "Acme Remark" }),
+      contactRow({ username: "wxid_3", displayName: "Customer C", nick_name: "ACME Nick" }),
+      contactRow({ username: "wxid_4", displayName: "Customer D", alias: "acme-alias" }),
+      contactRow({ username: "wxid_acme_5", displayName: "Customer E" }),
+      contactRow({ username: "wxid_6", displayName: "Other" }),
+    ],
+  });
+  const result = await handler.handle({
+    method: "contacts.list",
+    params: { query: "  ACME  " },
+  });
+  assert.equal(result.ok, true, JSON.stringify(result));
+  assert.deepEqual(
+    result.data.contacts.map((contact) => contact.id),
+    ["wxid_1", "wxid_2", "wxid_3", "wxid_4", "wxid_acme_5"],
+  );
+});
+
+test("clamps contact limits and applies the query before the cap", async () => {
+  const rows = Array.from({ length: 600 }, (_, index) =>
+    contactRow({ username: `wxid_c${index}`, displayName: `Contact ${index}` }),
+  );
+  const { handler } = await connectedContactHandler({ rows });
+
+  const fallback = await handler.handle({ method: "contacts.list", params: {} });
+  assert.equal(fallback.ok, true, JSON.stringify(fallback));
+  assert.equal(fallback.data.contacts.length, 200);
+
+  const capped = await handler.handle({ method: "contacts.list", params: { limit: 1000 } });
+  assert.equal(capped.data.contacts.length, 500);
+
+  const floor = await handler.handle({ method: "contacts.list", params: { limit: 0 } });
+  assert.equal(floor.data.contacts.length, 1);
+
+  const short = await handler.handle({ method: "contacts.list", params: { limit: 3 } });
+  assert.equal(short.data.contacts.length, 3);
+
+  const late = await handler.handle({
+    method: "contacts.list",
+    params: { query: "Contact 599", limit: 1 },
+  });
+  assert.deepEqual(late.data.contacts.map((contact) => contact.id), ["wxid_c599"]);
+});
+
+test("returns contact coverage from preflight", async () => {
+  const expected = contactPreflight({
+    matched: 4,
+    total: 5,
+    missing: ["message/message_0.db"],
+    partial: true,
+  });
+  const { handler } = await connectedContactHandler({
+    rows: [contactRow({ username: "wxid_1", displayName: "Contact 1" })],
+    preflight: () => expected,
+  });
+  const result = await handler.handle({ method: "contacts.list", params: {} });
+  assert.equal(result.ok, true, JSON.stringify(result));
+  assert.deepEqual(result.data.coverage, expected);
+  assert.equal(result.data.nextCursor, null);
+});
+
+test("fails contact reads with stable key codes and no rows", async () => {
+  const missing = await connectedContactHandler({
+    rows: [contactRow({ username: "wxid_1", displayName: "Contact 1" })],
+    preflight: () =>
+      contactPreflight({
+        matched: 2,
+        ok: false,
+        partial: true,
+        missing: ["contact/contact.db"],
+        required: { session: true, contact: false, message: true },
+      }),
+  });
+  const missingResult = await missing.handler.handle({
+    method: "contacts.list",
+    params: {},
+  });
+  assert.equal(missingResult.ok, false);
+  assert.equal(missingResult.error.code, "WECHAT_KEY_PARTIAL");
+  assert.equal(missingResult.data, undefined);
+  assert.equal(missing.calls.listContacts, 0);
+
+  const invalid = await connectedContactHandler({
+    rows: [contactRow({ username: "wxid_1", displayName: "Contact 1" })],
+    preflight: () =>
+      contactPreflight({
+        matched: 2,
+        ok: false,
+        partial: true,
+        invalid: ["contact/contact.db"],
+        required: { session: true, contact: false, message: true },
+      }),
+  });
+  const invalidResult = await invalid.handler.handle({
+    method: "contacts.list",
+    params: {},
+  });
+  assert.equal(invalidResult.ok, false);
+  assert.equal(invalidResult.error.code, "WECHAT_KEY_INVALID");
+  assert.equal(invalidResult.data, undefined);
+  assert.equal(invalid.calls.listContacts, 0);
+});
+
+test("serves synthetic contacts from the fixture harness without coverage", async () => {
+  const handler = createHandler();
+  const idle = await handler.handle({ method: "contacts.list", params: {} });
+  assert.equal(idle.ok, false);
+  assert.equal(idle.error.code, "WECHAT_NOT_CONNECTED");
+
+  await handler.handle({ method: "connection.connect", params: { fixture: true } });
+  const result = await handler.handle({ method: "contacts.list", params: {} });
+  assert.equal(result.ok, true, JSON.stringify(result));
+  assert.deepEqual(result.data.contacts, [
+    {
+      id: "wxid_fixture_friend",
+      username: "wxid_fixture_friend",
+      displayName: "示例客户",
+      remark: "示例客户",
+      nickname: "示例好友",
+      alias: "fixture-friend",
+    },
+    {
+      id: "88888888@chatroom",
+      username: "88888888@chatroom",
+      displayName: "示例群聊",
+      nickname: "示例群聊",
+    },
+    {
+      id: "gh_fixture_official",
+      username: "gh_fixture_official",
+      displayName: "示例公众号",
+      nickname: "示例公众号",
+    },
+  ]);
+  assert.equal(result.data.coverage, undefined);
+  assert.equal(result.data.nextCursor, null);
+
+  const search = await handler.handle({
+    method: "contacts.list",
+    params: { query: "群聊" },
+  });
+  assert.deepEqual(search.data.contacts.map((contact) => contact.username), [
+    "88888888@chatroom",
+  ]);
+});
+
+test("maps contact reader failures to a stable error without details", async () => {
+  const { handler } = await connectedContactHandler({
+    listContacts() {
+      const error = new Error(
+        "raw sqlite detail: /tmp/wechat-account/contact/contact.db is busy",
+      );
+      error.code = "WECHAT_DB_BUSY";
+      throw error;
+    },
+  });
+  const result = await handler.handle({ method: "contacts.list", params: {} });
+  assert.equal(result.ok, false);
+  assert.equal(result.error.code, "WECHAT_DB_BUSY");
+  assert.equal(result.error.message, "WeChat contacts could not be read");
+  const serialized = JSON.stringify(result);
+  assert.equal(serialized.includes("raw sqlite detail"), false);
+  assert.equal(serialized.includes("/tmp/wechat-account"), false);
+
+  const unexpected = await connectedContactHandler({
+    listContacts() {
+      throw new Error("unexpected failure with /tmp/private/path");
+    },
+  });
+  const unexpectedResult = await unexpected.handler.handle({
+    method: "contacts.list",
+    params: {},
+  });
+  assert.equal(unexpectedResult.ok, false);
+  assert.equal(unexpectedResult.error.code, "WECHAT_SERVICE_FAILED");
+  assert.equal(
+    JSON.stringify(unexpectedResult).includes("/tmp/private/path"),
+    false,
+  );
+});
