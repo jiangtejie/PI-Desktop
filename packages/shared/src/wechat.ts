@@ -71,6 +71,20 @@ export type WechatMediaResult = {
   dataUrl: string;
 };
 
+/**
+ * P1-B-5: the renderer's view of one cached video (ADR 0350). The video row
+ * plays the URL through the privileged `pi-wechat-media` scheme; no file
+ * bytes and no account path cross the channel.
+ */
+export type WechatVideoResult = {
+  kind: "video";
+  mime: "video/mp4";
+  bytes: number;
+  expiresAt: number;
+  /** pi-wechat-media://<32 hex>; never a filesystem path. */
+  url: string;
+};
+
 export type WechatMessagePage = {
   messages: WechatMessageSummary[];
   coverage?: WechatKeyCoverage;

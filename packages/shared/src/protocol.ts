@@ -100,6 +100,11 @@ export const IPC = {
     wechatScopeStatus: "pi-desktop/wechat/scope.status",
     wechatKeyStatus: "pi-desktop/wechat/keys.status",
     wechatMediaGet: "pi-desktop/wechat/media.get",
+    /**
+     * P1-B-5: host-owned cached-video transport (ADR 0350). Returns a
+     * short-lived `pi-wechat-media://` URL, never a filesystem path.
+     */
+    wechatMediaVideo: "pi-desktop/wechat/media.video",
     /** P1-A: host-owned WeChat connection surface (all sender-asserted). */
     wechatConnectionGet: "pi-desktop/wechat/connection.get",
     wechatConnectionChooseRoot: "pi-desktop/wechat/connection.chooseRoot",
