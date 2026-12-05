@@ -340,3 +340,14 @@ Do not reuse:
   renders no WeChat conversation content yet: the Conversations
   list/thread, the Assistant panel, image/voice media, and cached video
   remain later P1-B slices.
+- 2026-12-05: P1-B-2 conversations slice implemented. A configured
+  connection now renders a read-only conversation list (last-activity
+  order, kind badge, unread count, last-message time) and the latest
+  bounded text/system message page for the selected conversation, with
+  explicit loading, empty, partial-coverage, and error states; the
+  thread Retry re-reads only the active session, keeping the selection.
+  Media kinds stay text plus a pending placeholder. Older-message
+  paging, the Assistant panel, image/voice media, cached video,
+  search/contacts, and FTS remain later slices. Six non-zh locales
+  (de, es, fr, ko, pt-BR, tr) currently carry English copy for the new
+  conversation keys; translation is a recorded deferred minor.

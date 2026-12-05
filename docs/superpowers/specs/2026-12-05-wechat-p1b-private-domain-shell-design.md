@@ -213,7 +213,8 @@ and diagnostics.
 
 - Load `wechatSessionsList` with a bounded limit.
 - Show title, kind, unread count, and last-message time.
-- Group direct/group/official chats with accessible headings.
+- Keep the service's last-activity order and show the conversation kind
+  as a badge on each row, not as section headings.
 - Loading, empty, partial-coverage, and error states are explicit.
 - Selecting a conversation loads `wechatMessagesList` for that session.
 - The list is local to the page; switching away does not require a
@@ -221,10 +222,15 @@ and diagnostics.
 
 ### 6.3 Message thread
 
-- Render text, system, image, voice, video, and unsupported-type rows.
+- Render text and system rows; media kinds render their text plus a
+  pending placeholder. Image/voice playback follows in P1-B-4 and
+  cached video in P1-B-5.
 - Keep message content read-only; no composer into WeChat.
-- Use a bounded initial page and load older messages on demand.
-- Preserve scroll position when switching conversations.
+- Load one bounded latest-message page per selected conversation.
+  Loading older messages on demand and preserving scroll position when
+  switching conversations follow in a later slice: the vendored reader
+  exposes only a latest-N query, and correct multi-database cursor
+  paging needs a service-level contract of its own.
 - Show coverage/partial-key banners without exposing keys.
 - Media rows call `wechatMediaGet` only after their message list has
   populated the service's media descriptors.
@@ -316,7 +322,7 @@ ADR before implementation.
 | Phase | Deliverable | Acceptance |
 |---|---|---|
 | P1-B-1 | Product rail, page union, brand, placeholders, Conversations onboarding | App opens on Conversations; unconfigured flow connects; primary IA and branding are correct |
-| P1-B-2 | Conversation list + text/thread paging | Typed data path renders sessions/messages with explicit states |
+| P1-B-2 | Conversation list + latest bounded text page (older-page loading follows) | Configured Conversations renders sessions/messages with explicit states |
 | P1-B-3 | Assistant right panel | Selected context maps to a PI session; no automatic message bodies; tools work |
 | P1-B-4 | Images and voice | Image preview and WAV playback with fallbacks |
 | P1-B-5 | Cached video streaming | ADR + `pi-wechat-media` protocol + token/path/security tests |
@@ -342,3 +348,8 @@ adds a new Electron protocol and a data-service method.
 - 2026-12-05: Initial P1-B design after product decisions on full
   Conversations, right Assistant panel, five-column IA, local
   onboarding, media, and secondary More surface.
+- 2026-12-05: P1-B-2 alignment. Phase table, 6.2, and 6.3 now describe
+  the shipped latest-bounded text slice: last-activity order with the
+  kind as a badge, and no older-message loading or scroll preservation
+  yet. Older-page loading and scroll preservation follow in a later
+  slice; media playback stays in P1-B-4/P1-B-5.
