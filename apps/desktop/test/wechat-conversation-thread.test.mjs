@@ -196,6 +196,18 @@ test("an unusable timestamp says so instead of painting epoch time", async () =>
     assert.equal(missingTime[2], "Time unavailable");
     assert.doesNotMatch(missingTime[1], /dateTime=/i, "an unknown moment has no dateTime value");
 
+    // An unset moment arrives as `0`: the label says unknown, so the machine
+    // attribute must not claim the 1970 epoch in its place.
+    const unset = render(
+      ConversationThread,
+      threadProps({ messages: [message({ id: "message-unset", createdAt: 0 })] }),
+    );
+    const unsetTime = unset.match(/<time([^>]*)>([^<]*)<\/time>/i);
+    assert.ok(unsetTime);
+    assert.equal(unsetTime[2], "Time unavailable");
+    assert.doesNotMatch(unsetTime[1], /dateTime=/i, "an unset moment has no dateTime value");
+    assert.doesNotMatch(unset, /1970/, "no epoch date leaks into the row");
+
     // Finite but outside `Date`'s range: a corrupt source value, not a moment.
     const corrupt = render(
       ConversationThread,
@@ -224,6 +236,27 @@ test("an unusable timestamp says so instead of painting epoch time", async () =>
   });
 });
 
+test("a whitespace-only timeText falls back to the formatted createdAt", async () => {
+  await withThreadModules(({ render, ConversationThread }) => {
+    const html = render(
+      ConversationThread,
+      threadProps({ messages: [message({ id: "message-blank-time", timeText: "   " })] }),
+    );
+    const time = html.match(/<time([^>]*)>([^<]*)<\/time>/i);
+    assert.ok(time, "the row still carries a <time> label");
+    assert.equal(
+      time[2],
+      expectedTime(CREATED_AT),
+      "blank timeText does not win over the formatted createdAt",
+    );
+    assert.doesNotMatch(html, /Time unavailable/, "the usable moment is not reported as unknown");
+    assert.match(
+      time[1],
+      new RegExp(`dateTime="${expectedIso(CREATED_AT).replace(/\./g, "\\.")}"`, "i"),
+    );
+  });
+});
+
 test("media rows stay textual placeholders and never carry a media source", async () => {
   await withThreadModules(({ render, ConversationThread }) => {
     const html = render(
@@ -243,6 +276,12 @@ test("media rows stay textual placeholders and never carry a media source", asyn
       "every media kind renders the pending copy",
     );
     assert.match(html, /contract\.pdf/, "a file row keeps its name next to the placeholder");
+    const items = [...html.matchAll(/<li[^>]*>([\s\S]*?)<\/li>/g)].map((match) => match[1]);
+    assert.equal(items.length, 4);
+    assert.ok(
+      items[3].indexOf("contract.pdf") < items[3].indexOf("Media preview is not available yet"),
+      "the file name leads and the pending copy follows",
+    );
     assert.doesNotMatch(html, /<img|<audio|<video/i, "no media element is rendered");
     assert.doesNotMatch(html, /\bsrc=/i, "a placeholder never points at a media source");
     assert.doesNotMatch(html, /data:/i, "no inline media payload is painted");
