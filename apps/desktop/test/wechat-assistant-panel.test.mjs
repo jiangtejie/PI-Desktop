@@ -1,0 +1,254 @@
+/**
+ * Assistant panel presentation.
+ *
+ * `AssistantPanelView` is the SSR seam: one synthetic prop set per panel state
+ * (closed rail, open without a conversation, preparing, create failure, ready
+ * body) renders through Vite's SSR graph with the real English catalog. The
+ * view never mounts the live transcript; the ready body is whatever subtree the
+ * container passes, so server rendering keeps every state reachable without the
+ * preload bridge or a mounted session store.
+ *
+ * Server rendering runs no effects and no handlers. The container's hook
+ * wiring, the composer's submit path, and the Enter / Shift+Enter / IME
+ * contract are therefore explicit source-level wiring checks, not simulated
+ * interactions — the same approach the conversations tests use. The pure
+ * session-manager and prompt-context behavior is covered by
+ * `wechat-assistant-session.test.mjs`.
+ *
+ * Only synthetic conversation summaries are used; no account data, keys, or
+ * message bodies.
+ */
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import test from "node:test";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { createInstance } from "i18next";
+import { I18nextProvider } from "react-i18next";
+import { catalogs } from "@pi-desktop/i18n";
+import { createServer } from "vite";
+import { fileURLToPath } from "node:url";
+
+const ROOT = fileURLToPath(new URL("..", import.meta.url));
+
+const DIRECT = {
+  id: "direct-1",
+  title: "Li Wei",
+  kind: "direct",
+  unread: 0,
+  lastMessageAt: Date.UTC(2026, 11, 5, 10, 15),
+};
+
+/** The prop set a container would hand the panel view. */
+function viewProps(overrides = {}) {
+  return {
+    open: false,
+    wechatSession: null,
+    phase: "idle",
+    onToggle: () => undefined,
+    onRetry: () => undefined,
+    ...overrides,
+  };
+}
+
+async function withPanelModules(run) {
+  const server = await createServer({
+    root: ROOT,
+    configFile: false,
+    logLevel: "silent",
+    server: { middlewareMode: true, hmr: false, ws: false },
+    esbuild: { jsx: "automatic" },
+    appType: "custom",
+    optimizeDeps: { noDiscovery: true, include: [] },
+  });
+  try {
+    const { AssistantPanel, AssistantPanelView } = await server.ssrLoadModule(
+      "/src/features/wechat/conversations/AssistantPanel.tsx",
+    );
+    const i18n = createInstance();
+    await i18n.init({
+      lng: "en",
+      resources: { en: { translation: catalogs.en } },
+      interpolation: { escapeValue: false },
+    });
+    const render = (Component, props = {}, children = undefined) =>
+      renderToStaticMarkup(
+        createElement(I18nextProvider, { i18n }, createElement(Component, props, children)),
+      );
+    return await run({ render, AssistantPanel, AssistantPanelView });
+  } finally {
+    await server.close();
+  }
+}
+
+test("the closed panel is only a rail toggle that promises the assistant", async () => {
+  await withPanelModules(({ render, AssistantPanelView }) => {
+    const html = render(AssistantPanelView, viewProps());
+    assert.match(html, /class="assistant-panel-rail"/);
+    assert.match(html, /aria-expanded="false"/);
+    assert.match(html, /aria-label="Assistant"/, "the rail button names the assistant");
+    assert.doesNotMatch(html, /class="assistant-panel"/, "no panel body while collapsed");
+    assert.doesNotMatch(html, /aria-expanded="true"/);
+    assert.doesNotMatch(html, /WeChat assistant/, "the panel label belongs to the open panel");
+    assert.doesNotMatch(html, /Select a conversation/);
+    assert.doesNotMatch(html, /Preparing the assistant/);
+  });
+});
+
+test("an open panel without a conversation asks for one", async () => {
+  await withPanelModules(({ render, AssistantPanelView }) => {
+    const html = render(AssistantPanelView, viewProps({ open: true }));
+    assert.match(html, /class="assistant-panel"/);
+    assert.match(html, /aria-label="WeChat assistant"/);
+    assert.match(html, /aria-expanded="true"/);
+    assert.match(html, /Current conversation/);
+    assert.match(html, /The assistant reads messages only through tools when needed\./);
+    assert.match(html, /Select a conversation/);
+    assert.match(html, /Choose a WeChat conversation to start the assistant\./);
+    assert.doesNotMatch(html, /Preparing the assistant/);
+    assert.doesNotMatch(html, /could not be created/);
+  });
+});
+
+test("preparing names the selected conversation and announces the wait", async () => {
+  await withPanelModules(({ render, AssistantPanelView }) => {
+    const html = render(
+      AssistantPanelView,
+      viewProps({ open: true, wechatSession: DIRECT, phase: "preparing" }),
+    );
+    assert.match(html, /Current conversation/);
+    assert.ok(
+      html.indexOf("Current conversation") < html.indexOf("Li Wei"),
+      "the context label reads before the conversation title",
+    );
+    assert.match(html, /Li Wei/);
+    assert.match(html, /role="status"/);
+    assert.match(html, /Preparing the assistant…/);
+    assert.doesNotMatch(html, /Select a conversation/, "preparing is not the empty state");
+  });
+});
+
+test("a create failure explains itself and offers Retry", async () => {
+  await withPanelModules(({ render, AssistantPanelView }) => {
+    const html = render(
+      AssistantPanelView,
+      viewProps({ open: true, wechatSession: DIRECT, phase: "error" }),
+    );
+    assert.match(html, /role="alert"/);
+    assert.match(html, /The assistant session could not be created\./);
+    assert.match(html, /<button[^>]*>[\s\S]*?Retry<\/button>/);
+    assert.doesNotMatch(html, /Select a conversation/, "a failure is not the empty state");
+    assert.doesNotMatch(html, /Preparing the assistant/, "a failure ends the wait");
+  });
+});
+
+test("the ready body renders the transcript and composer subtree inside the panel", async () => {
+  await withPanelModules(({ render, AssistantPanelView }) => {
+    const html = render(
+      AssistantPanelView,
+      viewProps({ open: true, wechatSession: DIRECT, phase: "ready" }),
+      createElement("span", { className: "assistant-ready-marker" }, "transcript ready"),
+    );
+    assert.match(html, /assistant-ready-marker/);
+    assert.match(
+      html,
+      /class="assistant-panel"[\s\S]*assistant-ready-marker[\s\S]*<\/aside>/,
+      "the ready subtree lives inside the panel, not beside it",
+    );
+    assert.doesNotMatch(html, /Select a conversation/);
+    assert.doesNotMatch(html, /Preparing the assistant/);
+    assert.doesNotMatch(html, /could not be created/);
+  });
+});
+
+test("a conversation title is rendered as text, never as markup", async () => {
+  await withPanelModules(({ render, AssistantPanelView }) => {
+    const hostile = {
+      ...DIRECT,
+      title: '<img src=x onerror="alert(1)">',
+    };
+    const html = render(
+      AssistantPanelView,
+      viewProps({ open: true, wechatSession: hostile, phase: "preparing" }),
+    );
+    assert.doesNotMatch(html, /<img/, "the title never becomes an element");
+    assert.match(html, /&lt;img/, "the title stays escaped text");
+    assert.doesNotMatch(html, /onerror="alert/, "no attribute survives the title");
+  });
+});
+
+test("the container builds the live transcript and composer only for a ready session", async () => {
+  // Wiring check, not a simulated mount: the container is the only place the
+  // transcript and composer exist, and both are children of the view gated on
+  // a ready session. The seam itself must stay free of SessionPane so SSR can
+  // render every state without the store.
+  const source = await readFile(
+    new URL("../src/features/wechat/conversations/AssistantPanel.tsx", import.meta.url),
+    "utf8",
+  );
+  const containerAt = source.indexOf("export function AssistantPanel(");
+  const viewAt = source.indexOf("export function AssistantPanelView(");
+  assert.ok(containerAt !== -1, "the container is exported");
+  assert.ok(viewAt !== -1, "the view is exported");
+  const container = source.slice(containerAt, viewAt);
+  const view = source.slice(viewAt);
+
+  assert.match(container, /defaultOpen = false/, "production starts collapsed");
+  assert.match(
+    container,
+    /const sessionId = phase === "ready" \? assistantSessionId : null/,
+    "only a ready phase yields a transcript session",
+  );
+  assert.match(container, /<div className="assistant-panel-transcript">/);
+  assert.match(container, /<SessionPane sessionId=\{sessionId\} visible \/>/);
+  assert.match(
+    container,
+    /<AssistantComposer[\s\S]*?sessionId=\{sessionId\}[\s\S]*?wechatSession=\{wechatSession\}/,
+    "the composer targets the assistant session and the conversation",
+  );
+  assert.doesNotMatch(view, /SessionPane/, "the SSR seam never mounts the live transcript");
+});
+
+test("the composer submits through the shared prompt path and keeps bodies out", async () => {
+  const source = await readFile(
+    new URL("../src/features/wechat/conversations/AssistantComposer.tsx", import.meta.url),
+    "utf8",
+  );
+  assert.match(
+    source,
+    /const includeContext = !messages\.some\(\(message\) => message\.role === "user"\)/,
+    "the context prefix rides only the conversation's first prompt",
+  );
+  assert.match(source, /submitAssistantPrompt\(/);
+  assert.match(
+    source,
+    /context: \{ id: wechatSession\.id, title: wechatSession\.title \}/,
+    "only the conversation id and title enter the prompt",
+  );
+  assert.doesNotMatch(source, /message\.text/, "message bodies never enter the prompt");
+  assert.match(source, /if \(sent\) setText\(""\)/, "a sent prompt clears the input");
+  assert.match(source, /event\.key !== "Enter" \|\| event\.shiftKey/, "Enter sends, Shift+Enter keeps a newline");
+  assert.match(source, /isComposing/, "an IME composition never sends");
+  assert.match(
+    source,
+    /disabled=\{text\.trim\(\) === "" \|\| running\}/,
+    "Send is disabled while blank or running",
+  );
+  assert.match(source, /void abort\(\)/, "Stop aborts the turn");
+});
+
+test("the panel hook ensures in place and rebuilds on language change", async () => {
+  const source = await readFile(
+    new URL("../src/features/wechat/conversations/use-assistant-session.ts", import.meta.url),
+    "utf8",
+  );
+  assert.match(source, /t\("privateDomain\.assistant\.sessionTitle", \{[\s\S]*?title: input\.wechatSession\.title/);
+  assert.match(source, /api\.createSession\(\{ title, mode: "agent" \}\)/);
+  assert.match(source, /selectSession\(id, \{ inPlace: true \}\)/);
+  assert.match(source, /manager\.current\.invalidate\(\)/, "leaving the conversation drops a stale select");
+  assert.match(
+    source,
+    /\[input\.open, input\.accountKey, input\.wechatSession\?\.id, nonce, t\]/,
+    "the effect re-runs on language change so the title is rebuilt",
+  );
+});

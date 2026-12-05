@@ -1,0 +1,93 @@
+/*
+ * The assistant panel's minimal prompt box.
+ *
+ * The full composer (attachments, model menus, queues) stays on the Chat page;
+ * this one only sends text into the panel's assistant session and stops a
+ * running turn. It rides the shared prompt path so streaming, permissions, and
+ * approvals behave exactly like the main chat.
+ *
+ * The context prefix is decided at submit time: it rides only the first prompt
+ * of a conversation (the session has no user message yet), so later turns do
+ * not repeat it. Enter sends, Shift+Enter keeps the newline, and an IME
+ * composition never submits, matching the main composer.
+ */
+import { useState } from "react";
+import type { KeyboardEvent } from "react";
+import { useTranslation } from "react-i18next";
+import type { WechatSessionSummary } from "@pi-desktop/shared";
+import { Button, Textarea } from "../../../components/ui";
+import { IconArrowUp, IconStop } from "../../../components/icons";
+import { useAppStore } from "../../../stores/app-store";
+import { submitAssistantPrompt } from "./assistant-context";
+
+export type AssistantComposerProps = {
+  sessionId: string;
+  wechatSession: WechatSessionSummary;
+};
+
+export function AssistantComposer({ sessionId, wechatSession }: AssistantComposerProps) {
+  const { t } = useTranslation();
+  const [text, setText] = useState("");
+  const running = useAppStore((state) => state.runningSessions[sessionId] ?? false);
+  const messages = useAppStore((state) => state.messages);
+  const sendPrompt = useAppStore((state) => state.sendPrompt);
+  const abort = useAppStore((state) => state.abort);
+  const includeContext = !messages.some((message) => message.role === "user");
+
+  const submit = () => {
+    if (text.trim() === "" || running) return;
+    void submitAssistantPrompt({
+      text,
+      sessionId,
+      includeContext,
+      context: { id: wechatSession.id, title: wechatSession.title },
+      sendPrompt,
+    }).then((sent) => {
+      if (sent) setText("");
+    });
+  };
+
+  const handleKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+    if (event.key !== "Enter" || event.shiftKey) return;
+    event.preventDefault();
+    submit();
+  };
+
+  return (
+    <div className="assistant-composer">
+      <Textarea
+        className="assistant-composer-input"
+        rows={2}
+        aria-label={t("privateDomain.assistant.composerPlaceholder")}
+        placeholder={t("privateDomain.assistant.composerPlaceholder")}
+        value={text}
+        onChange={(event) => setText(event.target.value)}
+        onKeyDown={handleKeyDown}
+      />
+      <div className="assistant-composer-actions">
+        {running ? (
+          <Button
+            type="button"
+            size="sm"
+            variant="secondary"
+            aria-label={t("privateDomain.assistant.stop")}
+            onClick={() => void abort()}
+          >
+            <IconStop size={12} />
+          </Button>
+        ) : null}
+        <Button
+          type="button"
+          size="sm"
+          variant="primary"
+          aria-label={t("privateDomain.assistant.send")}
+          disabled={text.trim() === "" || running}
+          onClick={submit}
+        >
+          <IconArrowUp size={14} />
+        </Button>
+      </div>
+    </div>
+  );
+}
