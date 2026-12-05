@@ -521,7 +521,8 @@ export function createSessionSlice({
         // Baseline for the stale-read guard below. It is taken after this
         // selection's own provisional commits (which can move the cache entry
         // themselves) but before workspace alignment, so an idle edit landing
-        // during alignment or the read is still detected.
+        // during alignment or the read is still detected. In-place selections
+        // skip alignment, so for them only the read can supersede the baseline.
         const transcriptBeforeAlignment = runtime.sessionTranscriptCache.get(id);
         if (summary) {
           if (
