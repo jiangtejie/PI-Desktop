@@ -177,6 +177,79 @@ test("the workbench renders the session column and the active thread from one sn
   });
 });
 
+test("the assistant slot closes the panes row, after the reading pane", async () => {
+  await withWorkbenchModules(({ render, ConversationsWorkbenchView }) => {
+    const html = render(ConversationsWorkbenchView, {
+      ...viewProps(
+        conversationsState({
+          sessions: [DIRECT, GROUP],
+          activeSessionId: DIRECT.id,
+          messages: [MESSAGE_DIRECT],
+        }),
+      ),
+      assistant: createElement("span", { className: "assistant-slot" }, "assistant-slot"),
+    });
+    assert.match(html, /class="assistant-slot"/);
+    assert.ok(
+      html.indexOf('class="conversation-thread') < html.indexOf('class="assistant-slot"'),
+      "the assistant renders after the reading pane",
+    );
+    // The view hands the assistant to the panes row, never beside it: the
+    // below-1100px overlay anchors to `.conversations-workbench-panes`, so the
+    // slot must be its last child. The workbench closes right after the row.
+    assert.match(
+      html,
+      /<span class="assistant-slot">assistant-slot<\/span><\/div><\/div>$/,
+      "the assistant is the panes' last child",
+    );
+
+    // Without the slot the workbench is unchanged: the assistant is optional.
+    const bare = render(ConversationsWorkbenchView, viewProps(conversationsState()));
+    assert.doesNotMatch(bare, /assistant-slot/);
+    assert.match(bare, /class="conversations-workbench-panes"/);
+  });
+});
+
+test("the container mounts the collapsed assistant rail beside the panes", async () => {
+  await withWorkbenchModules(({ render, ConversationsWorkbench }) => {
+    // Server rendering runs no effects: this is the container's first frame
+    // with a fake data API and an explicit connection identity. The panel
+    // starts collapsed, so the rail is the whole assistant on screen — and it
+    // must already sit inside the panes row the narrow overlay anchors to.
+    const calls = [];
+    const fakeApi = {
+      ensureConnected: async () => {
+        calls.push("ensureConnected");
+        return { state: "connected", configured: true, platformSupported: true };
+      },
+      sessions: async () => {
+        calls.push("sessions");
+        return { sessions: [] };
+      },
+      messages: async (query) => {
+        calls.push(`messages:${query.sessionId}`);
+        return { messages: [] };
+      },
+    };
+    const html = render(ConversationsWorkbench, { connectionKey: "acct:1", api: fakeApi });
+    assert.match(html, /class="conversations-workbench"/);
+    assert.match(html, /class="conversation-thread/);
+    assert.match(
+      html,
+      /<aside class="assistant-panel-rail" aria-label="WeChat assistant">/,
+      "the panel starts collapsed, so the rail carries the assistant",
+    );
+    assert.match(html, /aria-expanded="false"/);
+    assert.doesNotMatch(html, /class="assistant-panel"/, "no open panel before the user asks");
+    assert.ok(
+      html.indexOf('class="conversation-thread') <
+        html.indexOf('class="assistant-panel-rail"'),
+      "the rail closes the panes row after the reading pane",
+    );
+    assert.deepEqual(calls, [], "server rendering never reaches the data API");
+  });
+});
+
 test("the coverage banner renders once above both panes, including with a neutral thread", async () => {
   await withWorkbenchModules(
     ({ render, ConversationsWorkbenchView, WechatCoverageNotice }) => {
@@ -425,6 +498,41 @@ test("the workbench key follows the connection identity, not the object identity
   });
 });
 
+test("the container hands the panel the connection identity and the active conversation", async () => {
+  // The panel's open state is React-local, so the ready body never occurs in a
+  // server render; the container wiring is pinned at the source like the rest
+  // of this file's event wiring. `connectionKey` is required, not an optional
+  // override, because the assistant session map must be scoped to the
+  // connection for the workbench's whole mount lifetime.
+  const source = await readFile(
+    new URL(
+      "../src/features/wechat/conversations/ConversationsWorkbench.tsx",
+      import.meta.url,
+    ),
+    "utf8",
+  );
+  assert.match(
+    source,
+    /export type ConversationsWorkbenchProps = \{[\s\S]*?connectionKey: string;[\s\S]*?\};/,
+    "the workbench requires the connection identity",
+  );
+  assert.match(
+    source,
+    /const activeWechat =\s*state\.sessions\.find\(\(session\) => session\.id === state\.activeSessionId\) \?\? null/,
+    "the panel follows the controller's active session on every render",
+  );
+  assert.match(
+    source,
+    /<AssistantPanel[\s\S]*?connectionKey=\{connectionKey\}[\s\S]*?wechatSession=\{activeWechat\}/,
+    "the panel receives the connection identity and the active conversation",
+  );
+  assert.match(
+    source,
+    /assistant=\{[\s\S]*?<AssistantPanel/,
+    "the panel rides the view's assistant slot",
+  );
+});
+
 test("the surface mounts the workbench keyed by the connection identity", async () => {
   const surface = await readFile(
     new URL(
@@ -437,8 +545,8 @@ test("the surface mounts the workbench keyed by the connection identity", async 
   assert.match(surface, /import \{ ConversationsWorkbench \} from "\.\/ConversationsWorkbench"/);
   assert.match(
     surface,
-    /<ConversationsWorkbench key=\{conversationsConnectionKey\(status\)\} \/>/,
-    "the ready branch remounts the workbench when the connection identity changes",
+    /<ConversationsWorkbench\s+key=\{conversationsConnectionKey\(status\)\}\s+connectionKey=\{conversationsConnectionKey\(status\)\}\s+\/>/,
+    "the ready branch remounts the workbench when the connection identity changes and hands the same identity to the assistant",
   );
   assert.match(
     surface,
