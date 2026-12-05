@@ -716,9 +716,10 @@ function createHandler({
 
   /**
    * Bounded contact tool page: map the raw rows to `{id, title, remark?}`,
-   * filter by the query across the display fields, then cap. Contact preflight
-   * mirrors `contacts.list`; fixture mode serves synthetic rows and no
-   * coverage.
+   * filter by the query across the display fields, then cap. `truncated`
+   * flags both the item window (matches beyond the limit) and the text-budget
+   * shrink; `title`/`remark` clip silently. Contact preflight mirrors
+   * `contacts.list`; fixture mode serves synthetic rows and no coverage.
    */
   async function toolListContacts(params) {
     const query = truncateText(String(params.query ?? "").trim(), TOOL_QUERY_MAX).toLowerCase();
@@ -745,31 +746,38 @@ function createHandler({
         return toolError(error, "WeChat contacts could not be read");
       }
     }
-    const contacts = rows
+    const matched = rows
       .map(mapContact)
-      .filter((contact) => contact && contactMatches(contact, query))
-      .slice(0, limit)
-      .map((contact) => ({
-        id: contact.id,
-        title: contact.displayName,
-        ...(contact.remark ? { remark: contact.remark } : {}),
-      }));
+      .filter((contact) => contact && contactMatches(contact, query));
+    // The match count decides the flag before the window shrinks, so a full
+    // page reports `truncated` even when its text still fits the budget.
+    const limitTruncated = matched.length > limit;
+    const contacts = matched.slice(0, limit).map((contact) => ({
+      id: contact.id,
+      // Field clipping stays silent, like session titles: only the item
+      // window and the text budget set `truncated`.
+      title: truncateText(contact.displayName, TOOL_TITLE_MAX),
+      ...(contact.remark ? { remark: truncateText(contact.remark, TOOL_TITLE_MAX) } : {}),
+    }));
     const coveragePayload = toolCoverage();
     const text = boundToolText((count, capped) => {
+      const truncated = limitTruncated || capped;
       const payload = { contacts: contacts.slice(0, count) };
       if (coveragePayload) payload.coverage = coveragePayload;
-      payload.truncated = capped;
-      if (capped) payload.deliveredCount = count;
+      payload.truncated = truncated;
+      if (truncated) payload.deliveredCount = count;
       return payload;
     }, contacts.length);
     return { ok: true, data: { text } };
   }
 
   /**
-   * Bounded message-body search tool page over WeChat's FTS index only. A
-   * missing or undecryptable index is the stable `WECHAT_INDEX_NOT_READY`
-   * hint; each hit keeps the raw session id so the model can open the thread
-   * with the messages tool.
+   * Bounded message-body search tool page over WeChat's FTS index only. The
+   * reader is asked for one row past the limit so a saturated window is
+   * detectable; `truncated` flags it and the 64 KiB text-budget shrink.
+   * Snippets clip silently to 200 chars. A missing or undecryptable index is
+   * the stable `WECHAT_INDEX_NOT_READY` hint; each hit keeps the raw session
+   * id so the model can open the thread with the messages tool.
    */
   async function toolSearchMessages(params) {
     const query = truncateText(String(params.query ?? "").trim(), TOOL_QUERY_MAX);
@@ -788,10 +796,10 @@ function createHandler({
       hits = FIXTURE_MESSAGES.filter((message) =>
         String(message[4]).toLowerCase().includes(lowered),
       )
-        // The fixture mirrors the real reader's contract: newest hits first,
-        // so the limit keeps the newest fixtures too.
+        // The fixture mirrors the real reader's contract: newest hits first
+        // and one row past the requested window so saturation is detectable.
         .sort((a, b) => b[5] - a[5])
-        .slice(0, limit)
+        .slice(0, limit + 1)
         .map(([, sessionId, sender, , text, createdAt]) => ({
           sessionId,
           sessionTitle: titles.get(sessionId) ?? sessionId,
@@ -827,7 +835,7 @@ function createHandler({
       }
       let rows;
       try {
-        rows = await real.searchMessages(query, limit);
+        rows = await real.searchMessages(query, limit + 1);
       } catch (error) {
         return toolError(error);
       }
@@ -846,19 +854,23 @@ function createHandler({
         // become hits.
         .filter((hit) => hit.sessionId.length > 0)
         // Each FTS content table is read oldest-first and the tables are
-        // concatenated, so order the merged window newest-first and keep the
-        // newest hits when the limit truncates.
-        .sort((a, b) => b.createdAt - a.createdAt)
-        .slice(0, limit);
+        // concatenated, so order the merged window newest-first; the limit
+        // below then keeps the newest hits.
+        .sort((a, b) => b.createdAt - a.createdAt);
     }
+    // A hit past the requested window proves the search page is saturated;
+    // the delivered page keeps the newest hits up to the caller's limit.
+    const limitTruncated = hits.length > limit;
+    const delivered = hits.slice(0, limit);
     const coveragePayload = toolCoverage();
     const text = boundToolText((count, capped) => {
-      const payload = { messages: hits.slice(0, count) };
+      const truncated = limitTruncated || capped;
+      const payload = { messages: delivered.slice(0, count) };
       if (coveragePayload) payload.coverage = coveragePayload;
-      payload.truncated = capped;
-      if (capped) payload.deliveredCount = count;
+      payload.truncated = truncated;
+      if (truncated) payload.deliveredCount = count;
       return payload;
-    }, hits.length);
+    }, delivered.length);
     return { ok: true, data: { text } };
   }
 

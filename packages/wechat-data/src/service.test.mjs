@@ -275,6 +275,7 @@ async function connectedMessageSearchHandler({
   rows = [],
   preflight = messageSearchPreflight(),
   hasMessageFts = true,
+  pageByLimit = false,
 } = {}) {
   const calls = { searchMessages: [], hasMessageFts: 0, preflight: 0 };
   const { instance } = fakeReal({
@@ -288,7 +289,9 @@ async function connectedMessageSearchHandler({
     },
     async searchMessages(query, limit) {
       calls.searchMessages.push([query, limit]);
-      return rows;
+      // `pageByLimit` mirrors the reader contract (at most `limit` rows);
+      // otherwise the fake returns its whole recording regardless.
+      return pageByLimit ? rows.slice(0, limit) : rows;
     },
   });
   const handler = createHandler({ realFactory: () => instance });
@@ -1596,16 +1599,22 @@ test("filters contact tool pages by query and clamps the limit", async () => {
     await handler.handle({ method: "tools.list_contacts", params: {} }),
   );
   assert.equal(fallback.contacts.length, TOOL_CONTACT_LIMIT_DEFAULT);
+  assert.equal(fallback.truncated, true, "60 matches fill the default window");
+  assert.equal(fallback.deliveredCount, TOOL_CONTACT_LIMIT_DEFAULT);
 
   const capped = toolPayload(
     await handler.handle({ method: "tools.list_contacts", params: { limit: 999 } }),
   );
   assert.equal(capped.contacts.length, TOOL_CONTACT_LIMIT_MAX);
+  assert.equal(capped.truncated, true);
+  assert.equal(capped.deliveredCount, TOOL_CONTACT_LIMIT_MAX);
 
   const floor = toolPayload(
     await handler.handle({ method: "tools.list_contacts", params: { limit: 0 } }),
   );
   assert.equal(floor.contacts.length, 1);
+  assert.equal(floor.truncated, true);
+  assert.equal(floor.deliveredCount, 1);
 
   const filtered = toolPayload(
     await handler.handle({
@@ -1618,7 +1627,19 @@ test("filters contact tool pages by query and clamps the limit", async () => {
     ["wxid_c59"],
   );
   assert.equal(filtered.truncated, false);
-  assert.equal(calls.listContacts, 4);
+
+  // "Contact 5" matches 5 and 50..59: eleven rows, so an eleven-row page is
+  // exact and must not claim truncation.
+  const exact = toolPayload(
+    await handler.handle({
+      method: "tools.list_contacts",
+      params: { query: "contact 5", limit: 11 },
+    }),
+  );
+  assert.equal(exact.contacts.length, 11);
+  assert.equal(exact.truncated, false);
+  assert.equal(exact.deliveredCount, undefined);
+  assert.equal(calls.listContacts, 5);
 });
 
 test("slices contact tool queries at 200 characters", async () => {
@@ -1723,7 +1744,13 @@ test("serves synthetic contacts from the fixture harness on the contact tool", a
 
 test("caps contact tool text at 64 KiB with deliveredCount", async () => {
   const rows = Array.from({ length: TOOL_CONTACT_LIMIT_MAX }, (_, index) =>
-    contactRow({ username: `wxid_${index}`, displayName: "客".repeat(4000) }),
+    contactRow({
+      // `id` is the addressing key and stays uncapped: with title and remark
+      // clipped to 200 chars, only long rows can still saturate the budget.
+      username: `wxid_${index}_${"u".repeat(1000)}`,
+      displayName: "客".repeat(4000),
+      remark: "客".repeat(4000),
+    }),
   );
   const { handler } = await connectedContactHandler({ rows });
   const result = await handler.handle({
@@ -1737,7 +1764,13 @@ test("caps contact tool text at 64 KiB with deliveredCount", async () => {
   assert.ok(payload.deliveredCount > 0);
   assert.ok(payload.deliveredCount < TOOL_CONTACT_LIMIT_MAX);
   assert.equal(payload.contacts.length, payload.deliveredCount);
-  assert.ok(payload.contacts.every((contact) => contact.title.length === 4000));
+  assert.ok(
+    payload.contacts.every(
+      (contact) =>
+        contact.title.length === TOOL_TITLE_MAX && contact.remark.length === TOOL_TITLE_MAX,
+    ),
+    "title and remark clip silently at 200 chars",
+  );
 });
 
 test("serves message-search tool payloads with mapped FTS hits", async () => {
@@ -1773,7 +1806,7 @@ test("serves message-search tool payloads with mapped FTS hits", async () => {
     params: { query: "  货  ", limit: 2 },
   });
   const payload = toolPayload(result);
-  assert.deepEqual(calls.searchMessages, [["货", 2]]);
+  assert.deepEqual(calls.searchMessages, [["货", 3]]);
   assert.equal(payload.messages.length, 2);
   assert.deepEqual(payload.messages[0], {
     sessionId: "group-product",
@@ -1852,6 +1885,8 @@ test("orders message-search tool hits newest first before the limit", async () =
     capped.messages.map((message) => message.createdAt),
     [1_796_000_500_000, 1_796_000_400_000],
   );
+  assert.equal(capped.truncated, true, "rows beyond the limit flag the window");
+  assert.equal(capped.deliveredCount, 2);
 
   const full = toolPayload(
     await handler.handle({
@@ -1863,10 +1898,97 @@ test("orders message-search tool hits newest first before the limit", async () =
     full.messages.map((message) => message.createdAt),
     [1_796_000_500_000, 1_796_000_400_000, 1_796_000_300_000, 1_796_000_100_000],
   );
+  assert.equal(full.truncated, false);
+  assert.equal(full.deliveredCount, undefined);
   assert.deepEqual(calls.searchMessages, [
-    ["货", 2],
-    ["货", 20],
+    ["货", 3],
+    ["货", 21],
   ]);
+});
+
+test("flags a saturated message-search window and delivers the newest page", async () => {
+  // The reader is asked for one row past the limit; exactly `limit + 1` rows
+  // come back, so the page is saturated even though an exact page is not.
+  const rows = [
+    {
+      time: 1_796_000_500,
+      sessionId: "产品交流群",
+      sessionIdRaw: "group-product",
+      sessionTitle: "产品交流群",
+      sender: "客户 B",
+      content: "最新的一条命中",
+    },
+    {
+      time: 1_796_000_100,
+      sessionId: "客户 A",
+      sessionIdRaw: "direct-customer-a",
+      sessionTitle: "客户 A",
+      sender: "客户 A",
+      content: "最早的一条命中",
+    },
+    {
+      time: 1_796_000_300,
+      sessionId: "客户 D",
+      sessionIdRaw: "direct-customer-d",
+      sessionTitle: "客户 D",
+      sender: "客户 D",
+      content: "第三条命中",
+    },
+  ];
+  const { handler, calls } = await connectedMessageSearchHandler({
+    rows,
+    pageByLimit: true,
+  });
+  const payload = toolPayload(
+    await handler.handle({
+      method: "tools.search_messages",
+      params: { query: "货", limit: 2 },
+    }),
+  );
+  assert.deepEqual(calls.searchMessages, [["货", 3]]);
+  assert.equal(payload.messages.length, 2);
+  assert.equal(payload.truncated, true);
+  assert.equal(payload.deliveredCount, 2);
+  assert.deepEqual(
+    payload.messages.map((message) => message.createdAt),
+    [1_796_000_500_000, 1_796_000_300_000],
+    "the newest hits survive the limit",
+  );
+});
+
+test("leaves an exact message-search page unflagged", async () => {
+  const rows = [
+    {
+      time: 1_796_000_200,
+      sessionId: "产品交流群",
+      sessionIdRaw: "group-product",
+      sessionTitle: "产品交流群",
+      sender: "客服",
+      content: "有货，今天可以发。",
+    },
+    {
+      time: 1_796_000_100,
+      sessionId: "产品交流群",
+      sessionIdRaw: "group-product",
+      sessionTitle: "产品交流群",
+      sender: "客户 A",
+      content: "这个型号还有货吗？",
+    },
+  ];
+  const { handler, calls } = await connectedMessageSearchHandler({
+    rows,
+    pageByLimit: true,
+  });
+  const payload = toolPayload(
+    await handler.handle({
+      method: "tools.search_messages",
+      params: { query: "货", limit: 2 },
+    }),
+  );
+  assert.deepEqual(calls.searchMessages, [["货", 3]]);
+  assert.equal(payload.messages.length, 2);
+  assert.equal(payload.truncated, false, "an unsaturated window is not truncated");
+  assert.equal(payload.deliveredCount, undefined);
 });
 
 test("returns an empty message-search tool text for an empty query without reading", async () => {
@@ -1901,11 +2023,12 @@ test("clamps message-search tool limits and slices the query at 200 characters",
   });
   assert.equal(sliced.ok, true, JSON.stringify(sliced));
   assert.deepEqual(calls.searchMessages, [
-    ["货", TOOL_SEARCH_LIMIT_DEFAULT],
-    ["货", TOOL_SEARCH_LIMIT_MAX],
-    ["货", 1],
-    ["货", 3],
-    ["搜".repeat(TOOL_QUERY_MAX), TOOL_SEARCH_LIMIT_DEFAULT],
+    // The tool asks for one row past the limit so saturation is detectable.
+    ["货", TOOL_SEARCH_LIMIT_DEFAULT + 1],
+    ["货", TOOL_SEARCH_LIMIT_MAX + 1],
+    ["货", 2],
+    ["货", 4],
+    ["搜".repeat(TOOL_QUERY_MAX), TOOL_SEARCH_LIMIT_DEFAULT + 1],
   ]);
 });
 
@@ -2050,6 +2173,8 @@ test("serves fixture message-search tool hits with session titles", async () => 
   );
   assert.equal(capped.messages.length, 1);
   assert.equal(capped.messages[0].createdAt, 1_796_000_200_000);
+  assert.equal(capped.truncated, true, "the second fixture hit fills the window");
+  assert.equal(capped.deliveredCount, 1);
 
   const blank = toolPayload(
     await handler.handle({
