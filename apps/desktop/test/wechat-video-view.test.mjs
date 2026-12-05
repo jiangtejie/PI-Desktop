@@ -1,0 +1,217 @@
+/**
+ * Video row presentation, and the video container's wiring.
+ *
+ * The view is the SSR seam: it renders one `MediaState<WechatVideoResult>`
+ * snapshot for one video row, so idle, loading, ready, unsupported, and failed
+ * frames are rendered through Vite's SSR graph with synthetic payloads. A ready
+ * frame renders only payloads that pass the kind/MIME/token-URL renderability
+ * gate; a wrong kind, a non-`video/mp4` MIME, or a URL that is not exactly
+ * `pi-wechat-media://<32 lowercase hex>` (an `https:`/`file:`/`data:` URL, a
+ * short token) falls back to the stable `WECHAT_MEDIA_UNSUPPORTED` copy without
+ * a `src` or an element. Server rendering runs no effects, so the container's
+ * visibility arming and dispose lifecycle cannot execute here; those are
+ * pinned as source-level wiring expressions in the last test instead of a
+ * simulated intersection. A real IntersectionObserver replay (and a browser's
+ * media decode) remains an Electron-level concern.
+ *
+ * Only synthetic video descriptors and senders; no account media, tokens,
+ * keys, paths, or cached files appear in this test.
+ */
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import test from "node:test";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { createInstance } from "i18next";
+import { I18nextProvider } from "react-i18next";
+import { catalogs } from "@pi-desktop/i18n";
+import { createServer } from "vite";
+import { fileURLToPath } from "node:url";
+
+const ROOT = fileURLToPath(new URL("..", import.meta.url));
+
+const SENDER = "Li Wei";
+const VIDEO_TOKEN = "0123456789abcdef0123456789abcdef";
+const VIDEO_URL = `pi-wechat-media://${VIDEO_TOKEN}`;
+
+const IDLE = { phase: "idle", result: null, errorCode: null };
+const LOADING = { phase: "loading", result: null, errorCode: null };
+const VIDEO_RESULT = {
+  kind: "video",
+  mime: "video/mp4",
+  bytes: 4096,
+  expiresAt: Date.UTC(2026, 11, 5, 10, 30),
+  url: VIDEO_URL,
+};
+const READY_VIDEO = { phase: "ready", result: VIDEO_RESULT, errorCode: null };
+
+function errorState(code) {
+  return { phase: "error", result: null, errorCode: code };
+}
+
+function readyWith(overrides) {
+  return { phase: "ready", result: { ...VIDEO_RESULT, ...overrides }, errorCode: null };
+}
+
+async function withViewModules(run) {
+  const server = await createServer({
+    root: ROOT,
+    configFile: false,
+    logLevel: "silent",
+    server: { middlewareMode: true, hmr: false, ws: false },
+    esbuild: { jsx: "automatic" },
+    appType: "custom",
+    optimizeDeps: { noDiscovery: true, include: [] },
+  });
+  try {
+    const { WechatVideoView, isRenderableVideoResult } = await server.ssrLoadModule(
+      "/src/features/wechat/conversations/WechatVideo.tsx",
+    );
+    const i18n = createInstance();
+    await i18n.init({
+      lng: "en",
+      resources: { en: { translation: catalogs.en } },
+      interpolation: { escapeValue: false },
+    });
+    const render = (props) =>
+      renderToStaticMarkup(
+        createElement(
+          I18nextProvider,
+          { i18n },
+          createElement(WechatVideoView, { onRetry: () => undefined, ...props }),
+        ),
+      );
+    return await run({ render, isRenderableVideoResult });
+  } finally {
+    await server.close();
+  }
+}
+
+test("an idle or loading video row shows the video loading copy and no source", async () => {
+  await withViewModules(({ render }) => {
+    for (const state of [IDLE, LOADING]) {
+      const html = render({ sender: SENDER, state });
+      assert.match(html, /class="wechat-media-loading" role="status"/);
+      assert.match(html, /Loading video…/);
+      assert.doesNotMatch(html, /Loading image…|Loading voice…/);
+      assert.doesNotMatch(html, /src=/, "an unloaded video must never carry a src");
+      assert.doesNotMatch(html, /<video|<audio|<img/);
+    }
+  });
+});
+
+test("a failed video row shows the stable code, the WeChat copy, and Retry without a source", async () => {
+  await withViewModules(({ render }) => {
+    const html = render({ sender: SENDER, state: errorState("WECHAT_MEDIA_UNAVAILABLE") });
+    assert.match(html, /class="wechat-media-error" role="alert"/);
+    assert.match(html, /<code>WECHAT_MEDIA_UNAVAILABLE<\/code>/);
+    assert.match(html, /That media item is no longer available\./);
+    assert.match(html, /<button[^>]*>Retry<\/button>/);
+    assert.doesNotMatch(html, /src=/, "a failed read must never carry a src");
+    assert.doesNotMatch(html, /<video/);
+  });
+});
+
+test("a failure without a code falls back to the stable media-unavailable copy", async () => {
+  await withViewModules(({ render }) => {
+    const html = render({ sender: SENDER, state: errorState(null) });
+    assert.match(html, /<code>WECHAT_MEDIA_UNAVAILABLE<\/code>/);
+    assert.match(html, /That media item is no longer available\./);
+    assert.match(html, /<button[^>]*>Retry<\/button>/);
+    assert.doesNotMatch(html, /src=/);
+  });
+});
+
+test("a ready video renders a controlled player with the token URL and a sender label", async () => {
+  await withViewModules(({ render }) => {
+    const html = render({ sender: SENDER, state: READY_VIDEO });
+    const video = html.match(/<video([^>]*)>([\s\S]*?)<\/video>/);
+    assert.ok(video, "a ready video renders a <video>");
+    const attrs = video[1];
+    assert.match(attrs, /class="wechat-media-video"/);
+    assert.match(attrs, new RegExp(`src="${VIDEO_URL}"`));
+    assert.match(attrs, /controls=""/);
+    assert.match(attrs, /preload="metadata"/);
+    assert.match(attrs, /aria-label="Video from Li Wei"/);
+    assert.doesNotMatch(attrs, /autoplay/, "a video row never autoplays");
+    assert.doesNotMatch(html, /wechat-media-loading/);
+    assert.doesNotMatch(html, /wechat-media-error/);
+    assert.doesNotMatch(html, /<audio|<img/);
+  });
+});
+
+test("a ready payload outside the token contract shows the unsupported fallback", async () => {
+  await withViewModules(({ render, isRenderableVideoResult }) => {
+    const unsafeStates = [
+      { case: "https URL", state: readyWith({ url: "https://media.invalid/synthetic.mp4" }) },
+      { case: "file URL", state: readyWith({ url: "file:///tmp/synthetic.mp4" }) },
+      { case: "data URL", state: readyWith({ url: "data:video/mp4;base64,AAECAwQ=" }) },
+      { case: "short token", state: readyWith({ url: "pi-wechat-media://abc123" }) },
+      {
+        case: "uppercase token",
+        state: readyWith({ url: "pi-wechat-media://0123456789ABCDEF0123456789ABCDEF" }),
+      },
+      { case: "non-video mime", state: readyWith({ mime: "video/webm" }) },
+      { case: "foreign kind", state: readyWith({ kind: "image" }) },
+    ];
+    for (const { case: name, state } of unsafeStates) {
+      assert.equal(isRenderableVideoResult(state.result), false, name);
+      const html = render({ sender: SENDER, state });
+      assert.match(html, /class="wechat-media-error" role="alert"/, name);
+      assert.match(html, /<code>WECHAT_MEDIA_UNSUPPORTED<\/code>/, name);
+      assert.match(
+        html,
+        /This media type is not supported and is not delivered\./,
+        name,
+      );
+      assert.match(html, /<button[^>]*>Retry<\/button>/, name);
+      assert.doesNotMatch(html, /src=/, `${name} must never carry a src`);
+      assert.doesNotMatch(html, /<video|<audio|<img/, name);
+    }
+
+    assert.equal(isRenderableVideoResult(VIDEO_RESULT), true);
+    const valid = render({ sender: SENDER, state: READY_VIDEO });
+    assert.match(valid, /<video[^>]*src="/, "a valid token payload still renders");
+    assert.doesNotMatch(valid, /wechat-media-error/);
+  });
+});
+
+test("sender text is React-escaped, never an HTML injection path", async () => {
+  await withViewModules(({ render }) => {
+    const hostile = 'Li <b>Wei</b> & "co"';
+    const html = render({ sender: hostile, state: READY_VIDEO });
+    assert.match(
+      html,
+      /aria-label="Video from Li &lt;b&gt;Wei&lt;\/b&gt; &amp; &quot;co&quot;"/,
+    );
+    assert.doesNotMatch(html, /<b>Wei<\/b>/);
+  });
+});
+
+test("the container wires visibility arming, start-after-armed, the shared queue, and dispose", async () => {
+  // No DOM or IntersectionObserver harness exists in this SSR test, so this
+  // pins the container's wiring expressions, not a simulated intersection:
+  // one generic controller per media id behind the shared bounded queue,
+  // arming above the fold or immediately when the observer API is missing,
+  // `start` only after arming, and a cleanup that disposes the controller.
+  const source = await readFile(
+    new URL("../src/features/wechat/conversations/WechatVideo.tsx", import.meta.url),
+    "utf8",
+  );
+  assert.match(
+    source,
+    /createMediaController<WechatVideoResult>\(\s*mediaId,\s*loadWechatVideo,\s*wechatMediaRequestQueue,?\s*\)/,
+    "the row hands the generic controller the shared bounded queue",
+  );
+  assert.match(
+    source,
+    /wechatDataApi\.video\(\{ mediaId \}\)/,
+    "the loader maps the media id onto the typed video query",
+  );
+  assert.match(source, /new IntersectionObserver\(/);
+  assert.match(source, /rootMargin: "200px"/);
+  assert.match(source, /typeof IntersectionObserver === "undefined"[\s\S]*?setArmed\(true\)/);
+  assert.match(source, /if \(armed\) controller\.start\(\)/);
+  assert.match(source, /controller\.dispose\(\)/);
+  assert.match(source, /onRetry=\{controller\.retry\}/);
+});

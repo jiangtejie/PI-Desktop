@@ -77,6 +77,52 @@ test("media reads go through the typed channel with the media id", async () => {
   }
 });
 
+test("video reads go through the typed video channel with the media id", async () => {
+  const calls = [];
+  const videoResult = {
+    kind: "video",
+    mime: "video/mp4",
+    bytes: 2048,
+    expiresAt: Date.UTC(2026, 11, 5, 10, 30),
+    url: "pi-wechat-media://0123456789abcdef0123456789abcdef",
+  };
+  globalThis.window = {
+    piDesktop: {
+      invoke: async (channel, params) => {
+        calls.push([channel, params]);
+        return { ok: true, data: videoResult };
+      },
+    },
+  };
+  try {
+    const result = await wechatDataApi.video({ mediaId: "srv:9" });
+    assert.deepEqual(result, videoResult);
+    assert.deepEqual(calls, [[IPC.invoke.wechatMediaVideo, { mediaId: "srv:9" }]]);
+  } finally {
+    delete globalThis.window;
+  }
+});
+
+test("video reads preserve the stable WeChat error code", async () => {
+  globalThis.window = {
+    piDesktop: {
+      invoke: async () => ({
+        ok: false,
+        error: { code: "WECHAT_MEDIA_UNAVAILABLE", message: "video file is not cached locally" },
+      }),
+    },
+  };
+  try {
+    await assert.rejects(
+      wechatDataApi.video({ mediaId: "srv:9" }),
+      (error) => error.code === "WECHAT_MEDIA_UNAVAILABLE" &&
+        error.errorCode === "WECHAT_MEDIA_UNAVAILABLE",
+    );
+  } finally {
+    delete globalThis.window;
+  }
+});
+
 test("data API preserves the stable WeChat error code", async () => {
   globalThis.window = {
     piDesktop: {

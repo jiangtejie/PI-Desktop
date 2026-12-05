@@ -4,14 +4,17 @@
  * Every call goes through the retained, sender-asserted data channels; the
  * connection channel family stays in `wechat-api`. Defaults match the initial
  * workbench page (50 conversations, 100 messages); the data service clamps the
- * limit to at most 100, so no caller can widen the read. Media reads name one
- * message media id and return the decoded payload the host already produced.
+ * limit to at most 100, so no caller can widen the read. Image/voice reads name
+ * one message media id and return the decoded payload the host already
+ * produced; a video read returns the host-minted stream URL instead of bytes
+ * (ADR 0350), never a filesystem path.
  */
 import type {
   WechatConnectionStatus,
   WechatMediaResult,
   WechatMessagePage,
   WechatSessionPage,
+  WechatVideoResult,
 } from "@pi-desktop/shared";
 import { IPC } from "@pi-desktop/shared";
 import { invokeWechat, wechatApi } from "./wechat-api";
@@ -26,6 +29,7 @@ export type WechatDataApi = {
   sessions(query?: WechatSessionsQuery): Promise<WechatSessionPage>;
   messages(query: WechatMessagesQuery): Promise<WechatMessagePage>;
   media(query: WechatMediaQuery): Promise<WechatMediaResult>;
+  video(query: WechatMediaQuery): Promise<WechatVideoResult>;
 };
 
 export const wechatDataApi: WechatDataApi = {
@@ -41,6 +45,10 @@ export const wechatDataApi: WechatDataApi = {
     }),
   media: (query) =>
     invokeWechat<WechatMediaResult>(IPC.invoke.wechatMediaGet, {
+      mediaId: query.mediaId,
+    }),
+  video: (query) =>
+    invokeWechat<WechatVideoResult>(IPC.invoke.wechatMediaVideo, {
       mediaId: query.mediaId,
     }),
 };

@@ -499,6 +499,14 @@
   width: min(100%, 320px);
 }
 
+.wechat-media-video {
+  display: block;
+  width: min(100%, 320px);
+  max-height: 240px;
+  border-radius: var(--radius-md);
+  background: var(--ds-bg-primary);
+}
+
 .wechat-media-loading {
   margin: 0;
   color: var(--ds-text-muted);
