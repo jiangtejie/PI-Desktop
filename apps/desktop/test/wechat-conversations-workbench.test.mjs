@@ -248,10 +248,12 @@ test("each pane renders only its own failure through the shared notice with Retr
   });
 });
 
-test("the workbench forwards row selection, retry, and the per-pane errors to the controller", async () => {
+test("the workbench forwards row selection, both retry scopes, and the per-pane errors", async () => {
   // No DOM harness exists here: SSR markup carries no handlers, so this is an
   // explicit wiring-expression check, not a simulated click. The row click and
-  // the Retry button are pinned where they are declared.
+  // the two Retry scopes are pinned where they are declared: the session
+  // column reloads the whole workbench, the reading pane re-selects only the
+  // active session so a failed message read never moves the selection.
   const source = await readFile(
     new URL(
       "../src/features/wechat/conversations/ConversationsWorkbench.tsx",
@@ -261,7 +263,6 @@ test("the workbench forwards row selection, retry, and the per-pane errors to th
   );
   assert.match(source, /useWechatConversations\(api\)/);
   assert.match(source, /onSelect=\{onSelect\}/);
-  assert.match(source, /onRetry=\{onRetry\}/);
   assert.match(
     source,
     /onSelect=\{\(id\) => void selectSession\(id\)\}/,
@@ -270,7 +271,22 @@ test("the workbench forwards row selection, retry, and the per-pane errors to th
   assert.match(
     source,
     /onRetry=\{\(\) => void refresh\(\)\}/,
-    "Retry re-reads the workbench data",
+    "the list Retry re-reads the whole workbench",
+  );
+  assert.match(
+    source,
+    /<ConversationList[\s\S]*?onRetry=\{onRetry\}/,
+    "the session column keeps the full workbench reload",
+  );
+  assert.match(
+    source,
+    /const retryThread = \(\) => \{[\s\S]*?onSelect\(active\.id\);[\s\S]*?onRetry\(\);[\s\S]*?\};/,
+    "the thread retry re-reads the active session and falls back to the full reload",
+  );
+  assert.match(
+    source,
+    /<ConversationThread[\s\S]*?onRetry=\{retryThread\}/,
+    "the reading pane takes the derived retry, never the bare full reload",
   );
   assert.match(source, /errorCode=\{state\.sessionsErrorCode\}/, "the list owns its failure field");
   assert.match(source, /errorCode=\{state\.messagesErrorCode\}/, "the thread owns its failure field");

@@ -2,9 +2,13 @@
  * The Conversations workbench: session column plus reading pane.
  *
  * `ConversationsWorkbench` owns the controller hook: it loads on mount,
- * disposes on unmount, and forwards row selection and Retry. A retry re-reads
- * the list (which then re-opens the first thread), so a failed read never
- * leaves the user with a stuck spinner.
+ * disposes on unmount, and forwards row selection and Retry. The two panes
+ * retry at different scopes. The list's Retry re-reads the whole workbench —
+ * connect, the session page, then the first thread — so a failed list read
+ * never leaves the user with a stuck spinner. The thread's Retry re-selects
+ * the active session, which re-reads only that session's messages, so a
+ * failed message read keeps the user's selection instead of jumping back to
+ * the first session.
  *
  * `ConversationsWorkbenchView` is the presentational seam: it derives the
  * reading pane from `state.activeSessionId` on every render and forwards user
@@ -31,6 +35,16 @@ export function ConversationsWorkbenchView({
 }: ConversationsWorkbenchViewProps) {
   const active =
     state.sessions.find((session) => session.id === state.activeSessionId) ?? null;
+  // The thread retry keeps the selection: re-selecting the active session
+  // re-reads only its messages. The neutral pane has no session to re-read, so
+  // it falls back to the full workbench reload.
+  const retryThread = () => {
+    if (active !== null) {
+      onSelect(active.id);
+      return;
+    }
+    onRetry();
+  };
   return (
     <div className="conversations-workbench">
       <ConversationList
@@ -48,7 +62,7 @@ export function ConversationsWorkbenchView({
         loading={state.messagesLoading}
         coverage={state.coverage}
         errorCode={state.messagesErrorCode}
-        onRetry={onRetry}
+        onRetry={retryThread}
       />
     </div>
   );

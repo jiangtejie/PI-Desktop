@@ -360,6 +360,49 @@ test("a thread retry clears its failure when the read starts", async () => {
   assert.deepEqual(controller.getState().messages, [MESSAGE_A]);
 });
 
+test("a load retry clears the previous list failure before the connect answers", async () => {
+  const connectGate = deferred();
+  let ensureCalls = 0;
+  let failing = true;
+  const api = {
+    ensureConnected: () => {
+      ensureCalls += 1;
+      return ensureCalls === 1 ? Promise.resolve(CONNECTED) : connectGate.promise;
+    },
+    sessions: () => {
+      if (failing) {
+        return Promise.reject(
+          Object.assign(new Error("db busy"), {
+            code: "WECHAT_DB_BUSY",
+            errorCode: "WECHAT_DB_BUSY",
+          }),
+        );
+      }
+      return Promise.resolve({ sessions: [SESSION_A], nextCursor: null });
+    },
+    messages: async () => ({ messages: [MESSAGE_A], nextCursor: null }),
+  };
+  const controller = createConversationsController(api);
+  await controller.load();
+  assert.equal(controller.getState().sessionsErrorCode, "WECHAT_DB_BUSY");
+
+  failing = false;
+  const retry = controller.load();
+  // The retry's connect promise is still pending, so the cleared failure and
+  // the raised loading flag can only come from the load start itself.
+  const atStart = controller.getState();
+  assert.equal(atStart.sessionsErrorCode, null, "the retry clears the list failure as it starts");
+  assert.equal(atStart.sessionsLoading, true);
+  connectGate.resolve(CONNECTED);
+  await retry;
+  const state = controller.getState();
+  assert.equal(state.sessionsLoading, false);
+  assert.equal(state.sessionsErrorCode, null);
+  assert.deepEqual(state.sessions, [SESSION_A]);
+  assert.equal(state.activeSessionId, "a");
+  assert.deepEqual(state.messages, [MESSAGE_A]);
+});
+
 test("dispose drops the late thread answer and clears listeners", async () => {
   const slow = deferred();
   let messageCalls = 0;
