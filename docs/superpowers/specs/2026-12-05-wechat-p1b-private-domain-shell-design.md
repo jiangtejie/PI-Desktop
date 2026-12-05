@@ -222,9 +222,9 @@ and diagnostics.
 
 ### 6.3 Message thread
 
-- Render text and system rows; media kinds render their text plus a
-  pending placeholder. Image/voice playback follows in P1-B-4 and
-  cached video in P1-B-5.
+- Render text and system rows; media kinds render their text first.
+  Image and voice rows preview per §8.1; file rows keep the pending
+  placeholder and cached video follows in P1-B-5.
 - Keep message content read-only; no composer into WeChat.
 - Load one bounded latest-message page per selected conversation.
   Loading older messages on demand and preserving scroll position when
@@ -258,11 +258,30 @@ It does not introduce a second agent loop.
 
 ### 8.1 Images and voice
 
-- Images: use the existing full image result and render a bounded
-  preview; unsupported/large images show a metadata fallback.
-- Voice: use the existing WAV result and an accessible audio player.
-- Media loading is per row, abortable on conversation change, and never
-  blocks the message list.
+Shipped in P1-B-4.
+
+- Image rows read the existing `media.get` full image result and render
+  a bounded preview: the service owns an 8 MB decoded cap, the row caps
+  the image at 320×240 CSS pixels, and the `<img>` is lazy-decoded with
+  a sender `alt`.
+- Voice rows render the service's decoded WAV in a native-controls
+  `<audio>` player labelled by sender; the service owns a 10 MB delivery
+  cap.
+- Media loading is per row: a row arms its single read only when it
+  enters a 200 px preload margin (immediately when
+  `IntersectionObserver` is unavailable), so a bounded 100-message page
+  never decodes every image at once and the list is never blocked.
+- Cancellation is UI-level. Unmounting a row (message page or session
+  change) disposes its controller, so a late answer is ignored; the
+  in-flight service request is not aborted.
+- A failed or oversized read keeps the message text and shows the
+  stable WeChat error code with the shared Retry copy; a failed row
+  never sets `src`.
+- Video and file rows keep the pending placeholder; cached video
+  streaming remains P1-B-5 (§8.2).
+- The renderer never receives image keys, database keys, or filesystem
+  paths; image and voice rows only ever receive the service's bounded
+  data URL.
 
 ### 8.2 Video transport
 
@@ -309,9 +328,10 @@ ADR before implementation.
   error mapping.
 - Assistant tests: one mapping per WeChat session, no automatic message
   body injection, tool-driven context uses the selected session id.
-- Media tests: image/voice abort and fallback; video token validation,
-  path traversal rejection, range/size policy, and disconnect
-  invalidation.
+- Media tests: image/voice loading, ready, and fallback frames,
+  visibility arming, and stale-result disposal after unmount; video
+  token validation, path traversal rejection, range/size policy, and
+  disconnect invalidation.
 - User-path test: unconfigured Conversations -> connect -> list ->
   select -> messages -> Assistant prompt -> media fallback.
 - No full `verify:ui:*` run unless explicitly requested; targeted
