@@ -16,10 +16,10 @@ const sessionSlice = await readStoreModule("slices/session-slice.ts");
 const sessionCoordination = await readStoreModule("runtime/session-coordination.ts");
 
 test("an empty latest session is reusable only when the renderer agrees", () => {
-  const empty = { messageCount: 0 };
+  const empty = { id: "session-empty", messageCount: 0 };
   assert.equal(sessionIsReusableEmpty(empty), true);
   assert.equal(sessionIsReusableEmpty(empty, {}), true);
-  assert.equal(sessionIsReusableEmpty({ messageCount: 1 }), false);
+  assert.equal(sessionIsReusableEmpty({ id: "session-full", messageCount: 1 }), false);
   assert.equal(sessionIsReusableEmpty(empty, { running: true }), false);
   assert.equal(sessionIsReusableEmpty(empty, { liveMessageCount: 1 }), false);
   assert.equal(sessionIsReusableEmpty(empty, { submitted: true }), false);
@@ -34,24 +34,65 @@ test("an empty latest session is reusable only when the renderer agrees", () => 
 });
 
 test("isolated sessions are never reused for a new task (ADR 0329)", () => {
-  const empty = { messageCount: 0 };
-  const emptyIsolated = { messageCount: 0, worktree: { branch: "pi-desktop/a", status: "active" } };
+  const empty = { id: "session-empty", messageCount: 0 };
+  const emptyIsolated = {
+    id: "session-isolated",
+    messageCount: 0,
+    worktree: { branch: "pi-desktop/a", status: "active" },
+  };
   assert.equal(sessionIsReusableEmpty(emptyIsolated), false, "ordinary + must not pick an isolated session");
   assert.equal(sessionIsReusableEmpty(emptyIsolated, { isolated: true }), false);
   assert.equal(sessionIsReusableEmpty(empty, { isolated: true }), false, "isolation always creates a worktree");
   assert.equal(sessionIsReusableEmpty(empty, { isolated: false }), true);
 });
 
+test("a mapped WeChat assistant session is never reused by New Task", () => {
+  const assistant = { id: "assistant-wx-1", messageCount: 0 };
+  const ordinary = { id: "session-ordinary", messageCount: 0 };
+  const reserved = new Set(["assistant-wx-1"]);
+
+  assert.equal(
+    sessionIsReusableEmpty(assistant, {}, reserved),
+    false,
+    "an empty session a WeChat conversation owns is not an empty New Task slot",
+  );
+  assert.equal(
+    sessionIsReusableEmpty(assistant, { running: false, liveMessageCount: 0, submitted: false }, reserved),
+    false,
+    "the reservation is checked before the other empty-slot signals",
+  );
+  assert.equal(
+    sessionIsReusableEmpty(ordinary, {}, reserved),
+    true,
+    "an ordinary empty session stays reusable",
+  );
+  assert.equal(
+    sessionIsReusableEmpty(assistant),
+    true,
+    "with no stored mapping the same id is an ordinary empty session",
+  );
+});
+
+test("the assistant session map stays a leaf module with no imports", async () => {
+  // session-create reads the map to reserve assistant sessions; the map must
+  // not read anything back, or the two modules would form a cycle.
+  const source = await readFile(
+    new URL("../src/lib/wechat-assistant-sessions.ts", import.meta.url),
+    "utf8",
+  );
+  assert.doesNotMatch(source, /^\s*import\s/m, "the map module imports nothing");
+});
+
 test("automation and scheduled sessions are never reused for a new task (#1684)", () => {
-  const empty = { messageCount: 0 };
-  const emptyScheduled = { messageCount: 0, scheduledRun: true };
+  const empty = { id: "session-empty", messageCount: 0 };
+  const emptyScheduled = { id: "session-scheduled", messageCount: 0, scheduledRun: true };
   assert.equal(
     sessionIsReusableEmpty(emptyScheduled),
     false,
     "an empty scheduled run session must never be reused for a new task",
   );
   assert.equal(
-    sessionIsReusableEmpty({ messageCount: 0, scheduledRun: false }),
+    sessionIsReusableEmpty({ id: "session-not-scheduled", messageCount: 0, scheduledRun: false }),
     true,
     "an ordinary session with scheduledRun: false is reusable when empty",
   );

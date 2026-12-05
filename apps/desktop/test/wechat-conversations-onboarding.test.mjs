@@ -190,16 +190,42 @@ test("the configured surface renders the conversations workbench boundary", asyn
     // no bridge, no data, but the session-column and reading-pane boundary must
     // already hold where the P1-B-1 placeholder used to sit. The controller
     // starts in the list's loading state, so the first frame is the loading row
-    // instead of a flash of the empty account.
-    const html = render(ConversationsWorkbench);
+    // instead of a flash of the empty account. The assistant rail is part of
+    // the same boundary: it starts collapsed beside the reading pane.
+    const html = render(ConversationsWorkbench, { connectionKey: "acct:1" });
     assert.match(html, /class="conversations-workbench"/);
     assert.match(html, /class="conversation-list"/);
     assert.match(html, /class="conversation-thread/);
     assert.match(html, /Loading conversations…/);
     assert.doesNotMatch(html, /No conversations yet/, "the first frame is not the empty state");
     assert.match(html, /Select a conversation/);
+    assert.match(html, /class="assistant-panel-rail"/, "the assistant rail mounts with the workbench");
     assert.doesNotMatch(html, /product-placeholder/, "no placeholder card replaces the workbench");
   });
+});
+
+test("the ready surface hands the workbench its connection identity", async () => {
+  // The ready branch cannot be reached by SSR: the surface's connection-flow
+  // hook starts in the loading frame. This is therefore an explicit source
+  // wiring check: the same connection key remounts the workbench and scopes
+  // the assistant's session map.
+  const surface = await readFile(
+    new URL(
+      "../src/features/wechat/conversations/ConversationsSurface.tsx",
+      import.meta.url,
+    ),
+    "utf8",
+  );
+  assert.match(
+    surface,
+    /connectionKey=\{conversationsConnectionKey\(status\)\}/,
+    "the workbench's assistant receives the connection identity",
+  );
+  assert.match(
+    surface,
+    /key=\{conversationsConnectionKey\(status\)\}/,
+    "the same identity still keys the remount",
+  );
 });
 
 test("ConversationsSurface renders the loading frame before the first status read", async () => {

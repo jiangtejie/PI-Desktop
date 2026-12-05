@@ -121,7 +121,6 @@ features/wechat/
     WechatMessage.tsx            text/media/system message rendering
     AssistantPanel.tsx           PI session + composer shell
     ConversationsOnboarding.tsx  in-surface connection flow
-    assistant-session-map.ts      WeChat session -> PI session mapping
   shell/
     PrivateDomainNav.tsx         primary rail
     MoreSurface.tsx              existing PI destinations
@@ -133,7 +132,10 @@ features/wechat/
 
 All new components use `components/ui.tsx` and
 `features/settings/primitives.tsx`; no inline reimplementation of
-buttons, badges, cards, tabs, or toggles.
+buttons, badges, cards, tabs, or toggles. The WeChat conversation → PI
+session map lives in `src/lib/wechat-assistant-sessions.ts`, outside the
+feature folder, because the shared New Task empty-slot rule reads it to
+reserve those sessions from reuse.
 
 ### 4.4 Data boundary
 
@@ -240,19 +242,38 @@ and diagnostics.
 The right panel reuses the existing PI session surface and agent tools.
 It does not introduce a second agent loop.
 
-- A selected WeChat conversation maps to a dedicated PI assistant
-  session, created lazily and titled `Assistant · <WeChat title>`.
-- The mapping is stored in renderer-local UI storage keyed by account
-  root + WeChat session id. It is not domain data and can be rebuilt.
-- The panel context is only `{sessionId, title}`; no message bodies are
-  copied into the prompt automatically.
-- A visible context card identifies the current WeChat conversation.
-- The model uses `wechat_get_messages`, `wechat_list_sessions`, and
-  `wechat_get_media` through the existing host-owned tool path. The tool
-  read budget, media risk, approvals, and redaction rules still apply.
-- The panel can collapse; the selected conversation remains active.
+- The panel starts collapsed. Opening it on a selected WeChat
+  conversation ensures one dedicated PI assistant session, created
+  lazily and titled `Assistant · <WeChat title>` (localized in zh-CN and
+  zh-TW).
+- The mapping from WeChat conversation to PI session is stored in
+  renderer localStorage keyed by connection identity (consent time and
+  key-ring version) plus WeChat session id; it never uses a filesystem
+  path or account root. It is not domain data and can be rebuilt: a
+  blocked or corrupt store degrades to a fresh session.
+- Activation is in-place through the store's `inPlace` selection option:
+  the Conversations page stays mounted and navigation history does not
+  change, so the panel's transcript is the existing `SessionPane` with
+  its streaming, asks, permissions, and approvals.
+- The prompt context is a fixed English model-instruction line naming
+  only the WeChat session id and title, prepended to the conversation's
+  first user message. Later turns do not repeat it, and no message
+  bodies are copied into the prompt automatically.
+- A visible context card identifies the current WeChat conversation with
+  its title.
+- A minimal panel composer sends prompts into the mapped session and
+  stops its running turn. Attachments, model controls, and the full
+  composer remain on the Chat page under More → Assistant.
+- The model reads message bodies with `wechat_get_messages` (and
+  `wechat_list_sessions` / `wechat_get_media`) through the existing
+  host-owned tool path. The tool read budget, media risk, approvals, and
+  redaction rules still apply.
+- The panel can collapse; the mapped session stays active and stays
+  mapped to its conversation.
 - Opening the full Assistant history from More uses the same PI
   sessions, not a parallel chat runtime.
+- A first-class context-message API — carrying the conversation context
+  without a prompt-prefix convention — remains future work.
 
 ## 8. Media
 
@@ -415,6 +436,21 @@ adds a new Electron protocol and a data-service method.
   kind as a badge, and no older-message loading or scroll preservation
   yet. Older-page loading and scroll preservation follow in a later
   slice; media playback stays in P1-B-4/P1-B-5.
+- 2026-12-05: P1-B-3 alignment. Section 7 now records the shipped
+  assistant panel: the mapping key is connection identity plus WeChat
+  session id (no account root path), activation is in-place, the panel
+  starts collapsed with a minimal composer while the full composer
+  stays on Chat, and the prompt context is a fixed English id/title
+  line prepended to the first user message. The first-class
+  context-message API is still future work.
+- 2026-12-05: P1-B-3 review alignment. The conversation → session map
+  moved to `src/lib/wechat-assistant-sessions.ts` so the shared New
+  Task empty-slot rule can reserve mapped assistant sessions before
+  their first prompt. The panel reports its failure state with Retry
+  unless the ensured session became the active one, a mapped session
+  archived before the panel mounts is replaced by a fresh one, and
+  in-place activation keeps an open Settings dialog. The expanded
+  panel and its collapse toggle are linked by `id` / `aria-controls`.
 - 2026-12-05: P1-B-4 alignment. Section 8.1 now describes the shipped
   per-row visibility arming, bounded image preview, accessible WAV
   player, UI-level late-result cancellation, and unavailable/oversized

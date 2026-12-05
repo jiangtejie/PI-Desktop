@@ -414,6 +414,7 @@ export function createSessionSlice({
     },
 
     selectSession: async (id, opts) => {
+      const inPlace = opts?.inPlace === true;
       const intent = opts?.navigationIntent ?? runtime.beginNavigationIntent();
       const selection = runtime.beginSessionSelection(id, intent);
       const stateAtStart = get();
@@ -426,7 +427,12 @@ export function createSessionSlice({
           stateAtStart.sessionHistory[stateAtStart.activeSessionId],
         );
       }
-      set({ selectingSessionId: id, page: "chat", settingsOpen: false });
+      set({
+        selectingSessionId: id,
+        // In-place selection only retargets the active session; it must not
+        // close a Settings dialog the user opened over the same page.
+        ...(inPlace ? {} : { page: "chat" as const, settingsOpen: false }),
+      });
       const outcomeAcknowledgement = get().acknowledgeSessionOutcome(id);
 
       const commitSelection = (
@@ -438,7 +444,7 @@ export function createSessionSlice({
             hasMoreBefore: false,
           },
       ) => {
-        const record = opts?.record !== false;
+        const record = opts?.record !== false && !inPlace;
         const commit = (state: AppState) => ({
           ...(state.activeSessionId === id ? {} : switchWorkPanelSession(state, id)),
           ...retainSessionPane(state, id, messages),
@@ -446,7 +452,7 @@ export function createSessionSlice({
           selectingSessionId: revalidating ? id : undefined,
           messages,
           sessionHistory: { ...state.sessionHistory, [id]: historyWindow },
-          page: "chat" as const,
+          ...(inPlace ? {} : { page: "chat" as const }),
           isRunning: state.runningSessions[id] ?? false,
         });
         if (!record) {
@@ -516,10 +522,12 @@ export function createSessionSlice({
         // Baseline for the stale-read guard below. It is taken after this
         // selection's own provisional commits (which can move the cache entry
         // themselves) but before workspace alignment, so an idle edit landing
-        // during alignment or the read is still detected.
+        // during alignment or the read is still detected. In-place selections
+        // skip alignment, so for them only the read can supersede the baseline.
         const transcriptBeforeAlignment = runtime.sessionTranscriptCache.get(id);
         if (summary) {
           if (
+            !inPlace &&
             !(await runtime.queueWorkspaceAlignment(() =>
               alignWorkspace(summary),
             ))
@@ -530,6 +538,7 @@ export function createSessionSlice({
           detail = await detailPromise;
           if (!runtime.navigationIntentIsCurrent(intent)) return;
           if (
+            !inPlace &&
             !(await runtime.queueWorkspaceAlignment(() =>
               alignWorkspace(detail?.session),
             ))

@@ -1,4 +1,5 @@
 import { isAutomationSession } from "./session-origin";
+import { reservedAssistantSessionIds } from "./wechat-assistant-sessions";
 
 /**
  * New Task empty-slot reuse (ADR 0113) and first-frame empty reveal (ADR 0154).
@@ -16,7 +17,7 @@ export const EMPTY_SESSION_WINDOW = {
 } as const;
 
 export function sessionIsReusableEmpty(
-  session: { messageCount: number; worktree?: unknown; scheduledRun?: boolean },
+  session: { id: string; messageCount: number; worktree?: unknown; scheduledRun?: boolean },
   options: {
     running?: boolean;
     liveMessageCount?: number;
@@ -24,7 +25,14 @@ export function sessionIsReusableEmpty(
     /** The request asks for an isolated session (ADR 0329). */
     isolated?: boolean;
   } = {},
+  /**
+   * Sessions owned by another surface. A WeChat conversation's assistant
+   * session is empty until its first prompt, but it already belongs to that
+   * conversation, so New Task must never adopt it (reads the live map).
+   */
+  reserved: ReadonlySet<string> = reservedAssistantSessionIds(),
 ): boolean {
+  if (reserved.has(session.id)) return false;
   // An isolated request always gets its own worktree, and an empty isolated
   // session is never handed out for an ordinary request (ADR 0329).
   if (options.isolated === true || session.worktree) return false;

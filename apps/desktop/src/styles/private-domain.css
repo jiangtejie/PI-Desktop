@@ -550,3 +550,189 @@
   font-size: var(--text-sm);
   line-height: var(--leading-body);
 }
+
+/*
+  Assistant panel — the Conversations workbench's right-hand assistant.
+  Collapsed it is a slim rail beside the reading pane; open it is a bounded
+  column with the conversation context card, the existing session transcript,
+  and the minimal composer. The panel column tracks the window; below 1100px
+  the open panel overlays the panes instead of squeezing them, because two
+  scrollable panes and a transcript cannot share a narrow row.
+*/
+
+.assistant-panel-rail {
+  display: flex;
+  flex: 0 0 52px;
+  width: 52px;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 0;
+  border-left: 1px solid var(--ds-border-default);
+  background: var(--ds-bg-sidebar);
+}
+
+.assistant-panel-toggle,
+.assistant-panel-collapse {
+  display: grid;
+  width: 36px;
+  height: 36px;
+  place-items: center;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--ds-text-muted);
+  transition:
+    background var(--motion-duration-fast) var(--motion-ease-out),
+    color var(--motion-duration-fast) var(--motion-ease-out);
+}
+
+.assistant-panel-toggle:hover,
+.assistant-panel-collapse:hover {
+  background: var(--ds-bg-hover);
+  color: var(--ds-text-primary);
+}
+
+.assistant-panel {
+  display: flex;
+  flex: 0 0 auto;
+  width: clamp(320px, 34%, 420px);
+  min-height: 0;
+  flex-direction: column;
+  overflow: hidden;
+  border-left: 1px solid var(--ds-border-default);
+  background: var(--ds-bg-primary);
+}
+
+.assistant-panel-head {
+  display: flex;
+  flex: none;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  border-bottom: 1px solid var(--ds-border-default);
+  padding: 16px;
+}
+
+.assistant-panel-context {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.assistant-panel-context-label {
+  color: var(--ds-text-muted);
+  font-size: var(--text-xs);
+  font-weight: var(--font-weight-medium);
+  letter-spacing: var(--tracking-wide);
+}
+
+.assistant-panel-context-title {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--ds-text-primary);
+  font-size: var(--text-md);
+  font-weight: var(--font-weight-semibold);
+  letter-spacing: var(--tracking-tight);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.assistant-panel-context-hint {
+  margin: 0;
+  color: var(--ds-text-muted);
+  font-size: var(--text-xs);
+  line-height: var(--leading-body);
+}
+
+.assistant-panel-collapse {
+  flex: none;
+}
+
+.assistant-panel-body {
+  display: flex;
+  min-height: 0;
+  flex: 1;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.assistant-panel-empty,
+.assistant-panel-error {
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+  padding: 12px;
+}
+
+.assistant-panel-empty h3 {
+  margin: 0;
+  color: var(--ds-text-primary);
+  font-size: var(--text-md);
+  font-weight: var(--font-weight-medium);
+}
+
+.assistant-panel-empty p,
+.assistant-panel-error p {
+  margin: 0;
+  color: var(--ds-text-muted);
+  font-size: var(--text-sm);
+  line-height: var(--leading-body);
+}
+
+.assistant-panel-transcript {
+  display: flex;
+  min-height: 0;
+  flex: 1;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.assistant-panel-transcript .session-pane {
+  flex: 1;
+  min-height: 0;
+}
+
+.assistant-composer {
+  display: flex;
+  flex: none;
+  align-items: flex-end;
+  gap: 8px;
+  border-top: 1px solid var(--ds-border-default);
+  padding: 12px;
+  background: var(--ds-bg-primary);
+}
+
+.assistant-composer-input {
+  flex: 1;
+  resize: none;
+}
+
+.assistant-composer-actions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+}
+
+/*
+  A narrow window keeps both panes usable: the open panel lifts out of the row
+  and overlays the reading pane from the right edge. The panes become the
+  positioning context (the assistant renders as their last child).
+*/
+@media (max-width: 1100px) {
+  .conversations-workbench-panes {
+    position: relative;
+  }
+
+  .assistant-panel {
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 30;
+    max-width: 100%;
+    box-shadow: var(--ds-shadow-dialog);
+  }
+}

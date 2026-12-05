@@ -82,7 +82,10 @@ export function ConversationsSurface({ settingsOpen = false }: ConversationsSurf
       {view === "onboarding" || status === null ? (
         <ConversationsOnboarding state={state} flow={flow} />
       ) : (
-        <ConversationsWorkbench key={conversationsConnectionKey(status)} />
+        <ConversationsWorkbench
+          key={conversationsConnectionKey(status)}
+          connectionKey={conversationsConnectionKey(status)}
+        />
       )}
     </div>
   );
