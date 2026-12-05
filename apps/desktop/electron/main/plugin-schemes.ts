@@ -3,10 +3,12 @@ import { GEN_UI_SCHEME_PRIVILEGES } from "./gen-ui-protocol";
 import { PLUGIN_ASSET_SCHEME_PRIVILEGES } from "./plugin-asset-protocol";
 import { PLUGIN_RENDERER_SCHEME_PRIVILEGES } from "./plugin-renderer-protocol";
 import { STARTUP_ANIMATION_SCHEME_PRIVILEGES } from "./startup-animation-protocol";
+import { WECHAT_MEDIA_SCHEME_PRIVILEGES } from "./wechat-media-protocol";
 
 /**
  * Reserve every host-owned scheme before the app is ready: the plugin
- * schemes, the GenUI visualization scheme, and the startup animation.
+ * schemes, the GenUI visualization scheme, the startup animation, and the
+ * WeChat media transport.
  *
  * Electron accepts `registerSchemesAsPrivileged` once per process: a second
  * call replaces the secure/fetch/CORS scheme lists that child processes
@@ -20,5 +22,6 @@ export function registerPluginSchemes(): void {
     PLUGIN_RENDERER_SCHEME_PRIVILEGES,
     GEN_UI_SCHEME_PRIVILEGES,
     STARTUP_ANIMATION_SCHEME_PRIVILEGES,
+    WECHAT_MEDIA_SCHEME_PRIVILEGES,
   ]);
 }

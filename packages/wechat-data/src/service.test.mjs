@@ -529,6 +529,128 @@ test("keeps full delivery for the legacy media.get path", async () => {
   assert.equal(mediaCalls.at(-1).options, undefined);
 });
 
+function mediaPreflight() {
+  return {
+    layer: "db-keys",
+    matched: 3,
+    total: 3,
+    missing: [],
+    invalid: [],
+    skipped: [],
+    required: { session: true, contact: true, message: true },
+    ok: true,
+    partial: false,
+  };
+}
+
+function locatedVideo() {
+  return {
+    kind: "video",
+    accountRoot: DATA_ROOT,
+    relativePath: `msg/video/2026-01/${"a".repeat(32)}.mp4`,
+    mime: "video/mp4",
+    bytes: 512,
+    mtimeMs: 1_796_000_003_000,
+  };
+}
+
+async function connectedVideoHandler(overrides = {}) {
+  return connectedToolHandler({
+    preflight: mediaPreflight,
+    async listMessages() {
+      return mediaMessages();
+    },
+    ...overrides,
+  });
+}
+
+test("media.video returns the located descriptor for a video message", async () => {
+  const videoCalls = [];
+  const { handler } = await connectedVideoHandler({
+    async mediaVideo(descriptor) {
+      videoCalls.push(descriptor);
+      return locatedVideo();
+    },
+  });
+  const listed = await handler.handle({
+    method: "messages.list",
+    params: { sessionId: "session-1", limit: 10 },
+  });
+  assert.equal(listed.ok, true, JSON.stringify(listed));
+  assert.deepEqual(
+    listed.data.messages.map((message) => message.mediaKind),
+    ["image", "voice", "video"],
+  );
+
+  const video = await handler.handle({ method: "media.video", params: { mediaId: "srv:3" } });
+  assert.equal(video.ok, true, JSON.stringify(video));
+  assert.deepEqual(video.data, locatedVideo());
+  assert.equal(videoCalls.length, 1);
+  assert.equal(videoCalls[0].serverId, "3");
+  assert.equal(videoCalls[0].mediaKind, "video");
+  const serialized = JSON.stringify(video);
+  assert.equal(serialized.includes("dataUrl"), false);
+  assert.equal(serialized.includes("base64"), false);
+});
+
+test("media.video rejects non-video descriptors without adapter delivery", async () => {
+  const videoCalls = [];
+  const { handler } = await connectedVideoHandler({
+    async mediaVideo(descriptor) {
+      videoCalls.push(descriptor);
+      return locatedVideo();
+    },
+  });
+  await handler.handle({ method: "messages.list", params: { sessionId: "session-1", limit: 10 } });
+  for (const mediaId of ["srv:1", "srv:2"]) {
+    const result = await handler.handle({ method: "media.video", params: { mediaId } });
+    assert.equal(result.ok, false, mediaId);
+    assert.equal(result.error.code, "WECHAT_MEDIA_UNSUPPORTED", mediaId);
+  }
+  assert.equal(videoCalls.length, 0);
+});
+
+test("media.video reports missing descriptors and arguments", async () => {
+  const { handler } = await connectedVideoHandler();
+  const missing = await handler.handle({ method: "media.video", params: { mediaId: "srv:99" } });
+  assert.equal(missing.ok, false);
+  assert.equal(missing.error.code, "NOT_FOUND");
+  const blank = await handler.handle({ method: "media.video", params: {} });
+  assert.equal(blank.ok, false);
+  assert.equal(blank.error.code, "INVALID_ARGUMENT");
+});
+
+test("media.video fails closed before connect", async () => {
+  const handler = createHandler({
+    realFactory: () => {
+      throw new Error("the real adapter must not be created");
+    },
+  });
+  const result = await handler.handle({ method: "media.video", params: { mediaId: "srv:3" } });
+  assert.equal(result.ok, false);
+  assert.equal(result.error.code, "WECHAT_NOT_CONNECTED");
+});
+
+test("media.video maps locator failures to a stable error without paths or bytes", async () => {
+  const sourcePath = "/home/user/.wechat/wxid_demo/msg/video/2026-01/secret.mp4";
+  const { handler } = await connectedVideoHandler({
+    async mediaVideo() {
+      const error = new Error(`video file is not cached locally: ${sourcePath}`);
+      error.code = "WECHAT_MEDIA_UNAVAILABLE";
+      throw error;
+    },
+  });
+  await handler.handle({ method: "messages.list", params: { sessionId: "session-1", limit: 10 } });
+  const result = await handler.handle({ method: "media.video", params: { mediaId: "srv:3" } });
+  assert.equal(result.ok, false);
+  assert.equal(result.error.code, "WECHAT_MEDIA_UNAVAILABLE");
+  assert.equal(result.error.message, "video could not be delivered");
+  const serialized = JSON.stringify(result);
+  assert.equal(serialized.includes("secret.mp4"), false);
+  assert.equal(serialized.includes(sourcePath), false);
+  assert.equal(serialized.includes("base64"), false);
+});
+
 test("serves bounded tool payloads from the fixture harness", async () => {
   const handler = createHandler();
   await handler.handle({ method: "connection.connect", params: { fixture: true } });

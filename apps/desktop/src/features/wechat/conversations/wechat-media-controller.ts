@@ -1,14 +1,17 @@
 /**
  * Framework-free state for one message row's media load.
  *
- * The Conversations workbench renders images and voice notes per row, and each
- * row owns exactly one media read: the controller starts idle, loads once on
- * the row's first request, and keeps a stable failure code so the row can show
- * the same copy the rest of the WeChat surface uses. A generation counter makes
- * every in-flight answer stale the moment a newer attempt starts, so a slow
- * earlier request can never overwrite a retry's outcome. Disposing (the row
- * unmounted because the session or message page changed) drops every listener
- * and makes the current attempt stale, but it is not terminal: React
+ * The Conversations workbench renders images, voice notes, and cached videos
+ * per row, and each row owns exactly one media read: the controller starts
+ * idle, loads once on the row's first request, and keeps a stable failure code
+ * so the row can show the same copy the rest of the WeChat surface uses. The
+ * controller is generic over the payload type (an image/voice decode result or
+ * a video stream descriptor) so both rows share one load/retry/dispose state
+ * machine instead of a second parallel implementation. A generation counter
+ * makes every in-flight answer stale the moment a newer attempt starts, so a
+ * slow earlier request can never overwrite a retry's outcome. Disposing (the
+ * row unmounted because the session or message page changed) drops every
+ * listener and makes the current attempt stale, but it is not terminal: React
  * StrictMode replays setup→cleanup→setup with the same memoized controller, so
  * `start` revives a row that was still loading (or failed) by starting a fresh
  * generation, while a row that already reached `ready` keeps its result and is
@@ -35,34 +38,38 @@ import type { WechatMediaResult } from "@pi-desktop/shared";
 import { readWechatErrorCode } from "../wechat-api";
 import type { MediaRequestScheduler } from "./wechat-media-queue";
 
-export type WechatMediaState = {
+export type MediaState<T> = {
   phase: "idle" | "loading" | "ready" | "error";
-  result: WechatMediaResult | null;
+  result: T | null;
   errorCode: string | null;
 };
 
-export type WechatMediaController = {
+export type MediaController<T> = {
   subscribe(listener: () => void): () => void;
-  getState(): WechatMediaState;
+  getState(): MediaState<T>;
   start(): void;
   retry(): void;
   dispose(): void;
 };
 
+/** Image and voice rows keep their historical names as type aliases. */
+export type WechatMediaState = MediaState<WechatMediaResult>;
+export type WechatMediaController = MediaController<WechatMediaResult>;
+
 /** One promise hop: schedules the task out of the caller's stack. */
 const immediateMediaScheduler: MediaRequestScheduler = (task) =>
   Promise.resolve().then(task);
 
-export function createWechatMediaController(
+export function createMediaController<T>(
   mediaId: string,
-  load: (mediaId: string) => Promise<WechatMediaResult>,
+  load: (mediaId: string) => Promise<T>,
   schedule: MediaRequestScheduler = immediateMediaScheduler,
-): WechatMediaController {
-  let state: WechatMediaState = { phase: "idle", result: null, errorCode: null };
+): MediaController<T> {
+  let state: MediaState<T> = { phase: "idle", result: null, errorCode: null };
   let generation = 0;
   let disposed = false;
   const listeners = new Set<() => void>();
-  const publish = (next: WechatMediaState) => {
+  const publish = (next: MediaState<T>) => {
     if (disposed) return;
     state = next;
     for (const listener of listeners) listener();
@@ -124,4 +131,13 @@ export function createWechatMediaController(
       generation += 1;
     },
   };
+}
+
+/** Thin alias so existing image/voice call sites and tests are unchanged. */
+export function createWechatMediaController(
+  mediaId: string,
+  load: (mediaId: string) => Promise<WechatMediaResult>,
+  schedule?: MediaRequestScheduler,
+): WechatMediaController {
+  return createMediaController(mediaId, load, schedule);
 }

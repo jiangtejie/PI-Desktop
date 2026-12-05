@@ -1,23 +1,12 @@
-import {
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  useSyncExternalStore,
-} from "react";
 import { useTranslation } from "react-i18next";
 import type {
   WechatMediaResult,
   WechatMessageSummary,
 } from "@pi-desktop/shared";
-import { Button } from "../../../components/ui";
-import { wechatErrorCopyKey } from "../wechat-api";
 import { wechatDataApi } from "../wechat-data-api";
-import {
-  createWechatMediaController,
-  type WechatMediaState,
-} from "./wechat-media-controller";
-import { wechatMediaRequestQueue } from "./wechat-media-queue";
+import { MediaErrorFrame } from "./media-error-frame";
+import type { WechatMediaState } from "./wechat-media-controller";
+import { useArmedMedia } from "./use-armed-media";
 
 /** Image MIME types a data-URL `<img>` is expected to decode. */
 const IMAGE_MEDIA_MIMES: ReadonlySet<string> = new Set([
@@ -54,20 +43,6 @@ export function isRenderableMediaResult(
     : VOICE_MEDIA_MIMES.has(mime);
 }
 
-function MediaErrorFrame({ code, onRetry }: { code: string; onRetry: () => void }) {
-  const { t } = useTranslation();
-  return (
-    <div className="wechat-media-error" role="alert">
-      <p>
-        {t(wechatErrorCopyKey(code))} <code>{code}</code>
-      </p>
-      <Button size="sm" variant="secondary" onClick={onRetry}>
-        {t("privateDomain.conversations.mediaRetry")}
-      </Button>
-    </div>
-  );
-}
-
 /**
  * One image or voice row in the conversation thread.
  *
@@ -76,21 +51,21 @@ function MediaErrorFrame({ code, onRetry }: { code: string; onRetry: () => void 
  * preload bridge or a real decode. A ready frame renders the payload only when
  * `isRenderableMediaResult` accepts it; anything else shows the
  * `WECHAT_MEDIA_UNSUPPORTED` fallback with the shared Retry copy and no `src`.
- * The container owns the controller and the visibility arming: a 100-message
+ * The container defers the read to the shared armed-media hook: a 100-message
  * page must not decode every image at once, so the read starts only after an
  * IntersectionObserver reports the row near the viewport (immediately when the
- * observer API is missing), and the timer-free observer is disconnected on
- * cleanup. The controller is created per media id and disposed on unmount, so
- * an answer that lands after the row left the screen (message page or session
- * change) is ignored instead of publishing. Reads go through the shared
- * bounded queue, so at most four rows decode at the same time and a row that
- * unmounts while queued never issues its read.
+ * observer API is missing), and the controller is created per media id and
+ * disposed on unmount so an answer that lands after the row left the screen is
+ * ignored. Reads go through the shared bounded queue, so at most four rows
+ * decode at the same time and a row that unmounts while queued never issues
+ * its read.
  *
  * The row is strict: the thread renders this container only for image or
  * voice messages that carry a media id, and file/video rows keep the pending
  * placeholder. A failed read shows the stable WeChat code and the shared retry
- * copy, never a `src`; the payload is only ever the service's bounded data URL
- * on `<img>`/`<audio>`, so no message field is an HTML injection path.
+ * copy through the shared media error frame, never a `src`; the payload is only
+ * ever the service's bounded data URL on `<img>`/`<audio>`, so no message field
+ * is an HTML injection path.
  */
 export type WechatMediaViewProps = {
   kind: "image" | "voice";
@@ -147,56 +122,27 @@ export type WechatMediaProps = {
   message: WechatMessageSummary;
 };
 
-/** The controller names one media id; the data client takes the typed query. */
-function loadWechatMedia(mediaId: string) {
+/**
+ * Module-level loader: the armed-media hook keys its controller memo on it, so
+ * it keeps one stable identity across renders. The controller names one media
+ * id; the data client takes the typed query.
+ */
+function loadImageMedia(mediaId: string) {
   return wechatDataApi.media({ mediaId });
 }
 
 export function WechatMedia({ message }: WechatMediaProps) {
   const mediaId = message.mediaId ?? "";
   const kind = message.kind === "image" ? "image" : "voice";
-  const controller = useMemo(
-    () => createWechatMediaController(mediaId, loadWechatMedia, wechatMediaRequestQueue),
-    [mediaId],
-  );
-  const state = useSyncExternalStore(
-    controller.subscribe,
-    controller.getState,
-    controller.getState,
-  );
-  const [armed, setArmed] = useState(false);
-  const host = useRef<HTMLDivElement>(null);
-
-  useEffect(() => () => controller.dispose(), [controller]);
-  useEffect(() => {
-    if (armed) return;
-    const node = host.current;
-    if (!node || typeof IntersectionObserver === "undefined") {
-      setArmed(true);
-      return;
-    }
-    const observer = new IntersectionObserver(
-      (entries) => {
-        if (!entries.some((entry) => entry.isIntersecting)) return;
-        setArmed(true);
-        observer.disconnect();
-      },
-      { rootMargin: "200px" },
-    );
-    observer.observe(node);
-    return () => observer.disconnect();
-  }, [armed]);
-  useEffect(() => {
-    if (armed) controller.start();
-  }, [armed, controller]);
+  const { hostRef, state, retry } = useArmedMedia(mediaId, loadImageMedia);
 
   return (
-    <div ref={host} className="wechat-media" data-media-kind={kind}>
+    <div ref={hostRef} className="wechat-media" data-media-kind={kind}>
       <WechatMediaView
         kind={kind}
         sender={message.sender}
         state={state}
-        onRetry={controller.retry}
+        onRetry={retry}
       />
     </div>
   );

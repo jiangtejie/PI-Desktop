@@ -25,6 +25,8 @@ const {
   wechatDialogLabels,
   wechatOpenDialogOptions,
 } = await import("../electron/main/wechat-connection.ts");
+// Pure contract module, reused by the transpiled IPC harness below.
+const wechatContract = await import("../electron/main/wechat-connection-contract.ts");
 
 /** The service-side canonical normalizer; the Settings parser must agree. */
 const require = createRequire(import.meta.url);
@@ -1350,12 +1352,21 @@ function loadWechatIpc() {
     wechatScopeStatus: async () => ({}),
     wechatKeyStatus: async () => ({}),
     wechatMediaGet: async () => ({}),
+    wechatMediaVideo: async () => ({}),
+    wechatServiceSupervisor: { generation: 0 },
+  };
+  const mediaProtocolStub = {
+    clearWechatMediaTokens: () => {},
+    validateWechatVideoDescriptor: () => ({ filePath: "", size: 0, mtimeMs: 0 }),
+    wechatMediaTokens: { mint: () => ({ url: "", expiresAt: 0 }) },
   };
   const module = { exports: {} };
   new Function("require", "exports", "module", outputText)(
     (id) => {
       if (id === "@pi-desktop/shared") return { IPC };
       if (id === "../wechat-service") return serviceStub;
+      if (id === "../wechat-media-protocol") return mediaProtocolStub;
+      if (id === "../wechat-connection-contract") return wechatContract;
       throw new Error(`unexpected dependency: ${id}`);
     },
     module.exports,

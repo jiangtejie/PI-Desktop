@@ -29,12 +29,30 @@ import {
   type ScheduledTask,
   type CommandShellCatalog,
   type ToolsOutputParams,
+  type WechatVideoResult,
 } from "./index.js";
 
 describe("Browser recovery IPC", () => {
   it("admits the additive session-owned page metadata channel", () => {
     expect(IPC.invoke.browserGetPages).toBe("pi-desktop/browser/getPages");
     expect(IPC_WHITELIST.has(IPC.invoke.browserGetPages)).toBe(true);
+  });
+});
+
+describe("WeChat video transport IPC", () => {
+  it("admits the host-owned video channel and pins the renderer result shape", () => {
+    expect(IPC.invoke.wechatMediaVideo).toBe("pi-desktop/wechat/media.video");
+    expect(IPC_WHITELIST.has(IPC.invoke.wechatMediaVideo)).toBe(true);
+    // Compile-time pin: url stays a string and the mime stays video/mp4.
+    const result: WechatVideoResult = {
+      kind: "video",
+      mime: "video/mp4",
+      bytes: 1024,
+      expiresAt: 1_900_000_000_000,
+      url: "pi-wechat-media://0123456789abcdef0123456789abcdef",
+    };
+    expect(result.mime).toBe("video/mp4");
+    expect(result.url).toMatch(/^pi-wechat-media:\/\/[0-9a-f]{32}$/);
   });
 });
 

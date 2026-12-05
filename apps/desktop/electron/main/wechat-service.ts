@@ -89,6 +89,15 @@ export function wechatMediaGet(params?: unknown): Promise<unknown> {
   return callWechatService("media.get", params, 60000);
 }
 
+/**
+ * Locates a cached video for one message; the service answers with a bounded
+ * descriptor (account root, POSIX relative path, size, mtime), never bytes or
+ * an absolute path. Main re-validates it before minting a media token.
+ */
+export function wechatMediaVideo(params?: unknown): Promise<unknown> {
+  return callWechatService("media.video", params, 60000);
+}
+
 /** Key discovery runs in an isolated idle service, not the live connection. */
 export function wechatKeysAcquire(params?: unknown): Promise<unknown> {
   return wechatServiceSupervisor.callOneShot("keys.acquire", params);

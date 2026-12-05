@@ -1,6 +1,7 @@
 import { useTranslation } from "react-i18next";
 import type { WechatMessageKind, WechatMessageSummary } from "@pi-desktop/shared";
 import { WechatMedia } from "./WechatMedia";
+import { WechatVideo } from "./WechatVideo";
 import { wechatTimeLabel } from "./wechat-time";
 
 /**
@@ -9,12 +10,14 @@ import { wechatTimeLabel } from "./wechat-time";
  * Text bodies render as text, system/`other` notices keep their text when
  * there is one, and media kinds render the message text (a file name) first.
  * An image or voice row that carries a media id mounts the per-row media
- * boundary (`WechatMedia`), which owns the visibility-armed read and paints
- * the loading, ready (image preview or voice player), or failed frame; the
- * same kinds without an id keep the pending placeholder, and video/file rows
- * stay placeholders until a later phase. The row itself never reads a
- * payload and never injects HTML: the media source is only ever the service's
- * bounded data URL on the boundary's element, and every message field renders
+ * boundary (`WechatMedia`), and a video row with a media id mounts the video
+ * boundary (`WechatVideo`); both own the visibility-armed read and paint the
+ * loading, ready (image preview, voice player, or cached-video player), or
+ * failed frame. The same kinds without an id keep the pending placeholder, and
+ * file rows stay placeholders until a later phase. The row itself never reads a
+ * payload and never injects HTML: an image/voice source is only ever the
+ * service's bounded data URL on the boundary's element, a video source is only
+ * the host-minted `pi-wechat-media` token URL, and every message field renders
  * through React text nodes.
  *
  * The time label prefers WeChat's own string (`timeText`, trimmed) and falls
@@ -57,11 +60,17 @@ export function WechatMessage({ message }: WechatMessageProps) {
       </div>
       {message.kind === "text" ? (
         <p className="wechat-message-text">{message.text}</p>
-      ) : message.kind === "image" || message.kind === "voice" ? (
+      ) : message.kind === "image" ||
+        message.kind === "voice" ||
+        message.kind === "video" ? (
         <>
           {hasText ? <p className="wechat-message-text">{message.text}</p> : null}
           {message.mediaId ? (
-            <WechatMedia message={message} />
+            message.kind === "video" ? (
+              <WechatVideo message={message} />
+            ) : (
+              <WechatMedia message={message} />
+            )
           ) : (
             <p className="wechat-message-pending">
               {t("privateDomain.conversations.mediaPending")}
