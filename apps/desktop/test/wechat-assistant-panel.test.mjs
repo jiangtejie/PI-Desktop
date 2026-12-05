@@ -84,12 +84,15 @@ async function withPanelModules(run) {
 test("the closed panel is only a rail toggle that promises the assistant", async () => {
   await withPanelModules(({ render, AssistantPanelView }) => {
     const html = render(AssistantPanelView, viewProps());
-    assert.match(html, /class="assistant-panel-rail"/);
+    assert.match(
+      html,
+      /<aside class="assistant-panel-rail" aria-label="WeChat assistant">/,
+      "the collapsed rail carries the panel's accessible name",
+    );
     assert.match(html, /aria-expanded="false"/);
     assert.match(html, /aria-label="Assistant"/, "the rail button names the assistant");
     assert.doesNotMatch(html, /class="assistant-panel"/, "no panel body while collapsed");
     assert.doesNotMatch(html, /aria-expanded="true"/);
-    assert.doesNotMatch(html, /WeChat assistant/, "the panel label belongs to the open panel");
     assert.doesNotMatch(html, /Select a conversation/);
     assert.doesNotMatch(html, /Preparing the assistant/);
   });
@@ -216,7 +219,12 @@ test("the composer submits through the shared prompt path and keeps bodies out",
   );
   assert.match(
     source,
-    /const includeContext = !messages\.some\(\(message\) => message\.role === "user"\)/,
+    /state\.activeSessionId === sessionId \? state\.messages : null/,
+    "the context decision reads only the panel session's own transcript",
+  );
+  assert.match(
+    source,
+    /const includeContext =\s*messages !== null && !messages\.some\(\(message\) => message\.role === "user"\)/,
     "the context prefix rides only the conversation's first prompt",
   );
   assert.match(source, /submitAssistantPrompt\(/);
@@ -231,10 +239,16 @@ test("the composer submits through the shared prompt path and keeps bodies out",
   assert.match(source, /isComposing/, "an IME composition never sends");
   assert.match(
     source,
-    /disabled=\{text\.trim\(\) === "" \|\| running\}/,
-    "Send is disabled while blank or running",
+    /disabled=\{text\.trim\(\) === "" \|\| running \|\| !active\}/,
+    "Send is disabled while blank, running, or the panel session is not active",
   );
-  assert.match(source, /void abort\(\)/, "Stop aborts the turn");
+  assert.match(source, /disabled=\{!active\}/, "Stop is disabled while the panel session is not active");
+  assert.match(
+    source,
+    /void abortSession\(sessionId\)/,
+    "Stop aborts the panel's own session, not whatever session is active",
+  );
+  assert.doesNotMatch(source, /void abort\(\)/, "the global abort never targets another session");
 });
 
 test("the panel hook ensures in place and rebuilds on language change", async () => {
@@ -250,5 +264,32 @@ test("the panel hook ensures in place and rebuilds on language change", async ()
     source,
     /\[input\.open, input\.accountKey, input\.wechatSession\?\.id, nonce, t\]/,
     "the effect re-runs on language change so the title is rebuilt",
+  );
+});
+
+test("the panel hook never reports a state settled for another conversation", async () => {
+  const source = await readFile(
+    new URL("../src/features/wechat/conversations/use-assistant-session.ts", import.meta.url),
+    "utf8",
+  );
+  assert.match(
+    source,
+    /const targetWechatSessionId =\s*input\.open && input\.wechatSession \? input\.wechatSession\.id : null/,
+    "the current frame is labeled by the selected WeChat conversation",
+  );
+  assert.match(
+    source,
+    /if \(state\.wechatSessionId !== targetWechatSessionId\)/,
+    "a frame settled for another conversation is rejected",
+  );
+  assert.match(
+    source,
+    /phase = targetWechatSessionId === null \? "idle" : "preparing"/,
+    "a rejected frame reports idle when closed/none and preparing otherwise",
+  );
+  assert.match(
+    source,
+    /assistantSessionId = null/,
+    "a rejected frame never exposes the previous assistant session id",
   );
 });

@@ -89,7 +89,10 @@ export function AssistantPanelView({
 
   if (!open) {
     return (
-      <aside className="assistant-panel-rail">
+      <aside
+        className="assistant-panel-rail"
+        aria-label={t("privateDomain.assistant.panelLabel")}
+      >
         <TooltipButton
           type="button"
           className="assistant-panel-toggle"
