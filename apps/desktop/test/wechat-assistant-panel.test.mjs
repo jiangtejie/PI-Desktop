@@ -65,6 +65,9 @@ async function withPanelModules(run) {
     const { AssistantPanel, AssistantPanelView } = await server.ssrLoadModule(
       "/src/features/wechat/conversations/AssistantPanel.tsx",
     );
+    const { assistantActivationPhase } = await server.ssrLoadModule(
+      "/src/features/wechat/conversations/use-assistant-session.ts",
+    );
     const i18n = createInstance();
     await i18n.init({
       lng: "en",
@@ -75,7 +78,7 @@ async function withPanelModules(run) {
       renderToStaticMarkup(
         createElement(I18nextProvider, { i18n }, createElement(Component, props, children)),
       );
-    return await run({ render, AssistantPanel, AssistantPanelView });
+    return await run({ render, AssistantPanel, AssistantPanelView, assistantActivationPhase });
   } finally {
     await server.close();
   }
@@ -90,6 +93,11 @@ test("the closed panel is only a rail toggle that promises the assistant", async
       "the collapsed rail carries the panel's accessible name",
     );
     assert.match(html, /aria-expanded="false"/);
+    assert.match(
+      html,
+      /aria-controls="wechat-assistant-panel"/,
+      "the rail toggle points at the panel it expands",
+    );
     assert.match(html, /aria-label="Assistant"/, "the rail button names the assistant");
     assert.doesNotMatch(html, /class="assistant-panel"/, "no panel body while collapsed");
     assert.doesNotMatch(html, /aria-expanded="true"/);
@@ -101,9 +109,15 @@ test("the closed panel is only a rail toggle that promises the assistant", async
 test("an open panel without a conversation asks for one", async () => {
   await withPanelModules(({ render, AssistantPanelView }) => {
     const html = render(AssistantPanelView, viewProps({ open: true }));
+    assert.match(html, /id="wechat-assistant-panel"/, "the open panel carries its stable id");
     assert.match(html, /class="assistant-panel"/);
     assert.match(html, /aria-label="WeChat assistant"/);
     assert.match(html, /aria-expanded="true"/);
+    assert.match(
+      html,
+      /aria-controls="wechat-assistant-panel"/,
+      "the collapse button points back at the panel",
+    );
     assert.match(html, /Current conversation/);
     assert.match(html, /The assistant reads messages only through tools when needed\./);
     assert.match(html, /Select a conversation/);
@@ -161,6 +175,24 @@ test("the ready body renders the transcript and composer subtree inside the pane
     assert.doesNotMatch(html, /Select a conversation/);
     assert.doesNotMatch(html, /Preparing the assistant/);
     assert.doesNotMatch(html, /could not be created/);
+  });
+});
+
+test("a settled assistant is ready only when its session is the active one", async () => {
+  await withPanelModules(({ assistantActivationPhase }) => {
+    assert.equal(assistantActivationPhase(null, null), "error", "no ensure result is not ready");
+    assert.equal(assistantActivationPhase(null, "session-1"), "error");
+    assert.equal(
+      assistantActivationPhase("session-1", null),
+      "error",
+      "a session that never became active is not ready",
+    );
+    assert.equal(
+      assistantActivationPhase("session-1", "session-2"),
+      "error",
+      "another active session means the panel does not own the transcript",
+    );
+    assert.equal(assistantActivationPhase("session-1", "session-1"), "ready");
   });
 });
 
@@ -291,5 +323,32 @@ test("the panel hook never reports a state settled for another conversation", as
     source,
     /assistantSessionId = null/,
     "a rejected frame never exposes the previous assistant session id",
+  );
+});
+
+test("the panel hook requires activation and skips archived mappings", async () => {
+  const source = await readFile(
+    new URL("../src/features/wechat/conversations/use-assistant-session.ts", import.meta.url),
+    "utf8",
+  );
+  assert.match(
+    source,
+    /assistantActivationPhase\(\s*id,\s*useAppStore\.getState\(\)\.activeSessionId \?\? null,?\s*\)/,
+    "a settled ensure is classified against the store's active session",
+  );
+  assert.match(
+    source,
+    /phase === "ready"[\s\S]*?assistantSessionId: id[\s\S]*?: \{ phase, assistantSessionId: null/,
+    "only the ready phase exposes the assistant session id",
+  );
+  assert.match(
+    source,
+    /sessionIsArchived\(session\.id, state\.sessionMeta\)/,
+    "an archived mapped session is not a valid assistant target",
+  );
+  assert.match(
+    source,
+    /\[input\.open, input\.accountKey, input\.wechatSession\?\.id, nonce, t\]/,
+    "Retry re-runs ensure through the same effect",
   );
 });

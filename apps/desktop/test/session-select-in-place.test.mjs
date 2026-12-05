@@ -26,7 +26,7 @@ function buildStore() {
     navStack: [{ page: "conversations" }],
     navIndex: 0,
     page: "conversations",
-    settingsOpen: false,
+    settingsOpen: true,
     settings: {},
     providers: [],
     recentModels: [],
@@ -73,6 +73,11 @@ test("in-place selection activates the session without leaving Conversations", a
   );
   assert.equal(state.isRunning, false, "an idle session is not marked running");
   assert.equal(state.page, "conversations", "the product page stays mounted");
+  assert.equal(
+    state.settingsOpen,
+    true,
+    "in-place selection does not close a Settings dialog over the page",
+  );
   assert.deepEqual(state.navStack, [{ page: "conversations" }], "no chat entry is pushed");
   assert.equal(state.navIndex, 0);
   assert.ok(state.retainedSessionIds.includes("assistant"));
@@ -104,6 +109,7 @@ test("in-place selection of a detail-only session skips workspace alignment", as
   assert.deepEqual(state.messages, [{ id: "m", role: "user", content: "hi" }]);
   assert.equal(state.isRunning, false);
   assert.equal(state.page, "conversations", "the product page stays mounted");
+  assert.equal(state.settingsOpen, true, "in-place selection keeps Settings open");
   assert.deepEqual(state.navStack, [{ page: "conversations" }], "no chat entry is pushed");
   assert.equal(state.navIndex, 0);
   assert.ok(state.retainedSessionIds.includes("detail-only"));
@@ -118,5 +124,6 @@ test("normal selection still opens the chat page and records history", async (t)
   await slice.selectSession("assistant");
   const state = stateRef();
   assert.equal(state.page, "chat");
+  assert.equal(state.settingsOpen, false, "leaving for the chat page closes Settings");
   assert.deepEqual(state.navStack.at(-1), { page: "chat", sessionId: "assistant" });
 });

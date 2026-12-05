@@ -121,7 +121,6 @@ features/wechat/
     WechatMessage.tsx            text/media/system message rendering
     AssistantPanel.tsx           PI session + composer shell
     ConversationsOnboarding.tsx  in-surface connection flow
-    assistant-session-map.ts      WeChat session -> PI session mapping
   shell/
     PrivateDomainNav.tsx         primary rail
     MoreSurface.tsx              existing PI destinations
@@ -133,7 +132,10 @@ features/wechat/
 
 All new components use `components/ui.tsx` and
 `features/settings/primitives.tsx`; no inline reimplementation of
-buttons, badges, cards, tabs, or toggles.
+buttons, badges, cards, tabs, or toggles. The WeChat conversation → PI
+session map lives in `src/lib/wechat-assistant-sessions.ts`, outside the
+feature folder, because the shared New Task empty-slot rule reads it to
+reserve those sessions from reuse.
 
 ### 4.4 Data boundary
 
@@ -441,6 +443,14 @@ adds a new Electron protocol and a data-service method.
   stays on Chat, and the prompt context is a fixed English id/title
   line prepended to the first user message. The first-class
   context-message API is still future work.
+- 2026-12-05: P1-B-3 review alignment. The conversation → session map
+  moved to `src/lib/wechat-assistant-sessions.ts` so the shared New
+  Task empty-slot rule can reserve mapped assistant sessions before
+  their first prompt. The panel reports its failure state with Retry
+  unless the ensured session became the active one, an archived mapped
+  session is replaced by a fresh one, and in-place activation keeps an
+  open Settings dialog. The expanded panel and its toggles are linked
+  by `id` / `aria-controls`.
 - 2026-12-05: P1-B-4 alignment. Section 8.1 now describes the shipped
   per-row visibility arming, bounded image preview, accessible WAV
   player, UI-level late-result cancellation, and unavailable/oversized

@@ -429,8 +429,9 @@ export function createSessionSlice({
       }
       set({
         selectingSessionId: id,
-        settingsOpen: false,
-        ...(inPlace ? {} : { page: "chat" as const }),
+        // In-place selection only retargets the active session; it must not
+        // close a Settings dialog the user opened over the same page.
+        ...(inPlace ? {} : { page: "chat" as const, settingsOpen: false }),
       });
       const outcomeAcknowledgement = get().acknowledgeSessionOutcome(id);
 

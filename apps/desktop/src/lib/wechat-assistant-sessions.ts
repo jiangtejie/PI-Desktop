@@ -6,6 +6,10 @@
  * startup hints, and never in host-owned settings. A blocked or corrupt
  * store degrades to an empty map: the next ensure rebuilds the mapping by
  * creating a fresh session.
+ *
+ * The module is pure renderer-local state: it has no imports, so both the
+ * WeChat feature and the shared session-create rule can read it without a
+ * dependency cycle.
  */
 
 export const WECHAT_ASSISTANT_MAP_STORAGE_KEY = "pi.desktop.wechatAssistantSessions.v1";
@@ -52,4 +56,16 @@ export function saveAssistantSessionMap(
   } catch {
     // A blocked store only means the mapping is rebuilt next time.
   }
+}
+
+/**
+ * The PI sessions a WeChat conversation already owns.
+ *
+ * These are not empty New Task slots even before their first prompt: handing
+ * one out would silently move a conversation's assistant into a fresh chat.
+ * Reading the live store keeps the guard correct when the panel maps and the
+ * user opens New Task in the same window.
+ */
+export function reservedAssistantSessionIds(): Set<string> {
+  return new Set(Object.values(loadAssistantSessionMap()));
 }

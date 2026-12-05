@@ -16,19 +16,35 @@
  * WeChat session id the settled state was computed for against the current
  * input, so the first frame after a conversation switch reports preparing
  * (idle when closed/none) instead of the previous conversation's assistant.
+ * A settled ensure is ready only when its session is the active one; anything
+ * else is a failure the panel may retry, never a transcript it does not own.
  */
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { WechatSessionSummary } from "@pi-desktop/shared";
 import { api } from "../../../lib/api";
-import { useAppStore } from "../../../stores/app-store";
-import { createAssistantSessionManager } from "./assistant-session-manager";
+import { sessionIsArchived } from "../../../lib/sidebar-preferences";
 import {
   loadAssistantSessionMap,
   saveAssistantSessionMap,
-} from "./assistant-session-map";
+} from "../../../lib/wechat-assistant-sessions";
+import { useAppStore } from "../../../stores/app-store";
+import { createAssistantSessionManager } from "./assistant-session-manager";
 
 export type AssistantSessionPhase = "idle" | "preparing" | "ready" | "error";
+
+/**
+ * A settled ensure may only report ready when its session actually became the
+ * active one. A select that lost its navigation intent (or was superseded by
+ * a newer selection) leaves another session active, and rendering the panel
+ * body then would show a transcript the panel does not own.
+ */
+export function assistantActivationPhase(
+  assistantId: string | null,
+  activeSessionId: string | null,
+): "ready" | "error" {
+  return assistantId !== null && assistantId === activeSessionId ? "ready" : "error";
+}
 
 /**
  * Settled hook state, labeled with the WeChat conversation it was computed for.
@@ -62,7 +78,14 @@ export function useAssistantSession(input: {
     createAssistantSessionManager({
       loadMap: loadAssistantSessionMap,
       saveMap: saveAssistantSessionMap,
-      listSessions: () => useAppStore.getState().sessions,
+      listSessions: () => {
+        const state = useAppStore.getState();
+        // An archived session is not a valid assistant target: leaving it out
+        // makes ensure fall through to a fresh create and overwrite the map.
+        return state.sessions.filter(
+          (session) => !sessionIsArchived(session.id, state.sessionMeta),
+        );
+      },
       createSession: async (title) =>
         (await api.createSession({ title, mode: "agent" })).session,
       refreshSessions: () => useAppStore.getState().refreshSessions(),
@@ -89,10 +112,18 @@ export function useAssistantSession(input: {
       })
       .then((id) => {
         if (!active) return;
+        if (id === null) {
+          setState({ phase: "idle", assistantSessionId: null, wechatSessionId });
+          return;
+        }
+        const phase = assistantActivationPhase(
+          id,
+          useAppStore.getState().activeSessionId ?? null,
+        );
         setState(
-          id
-            ? { phase: "ready", assistantSessionId: id, wechatSessionId }
-            : { phase: "idle", assistantSessionId: null, wechatSessionId },
+          phase === "ready"
+            ? { phase, assistantSessionId: id, wechatSessionId }
+            : { phase, assistantSessionId: null, wechatSessionId },
         );
       })
       .catch(() => {

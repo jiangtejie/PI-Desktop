@@ -10,9 +10,13 @@
  * the latest ensure select: an earlier ensure that resolves after a newer
  * one started still saves its mapping (the session exists and stays mapped)
  * but never moves the selection back to a conversation the user left.
+ *
+ * A session this manager created stays valid even when the list refresh that
+ * was supposed to publish it failed: Retry reuses the known id and selects
+ * it, rather than minting a second session for the same conversation.
  */
-import { assistantSessionMapKey } from "./assistant-session-map";
-import type { AssistantSessionMap } from "./assistant-session-map";
+import { assistantSessionMapKey } from "../../../lib/wechat-assistant-sessions";
+import type { AssistantSessionMap } from "../../../lib/wechat-assistant-sessions";
 
 export type AssistantSessionManagerDeps = {
   loadMap(): AssistantSessionMap;
@@ -37,12 +41,17 @@ export function createAssistantSessionManager(
 ): AssistantSessionManager {
   let generation = 0;
   const inflight = new Map<string, Promise<string>>();
+  // Sessions this manager created, keyed like the map. A failed list refresh
+  // leaves a created session out of inventory, and a Retry must reuse it
+  // instead of creating a second one.
+  const known = new Map<string, string>();
 
   const createAndRemember = (key: string, title: string): Promise<string> => {
     let pending = inflight.get(key);
     if (!pending) {
       pending = (async () => {
         const created = await deps.createSession(title);
+        known.set(key, created.id);
         const map = deps.loadMap();
         map[key] = created.id;
         deps.saveMap(map);
@@ -61,7 +70,12 @@ export function createAssistantSessionManager(
       const run = ++generation;
       const key = assistantSessionMapKey(accountKey, wechatSessionId);
       const mapped = deps.loadMap()[key];
-      if (mapped && deps.listSessions().some((session) => session.id === mapped)) {
+      if (
+        mapped &&
+        (known.get(key) === mapped ||
+          deps.listSessions().some((session) => session.id === mapped))
+      ) {
+        if (run !== generation) return null;
         await deps.selectInPlace(mapped);
         return run === generation ? mapped : null;
       }

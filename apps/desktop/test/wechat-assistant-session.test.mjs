@@ -4,7 +4,7 @@ import test from "node:test";
 
 register(new URL("./helpers/ts-import-hooks.mjs", import.meta.url));
 
-const mapModule = await import("../src/features/wechat/conversations/assistant-session-map.ts");
+const mapModule = await import("../src/lib/wechat-assistant-sessions.ts");
 const managerModule = await import("../src/features/wechat/conversations/assistant-session-manager.ts");
 const contextModule = await import("../src/features/wechat/conversations/assistant-context.ts");
 
@@ -106,6 +106,27 @@ test("the assistant session map round-trips through storage and degrades to empt
 
   assert.deepEqual(mapModule.loadAssistantSessionMap(null), {});
   mapModule.saveAssistantSessionMap({ "account-a|wx-1": "session-1" }, null);
+});
+
+test("the reserved set mirrors the sessions the WeChat map owns", () => {
+  const storage = memoryStorage();
+  const descriptor = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
+  try {
+    Object.defineProperty(globalThis, "localStorage", { value: storage, configurable: true });
+    assert.deepEqual([...mapModule.reservedAssistantSessionIds()], [], "an empty store reserves nothing");
+    mapModule.saveAssistantSessionMap(
+      { "account-a|wx-1": "session-1", "account-b|wx-2": "session-2" },
+      storage,
+    );
+    assert.deepEqual(
+      [...mapModule.reservedAssistantSessionIds()].sort(),
+      ["session-1", "session-2"],
+      "every mapped assistant session is reserved",
+    );
+  } finally {
+    if (descriptor) Object.defineProperty(globalThis, "localStorage", descriptor);
+    else delete globalThis.localStorage;
+  }
 });
 
 test("a mapped session is selected in place without creating anything", async () => {
@@ -221,6 +242,56 @@ test("an invalidated create still remembers the mapping but never selects", asyn
   assert.equal(await pending, null);
   assert.deepEqual(calls.select, [], "a late create never selects");
   assert.deepEqual(state.map, { "account-a|wx-1": "session-1" });
+});
+
+test("a retry after a failed list refresh reuses the created session", async () => {
+  // The create and the map write succeed, then the list refresh throws. The
+  // panel shows its failure state and Retry runs ensure again; the created
+  // session is not in inventory, so only the manager's own record can stop a
+  // second session from being minted for the same conversation.
+  const events = [];
+  const sessions = [];
+  const map = {};
+  let refreshFails = true;
+  const manager = managerModule.createAssistantSessionManager({
+    loadMap: () => ({ ...map }),
+    saveMap: (next) => {
+      Object.assign(map, next);
+    },
+    listSessions: () => sessions.map((session) => ({ id: session.id })),
+    createSession: async (title) => {
+      events.push(`create:${title}`);
+      return { id: "session-1" };
+    },
+    refreshSessions: async () => {
+      events.push("refresh");
+      if (refreshFails) throw new Error("list refresh failed");
+    },
+    selectInPlace: async (id) => {
+      events.push(`select:${id}`);
+    },
+  });
+
+  await assert.rejects(
+    manager.ensure({ accountKey: "account-a", wechatSessionId: "wx-1", title: "Lead queue" }),
+    /list refresh failed/,
+  );
+  assert.deepEqual(map, { "account-a|wx-1": "session-1" }, "the created session stays mapped");
+  assert.deepEqual(sessions, [], "the failed refresh never published the session");
+
+  refreshFails = false;
+  const id = await manager.ensure({
+    accountKey: "account-a",
+    wechatSessionId: "wx-1",
+    title: "Lead queue",
+  });
+
+  assert.equal(id, "session-1", "the retry reuses the session this manager created");
+  assert.deepEqual(
+    events,
+    ["create:Lead queue", "refresh", "select:session-1"],
+    "the retry selects the known session without creating a second one",
+  );
 });
 
 test("the prompt prefix carries only the conversation id and title", () => {

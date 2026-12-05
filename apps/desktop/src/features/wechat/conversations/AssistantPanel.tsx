@@ -98,6 +98,7 @@ export function AssistantPanelView({
           className="assistant-panel-toggle"
           tooltip={t("privateDomain.assistant.toggle")}
           aria-expanded={false}
+          aria-controls="wechat-assistant-panel"
           onClick={onToggle}
         >
           <IconSparkles size={18} />
@@ -107,7 +108,11 @@ export function AssistantPanelView({
   }
 
   return (
-    <aside className="assistant-panel" aria-label={t("privateDomain.assistant.panelLabel")}>
+    <aside
+      id="wechat-assistant-panel"
+      className="assistant-panel"
+      aria-label={t("privateDomain.assistant.panelLabel")}
+    >
       <header className="assistant-panel-head">
         <div className="assistant-panel-context">
           <span className="assistant-panel-context-label">
@@ -125,6 +130,7 @@ export function AssistantPanelView({
           className="assistant-panel-collapse"
           tooltip={t("privateDomain.assistant.collapse")}
           aria-expanded={true}
+          aria-controls="wechat-assistant-panel"
           onClick={onToggle}
         >
           <IconPanel size={16} />
