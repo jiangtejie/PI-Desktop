@@ -1,6 +1,6 @@
 # ADR 0350: WeChat video streams through a host-owned media protocol
 
-- Status: Accepted (P1-B-5 implementation)
+- Status: Accepted (P1-B-5 implementation in progress)
 - Date: 2026-12-05
 - Related: [P1-B design](../superpowers/specs/2026-12-05-wechat-p1b-private-domain-shell-design.md), [ADR 0348](0348-wechat-data-service-ownership.md), [ADR 0349](0349-host-owned-wechat-tool-provider.md), [P1-A data path](../spec/01-product/05-wechat-assistant-p1a-data-path.md)
 
@@ -69,17 +69,19 @@ Precedents to mirror:
    and `stream` privileges (no CORS/fetch privileges), and its
    handler is installed after ready. The URL is
    `pi-wechat-media://<token>`; the host is the 32-hex token. The
-   handler supports GET/HEAD, single byte ranges through the shared
-   `parseByteRange`, `200`/`206`/`416`, `Content-Type: video/mp4`,
-   `Accept-Ranges: bytes`, `Content-Range` on 206, `no-store`, and
-   `nosniff`. It streams from an opened file descriptor, re-checks
+   handler supports GET/HEAD; it reuses `parseByteRange` for `200`/
+   `206` and adds an explicit `416` for a numeric range whose start
+   is at or beyond the file size (the shared helper returns `null`
+   for both absent and unsatisfiable ranges). Headers are
+   `Content-Type: video/mp4`, `Accept-Ranges: bytes`, `Content-Range`
+   on 206, `no-store`, and `nosniff`. It streams from an opened file descriptor, re-checks
    realpath/size/mtime per request, and never returns a filesystem
    path in a body or error.
 5. **CSP stays explicit.** `media-src` adds
    `pi-wechat-media:`; no other directive is widened.
 6. **The renderer renders only validated URLs.** The typed
    `wechatMediaVideo` channel returns
-   `{url, mime:"video/mp4", bytes, expiresAt}`. The video row
+   `{kind:"video", url, mime:"video/mp4", bytes, expiresAt}`. The video row
    accepts the URL only when it matches
    `^pi-wechat-media://[0-9a-f]{32}$`; it uses the shared
    visibility-arming queue, never autoplays, and shows the stable
