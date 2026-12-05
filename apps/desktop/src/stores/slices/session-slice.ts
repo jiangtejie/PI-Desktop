@@ -414,6 +414,7 @@ export function createSessionSlice({
     },
 
     selectSession: async (id, opts) => {
+      const inPlace = opts?.inPlace === true;
       const intent = opts?.navigationIntent ?? runtime.beginNavigationIntent();
       const selection = runtime.beginSessionSelection(id, intent);
       const stateAtStart = get();
@@ -426,7 +427,11 @@ export function createSessionSlice({
           stateAtStart.sessionHistory[stateAtStart.activeSessionId],
         );
       }
-      set({ selectingSessionId: id, page: "chat", settingsOpen: false });
+      set({
+        selectingSessionId: id,
+        settingsOpen: false,
+        ...(inPlace ? {} : { page: "chat" as const }),
+      });
       const outcomeAcknowledgement = get().acknowledgeSessionOutcome(id);
 
       const commitSelection = (
@@ -438,7 +443,7 @@ export function createSessionSlice({
             hasMoreBefore: false,
           },
       ) => {
-        const record = opts?.record !== false;
+        const record = opts?.record !== false && !inPlace;
         const commit = (state: AppState) => ({
           ...(state.activeSessionId === id ? {} : switchWorkPanelSession(state, id)),
           ...retainSessionPane(state, id, messages),
@@ -446,7 +451,7 @@ export function createSessionSlice({
           selectingSessionId: revalidating ? id : undefined,
           messages,
           sessionHistory: { ...state.sessionHistory, [id]: historyWindow },
-          page: "chat" as const,
+          ...(inPlace ? {} : { page: "chat" as const }),
           isRunning: state.runningSessions[id] ?? false,
         });
         if (!record) {
@@ -520,6 +525,7 @@ export function createSessionSlice({
         const transcriptBeforeAlignment = runtime.sessionTranscriptCache.get(id);
         if (summary) {
           if (
+            !inPlace &&
             !(await runtime.queueWorkspaceAlignment(() =>
               alignWorkspace(summary),
             ))
@@ -530,6 +536,7 @@ export function createSessionSlice({
           detail = await detailPromise;
           if (!runtime.navigationIntentIsCurrent(intent)) return;
           if (
+            !inPlace &&
             !(await runtime.queueWorkspaceAlignment(() =>
               alignWorkspace(detail?.session),
             ))

@@ -97,6 +97,12 @@ export type SessionHistoryWindow = {
 export type NavigationOptions = {
   /** Reuse an owning navigation's generation across nested async operations. */
   navigationIntent?: number;
+  /**
+   * Activate a session without opening the chat page, changing nav history,
+   * or aligning the workspace. Used by in-page surfaces such as the WeChat
+   * assistant panel.
+   */
+  inPlace?: boolean;
 };
 
 export type RefreshSessionsOptions = {
