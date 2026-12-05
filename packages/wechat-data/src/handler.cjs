@@ -24,6 +24,9 @@ const TOOL_MESSAGE_LIMIT_MAX = 50;
 const TOOL_TITLE_MAX = 200;
 const TOOL_MESSAGE_TEXT_MAX = 2000;
 const SESSION_SEARCH_SCAN_MAX = 500;
+const MESSAGE_SEARCH_LIMIT_DEFAULT = 20;
+const MESSAGE_SEARCH_LIMIT_MAX = 50;
+const MESSAGE_SEARCH_SNIPPET_MAX = 200;
 
 const FIXTURE_SESSIONS = [
   ["group-product", "产品交流群", "group", 3, 1_796_000_300_000],
@@ -381,6 +384,86 @@ function createHandler({
     };
   }
 
+  /**
+   * Message-body search runs against WeChat's FTS index only. A missing or
+   * undecryptable index is a stable, generic `WECHAT_INDEX_NOT_READY` (no
+   * path); the caller shows a hint instead of retrying with a full-table scan.
+   */
+  async function getMessageSearch(params) {
+    const query = String(params.query ?? "").trim();
+    if (!query) {
+      return { ok: true, data: { messages: [], nextCursor: null } };
+    }
+    const limit = clampLimit(
+      params.limit,
+      MESSAGE_SEARCH_LIMIT_DEFAULT,
+      MESSAGE_SEARCH_LIMIT_MAX,
+    );
+    if (!real) {
+      const lowered = query.toLowerCase();
+      const titles = new Map(FIXTURE_SESSIONS.map(([id, title]) => [id, title]));
+      const messages = FIXTURE_MESSAGES.filter((message) =>
+        String(message[4]).toLowerCase().includes(lowered),
+      )
+        // The fixture mirrors the real reader's contract: newest hits first,
+        // so the limit keeps the newest fixtures too.
+        .sort((a, b) => b[5] - a[5])
+        .slice(0, limit)
+        .map(([, sessionId, sender, , text, createdAt]) => ({
+          sessionId,
+          sessionTitle: titles.get(sessionId) ?? sessionId,
+          sender,
+          snippet: truncateText(text, MESSAGE_SEARCH_SNIPPET_MAX),
+          createdAt,
+        }));
+      return { ok: true, data: { messages, nextCursor: null } };
+    }
+    const preflight = real.preflight();
+    if (!preflight.required.message) {
+      const messageInvalid = preflight.invalid.some((label) => label.startsWith("message/"));
+      return fail(
+        messageInvalid ? "WECHAT_KEY_INVALID" : "WECHAT_KEY_PARTIAL",
+        "message database keys are not verified",
+      );
+    }
+    // A present-but-undecryptable FTS database would make the reader throw;
+    // report the stable not-ready hint instead of a service failure. Other
+    // coverage gaps (missing keys, unreadable pages) keep their own codes.
+    const ftsIndexInvalid = preflight.invalid.some(
+      (label) => label === "message/message_fts.db" || label === "message_fts.db",
+    );
+    if (ftsIndexInvalid) {
+      return fail("WECHAT_INDEX_NOT_READY", "message search index is not available");
+    }
+    if (!(await real.hasMessageFts())) {
+      return fail("WECHAT_INDEX_NOT_READY", "message search index is not available");
+    }
+    const rows = await real.searchMessages(query, limit);
+    const messages = rows
+      .map((row) => {
+        const seconds = Number(row.time ?? 0);
+        return {
+          sessionId: String(row.sessionIdRaw ?? ""),
+          sessionTitle: String(row.sessionTitle ?? ""),
+          sender: String(row.sender ?? ""),
+          snippet: truncateText(row.content, MESSAGE_SEARCH_SNIPPET_MAX),
+          createdAt: Number.isFinite(seconds) ? seconds * 1000 : 0,
+        };
+      })
+      // Rows without a raw session id cannot open a thread, so they never
+      // become hits.
+      .filter((hit) => hit.sessionId.length > 0)
+      // Each FTS content table is read oldest-first and the tables are
+      // concatenated, so order the merged window newest-first and keep the
+      // newest hits when the limit truncates.
+      .sort((a, b) => b.createdAt - a.createdAt)
+      .slice(0, limit);
+    return {
+      ok: true,
+      data: { messages, coverage: preflight, nextCursor: null },
+    };
+  }
+
   async function getMedia(params) {
     const mediaId = String(params.mediaId ?? "").trim();
     if (!mediaId) {
@@ -655,6 +738,8 @@ function createHandler({
         return listSessions(limit, params);
       case "messages.list":
         return listMessages(limit, params);
+      case "messages.search":
+        return getMessageSearch(params);
       case "media.get":
         return getMedia(params);
       case "media.video":

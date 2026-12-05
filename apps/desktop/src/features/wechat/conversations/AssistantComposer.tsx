@@ -20,15 +20,15 @@
 import { useState } from "react";
 import type { KeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
-import type { WechatSessionSummary } from "@pi-desktop/shared";
 import { Button, Textarea } from "../../../components/ui";
 import { IconArrowUp, IconStop } from "../../../components/icons";
 import { useAppStore } from "../../../stores/app-store";
 import { submitAssistantPrompt } from "./assistant-context";
+import type { ConversationsSessionRef } from "./conversations-controller";
 
 export type AssistantComposerProps = {
   sessionId: string;
-  wechatSession: WechatSessionSummary;
+  wechatSession: ConversationsSessionRef;
 };
 
 export function AssistantComposer({ sessionId, wechatSession }: AssistantComposerProps) {

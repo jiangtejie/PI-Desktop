@@ -128,6 +128,40 @@ test("the private-domain shell rail and placeholders are cataloged in every loca
   assert.equal(traditional["app.shellName"], "私域助手");
 });
 
+test("conversation search sections and the index hint are cataloged in every locale", () => {
+  // The sessions section has its own heading copy instead of reusing the page
+  // title, and the message-search index code resolves through the shared
+  // WeChat error table.
+  const section = "privateDomain.conversations.sessionsSection";
+  for (const [id, catalog] of Object.entries(catalogs)) {
+    const flat = flattenCatalog(catalog);
+    assert.equal(typeof flat[section], "string", `${id} ${section}`);
+    assert.ok(flat[section].trim(), `${id} ${section} must not be blank`);
+  }
+  assert.equal(english[section], "Conversations");
+  assert.equal(flattenCatalog(zhCN)[section], "对话");
+  assert.equal(flattenCatalog(zhTW)[section], "對話");
+
+  const hint = "wechat.error.WECHAT_INDEX_NOT_READY";
+  for (const [id, catalog] of Object.entries(catalogs)) {
+    const flat = flattenCatalog(catalog);
+    assert.equal(typeof flat[hint], "string", `${id} ${hint}`);
+    assert.ok(flat[hint].trim(), `${id} ${hint} must not be blank`);
+  }
+  assert.equal(english[hint], "Message search is unavailable on this account.");
+  assert.equal(flattenCatalog(zhCN)[hint], "此账号暂不支持消息搜索。");
+  assert.equal(flattenCatalog(zhTW)[hint], "此帳號暫不支援訊息搜尋。");
+  // Six non-zh locales carry the English copy for now, like the rest of the
+  // message-search keys this slice added.
+  for (const id of ["de", "es", "fr", "ko", "pt-BR", "tr"]) {
+    assert.equal(
+      flattenCatalog(catalogs[id])[hint],
+      english[hint],
+      `${id} intentionally falls back to English for the new hint`,
+    );
+  }
+});
+
 test("canonical thinking levels are not translated catalog entries", () => {
   const levels = ["off", "minimal", "low", "medium", "high", "xhigh", "max"];
   const effortKeys = [

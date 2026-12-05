@@ -114,6 +114,10 @@ export const en = {
       searchLabel: "Search conversations",
       searchEmptyTitle: "No matching conversations",
       searchEmptyBody: "Try a different name or WeChat ID.",
+      sessionsSection: "Conversations",
+      messagesSection: "Messages",
+      messageSearchLoading: "Searching messages…",
+      messageSearchUnavailable: "Message search is unavailable on this account.",
       group: "Group",
       direct: "Direct",
       official: "Official",
@@ -3606,6 +3610,7 @@ importConfirm: "Imported extensions run inside the agent process with the same a
       WECHAT_DB_UNSUPPORTED:
         "This WeChat version is not supported by the read-only data service.",
       WECHAT_DB_BUSY: "WeChat is using the database right now. Close WeChat and try again.",
+      WECHAT_INDEX_NOT_READY: "Message search is unavailable on this account.",
       WECHAT_MEDIA_UNAVAILABLE:
         "That media item is no longer available. List messages again and retry.",
       WECHAT_MEDIA_UNSUPPORTED: "This media type is not supported and is not delivered.",

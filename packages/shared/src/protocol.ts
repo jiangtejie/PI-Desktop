@@ -97,6 +97,8 @@ export const IPC = {
      */
     wechatSessionsList: "pi-desktop/wechat/sessions.list",
     wechatMessagesList: "pi-desktop/wechat/messages.list",
+    /** D3: bounded message-body hits from the FTS index; no cursor. */
+    wechatMessagesSearch: "pi-desktop/wechat/messages.search",
     wechatScopeStatus: "pi-desktop/wechat/scope.status",
     wechatKeyStatus: "pi-desktop/wechat/keys.status",
     wechatMediaGet: "pi-desktop/wechat/media.get",

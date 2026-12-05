@@ -449,3 +449,40 @@ Do not reuse:
   remain later work. Six non-zh locales (de, es, fr, ko, pt-BR, tr)
   currently carry English copy for the four new search keys; translation
   is a recorded deferred minor.
+- 2026-12-06: Conversations message-body search implemented. The
+  Conversations search now merges WeChat FTS message hits into the
+  session search. A vendored-reader patch keeps the CLI's display-name
+  `sessionId` and adds the raw session id plus the contact display title
+  to `searchFtsRowsData` rows, and one typed `messages.search` read
+  (`pi-desktop/wechat/messages.search`) serves `{query, limit?}`: the
+  query trims, an empty query is an empty success page (the UI does not
+  call it), the limit defaults to 20 and clamps to 1..50, and the
+  message key must be verified (`WECHAT_KEY_INVALID` /
+  `WECHAT_KEY_PARTIAL`). Hits carry the raw session id already used by
+  `sessions.list`, the session title, sender, an at-most-200-char
+  snippet, and a millisecond timestamp; rows without a raw id are
+  dropped, and the FTS tables' oldest-first windows are merged
+  newest-first before the limit truncates, so the page keeps the newest
+  hits globally. A missing or undecryptable FTS database fails one
+  stable, generic `WECHAT_INDEX_NOT_READY` with no path; no LIKE or
+  table-scan fallback exists. The renderer runs the session query and
+  the message query in parallel under the same list generation, so a
+  stale or rejected search publishes neither result type; the message
+  search owns its own hit, loading, and error fields, which an empty
+  query or a full reload clears, and a message failure clears that
+  query's hits without touching the session rows or the list's main
+  error. While a query is active, the list renders the session rows
+  under a Conversations heading and, when hits, a pending read, or a
+  hint exists, a Messages section; a hit shows the session title,
+  sender, bounded snippet, and time, and selecting it opens that session
+  at its latest thread, not the matched message.
+  `WECHAT_INDEX_NOT_READY` renders a muted unavailable note and any
+  other message-search code renders its stable copy plus code in the
+  same muted note, never the main alert; the no-match body appears only
+  when both reads finished empty. No jump-to-message, snippet
+  highlighting, or model-facing search tool ships in this slice, and no
+  real-account message search has run. Six non-zh locales (de, es, fr,
+  ko, pt-BR, tr) currently carry English copy for the five new keys
+  (four Conversations section/hint labels and the
+  `WECHAT_INDEX_NOT_READY` copy); translation is a recorded deferred
+  minor.

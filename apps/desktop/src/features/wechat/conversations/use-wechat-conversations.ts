@@ -11,12 +11,16 @@ import { useEffect, useMemo, useSyncExternalStore } from "react";
 import { wechatDataApi, type WechatDataApi } from "../wechat-data-api";
 import {
   createConversationsController,
+  type ConversationsSessionRef,
   type ConversationsState,
 } from "./conversations-controller";
 
 export function useWechatConversations(api: WechatDataApi = wechatDataApi): {
   state: ConversationsState;
-  selectSession: (sessionId: string) => Promise<void>;
+  selectSession: (
+    sessionId: string,
+    summary?: ConversationsSessionRef,
+  ) => Promise<void>;
   search: (query: string) => Promise<void>;
   refresh: () => Promise<void>;
 } {

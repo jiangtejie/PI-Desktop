@@ -12,6 +12,7 @@ import {
   wechatMediaGet,
   wechatMediaVideo,
   wechatMessagesList,
+  wechatMessagesSearch,
   wechatScopeStatus,
   wechatSessionsList,
   wechatServiceSupervisor,
@@ -96,6 +97,7 @@ export function registerWechatIpc({
    */
   handleData(IPC.invoke.wechatSessionsList, (params) => wechatSessionsList(params));
   handleData(IPC.invoke.wechatMessagesList, (params) => wechatMessagesList(params));
+  handleData(IPC.invoke.wechatMessagesSearch, (params) => wechatMessagesSearch(params));
   handleData(IPC.invoke.wechatScopeStatus, () => wechatScopeStatus());
   handleData(IPC.invoke.wechatKeyStatus, () => wechatKeyStatus());
   handleData(IPC.invoke.wechatMediaGet, (params) => wechatMediaGet(params));

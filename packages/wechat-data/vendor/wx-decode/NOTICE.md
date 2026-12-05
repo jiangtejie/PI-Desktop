@@ -15,3 +15,9 @@ Local patch: `getMessagesData` in the vendored `dist/dbExplorer.js`
 also returns `createTime`, `localId`, `serverId`, and `packedInfoBase64`
 so the data service can expose stable message identity, timestamps, and
 the media-file hint carried in `packed_info_data`.
+
+Local patch: `searchFtsRowsData` in the vendored `dist/dbExplorer.js`
+also returns `sessionIdRaw` (the raw session id from `name2id`) and
+`sessionTitle` (the contact display name) on FTS hits, so the data
+service can map message hits to stable session ids. `sessionId` keeps
+its display-name meaning for the CLI.

@@ -73,6 +73,8 @@ export function wechatErrorCopyKey(code: string | undefined): string {
       return "wechat.error.WECHAT_DB_UNSUPPORTED";
     case "WECHAT_DB_BUSY":
       return "wechat.error.WECHAT_DB_BUSY";
+    case "WECHAT_INDEX_NOT_READY":
+      return "wechat.error.WECHAT_INDEX_NOT_READY";
     case "WECHAT_MEDIA_UNAVAILABLE":
       return "wechat.error.WECHAT_MEDIA_UNAVAILABLE";
     case "WECHAT_MEDIA_UNSUPPORTED":

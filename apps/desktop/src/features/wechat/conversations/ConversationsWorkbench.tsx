@@ -24,7 +24,10 @@
  *
  * The container also derives the active WeChat conversation from the same
  * controller snapshot and mounts `AssistantPanel` in the view's assistant
- * slot, so the panel always talks about the thread on screen. The connection
+ * slot, so the panel always talks about the thread on screen. A message-search
+ * hit is not a row of the session page, so the container opens it by handing
+ * the controller the hit's own `{id, title}` ref; the reading pane then heads
+ * the thread even when the filtered rows no longer contain it. The connection
  * identity scopes the assistant's session map for the workbench's whole mount
  * lifetime.
  *
@@ -33,13 +36,17 @@
  * the list row — so a search that filters the open session out narrows the
  * column without taking the thread down, and forwards user intent (including
  * the caller's search text), so every combined state is renderable in tests
- * without the preload bridge. Each pane takes its own failure field, so a
- * failed thread never paints as a failed list, and the partial-key coverage
+ * without the preload bridge. The session column also renders the snapshot's
+ * message-body hits with their own loading and hint fields; a hit is not a
+ * row of the session page, so selecting one asks the container to open its
+ * session with the hit's own title. Each pane takes its own failure field, so
+ * a failed thread never paints as a failed list, and the partial-key coverage
  * banner renders once here above both panes instead of once per pane. The
  * `assistant` slot is the panes' last child, which is the anchor the
  * narrow-window overlay needs.
  */
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import type { WechatMessageSearchHit } from "@pi-desktop/shared";
 import type { ConversationsState } from "./conversations-controller";
 import { AssistantPanel } from "./AssistantPanel";
 import { ConversationList } from "./ConversationList";
@@ -57,6 +64,11 @@ export type ConversationsWorkbenchViewProps = {
   searchQuery: string;
   onSearchQueryChange: (query: string) => void;
   onSelect: (sessionId: string) => void;
+  /**
+   * Opens the hit's session. The hit supplies the session title the filtered
+   * rows may not contain, so the container forwards it as the selection ref.
+   */
+  onSelectMessageHit: (hit: WechatMessageSearchHit) => void;
   onRetry: () => void;
   /** Assistant column slot; the panes' last child below the reading pane. */
   assistant?: ReactNode;
@@ -67,6 +79,7 @@ export function ConversationsWorkbenchView({
   searchQuery,
   onSearchQueryChange,
   onSelect,
+  onSelectMessageHit,
   onRetry,
   assistant,
 }: ConversationsWorkbenchViewProps) {
@@ -97,6 +110,10 @@ export function ConversationsWorkbenchView({
           onQueryChange={onSearchQueryChange}
           onSelect={onSelect}
           onRetry={onRetry}
+          messageHits={state.messageHits}
+          messageSearchLoading={state.messageSearchLoading}
+          messageSearchErrorCode={state.messageSearchErrorCode}
+          onSelectMessageHit={onSelectMessageHit}
         />
         <ConversationThread
           session={active}
@@ -163,6 +180,9 @@ export function ConversationsWorkbench({
       searchQuery={query}
       onSearchQueryChange={setQuery}
       onSelect={(id) => void selectSession(id)}
+      onSelectMessageHit={(hit) =>
+        void selectSession(hit.sessionId, { id: hit.sessionId, title: hit.sessionTitle })
+      }
       onRetry={retry}
       assistant={
         <AssistantPanel connectionKey={connectionKey} wechatSession={activeWechat} />

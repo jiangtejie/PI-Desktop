@@ -23,12 +23,18 @@
  * clears both, and a message read start clears its own field, so a retry
  * cannot inherit the previous failure.
  *
- * Search reads the same bounded page with a typed query and owns the list
- * through a separate list generation: a newer search, or a load, supersedes
- * the list without touching the selected thread or its messages, so typing
- * never cancels a message read and a refresh still wins over a stale answer.
- * Rows and the typed query stay on screen while a search loads, and a failed
- * search keeps the rows and reports its stable code on the list pane.
+ * Search owns the list through a separate list generation and runs two reads
+ * under it: the session page and, for a non-empty query, the bounded
+ * message-body hits from WeChat's FTS index. A newer search, or a load,
+ * supersedes both reads without touching the selected thread or its messages,
+ * so typing never cancels a message read and a refresh still wins over a
+ * stale answer. Rows, retained hits, and the typed query stay on screen while
+ * a search loads, and a failed session search keeps the rows and reports its
+ * stable code on the list pane. The message search owns its own loading and
+ * error fields: an absent index is a non-fatal hint on the messages section,
+ * never a list failure, and a failed query clears its hits so no snippet from
+ * another query stays on screen. An empty query or a load clears the message
+ * fields with the typed query.
  *
  * The selected thread is carried as both its id and its summary. The list can
  * be filtered to rows that no longer contain the open session (a search only
@@ -37,14 +43,32 @@
  * summary (first or preserved), a selection publishes the row's summary, and
  * re-selecting the open session keeps the summary it already has so the
  * retry still targets the thread that is on screen.
+ *
+ * A selection only needs the open session's id and title, so it takes a
+ * `ConversationsSessionRef`. A message-search hit carries exactly that pair
+ * (`sessionId` / `sessionTitle`) but is not a row of the session page, so a
+ * hit row passes its ref explicitly and the thread still opens. Resolution
+ * order is: the explicit summary, then the row in the current list, then the
+ * open summary when its id matches (the thread retry).
  */
 import type {
   WechatKeyCoverage,
+  WechatMessageSearchHit,
   WechatMessageSummary,
   WechatSessionSummary,
 } from "@pi-desktop/shared";
 import { readWechatErrorCode } from "../wechat-api";
 import type { WechatDataApi } from "../wechat-data-api";
+
+/**
+ * The minimum a selection needs to label the open thread. A full
+ * `WechatSessionSummary` is assignable; a message-search hit supplies this
+ * pair even though it is not a row of the session page.
+ */
+export type ConversationsSessionRef = {
+  id: string;
+  title: string;
+};
 
 export type ConversationsState = {
   sessions: WechatSessionSummary[];
@@ -54,14 +78,24 @@ export type ConversationsState = {
   /**
    * The open session's summary. Kept beside the id so the thread survives a
    * filtered list that no longer contains its row (search changes only the
-   * list). `null` means the reading pane is neutral.
+   * list). `null` means the reading pane is neutral. A message-search hit is
+   * not a list row, so the state only guarantees the `{id, title}` subset.
    */
-  activeSession: WechatSessionSummary | null;
+  activeSession: ConversationsSessionRef | null;
   messages: WechatMessageSummary[];
   messagesLoading: boolean;
   coverage: WechatKeyCoverage | null;
   sessionsErrorCode: string | null;
   messagesErrorCode: string | null;
+  /**
+   * Bounded message-body hits for the typed query. Retained while a newer
+   * message search loads and cleared when that search fails or the query
+   * empties, so the list never shows snippets from another query.
+   */
+  messageHits: WechatMessageSearchHit[];
+  messageSearchLoading: boolean;
+  /** The message search's own failure code; never set by a session failure. */
+  messageSearchErrorCode: string | null;
 };
 
 export type ConversationsController = {
@@ -69,7 +103,7 @@ export type ConversationsController = {
   getState(): ConversationsState;
   load(): Promise<void>;
   search(query: string): Promise<void>;
-  selectSession(sessionId: string): Promise<void>;
+  selectSession(sessionId: string, summary?: ConversationsSessionRef): Promise<void>;
   refresh(): Promise<void>;
   dispose(): void;
 };
@@ -88,6 +122,9 @@ export function createConversationsController(api: WechatDataApi): Conversations
     coverage: null,
     sessionsErrorCode: null,
     messagesErrorCode: null,
+    messageHits: [],
+    messageSearchLoading: false,
+    messageSearchErrorCode: null,
   };
   let generation = 0;
   let listGeneration = 0;
@@ -133,12 +170,16 @@ export function createConversationsController(api: WechatDataApi): Conversations
     // Starting a load supersedes every pending read, and their loading flags
     // would otherwise stay raised forever: the superseded answers fail the
     // generation check and never publish again. Both panes' failures belong to
-    // the superseded reads, so the load start clears them together.
+    // the superseded reads, so the load start clears them together. The
+    // message search is a read of the list, so its fields reset with it.
     publish({
       sessionsLoading: true,
       messagesLoading: false,
       sessionsErrorCode: null,
       messagesErrorCode: null,
+      messageHits: [],
+      messageSearchLoading: false,
+      messageSearchErrorCode: null,
     });
     try {
       const status = await api.ensureConnected();
@@ -187,12 +228,7 @@ export function createConversationsController(api: WechatDataApi): Conversations
       });
     }
   };
-  const search = async (query: string) => {
-    const token = ++listGeneration;
-    // The rows stay while the new page loads; the previous list failure
-    // belongs to the superseded read. Only the list fields change: search
-    // never moves the selected thread or cancels its message read.
-    publish({ sessionsLoading: true, sessionsErrorCode: null, query });
+  const searchSessions = async (query: string, token: number) => {
     try {
       const page = await api.sessions({ query, limit: 50 });
       if (disposed || token !== listGeneration) return;
@@ -209,18 +245,76 @@ export function createConversationsController(api: WechatDataApi): Conversations
       });
     }
   };
-  const selectSession = async (sessionId: string) => {
+  // The message search is a second, independent read under the same list
+  // generation. Its failure lands only on its own field and clears the failed
+  // query's hits, while the session rows and the list failure stay untouched.
+  const searchMessageHits = async (query: string, token: number) => {
+    try {
+      const page = await api.searchMessages({ query, limit: 20 });
+      if (disposed || token !== listGeneration) return;
+      publish({
+        messageHits: page.messages,
+        messageSearchLoading: false,
+        messageSearchErrorCode: null,
+      });
+    } catch (error) {
+      if (disposed || token !== listGeneration) return;
+      publish({
+        messageHits: [],
+        messageSearchLoading: false,
+        messageSearchErrorCode: readWechatErrorCode(error) ?? "WECHAT_CONNECTION_INVALID",
+      });
+    }
+  };
+  const search = async (query: string) => {
+    const token = ++listGeneration;
+    // The rows and the retained hits stay while the new pages load; the
+    // previous failures belong to the superseded reads. Only the list fields
+    // change: search never moves the selected thread or cancels its message
+    // read.
+    const messageQuery = query.trim().length > 0;
+    if (!messageQuery) {
+      // An empty or whitespace-only query has nothing to match in message
+      // bodies, so the message read is skipped and its fields reset instead
+      // of keeping the previous query's hits. The session read still runs
+      // with the raw query, exactly as before.
+      publish({
+        sessionsLoading: true,
+        sessionsErrorCode: null,
+        query,
+        messageHits: [],
+        messageSearchLoading: false,
+        messageSearchErrorCode: null,
+      });
+    } else {
+      publish({
+        sessionsLoading: true,
+        sessionsErrorCode: null,
+        query,
+        messageSearchLoading: true,
+        messageSearchErrorCode: null,
+      });
+    }
+    // Both reads start before either is awaited, so the pages arrive in
+    // parallel under the one list generation that owns them.
+    const reads = [searchSessions(query, token)];
+    if (messageQuery) reads.push(searchMessageHits(query, token));
+    await Promise.all(reads);
+  };
+  const selectSession = async (sessionId: string, summary?: ConversationsSessionRef) => {
     const token = ++generation;
     // Selecting during a pending load ends that load's list spinner here; the
     // late answer is stale and can never clear it itself.
     if (state.sessionsLoading) publish({ sessionsLoading: false });
-    // The summary follows the id. A row selection reads it from the list; the
-    // thread retry re-selects the open session, which a filtered list may no
-    // longer hold, so the current summary survives when the ids match.
-    const summary =
+    // The summary follows the id, in this order: the caller's explicit ref
+    // (a message-search hit is not a list row), the row in the current list,
+    // then the open summary when its id matches — the thread retry re-selects
+    // the open session, which a filtered list may no longer hold.
+    const resolved =
+      summary ??
       state.sessions.find((session) => session.id === sessionId) ??
       (state.activeSession?.id === sessionId ? state.activeSession : null);
-    publish({ activeSession: summary });
+    publish({ activeSession: resolved });
     await loadMessages(sessionId, token);
   };
   return {

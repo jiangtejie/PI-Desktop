@@ -684,6 +684,7 @@ function loadWechatIpc(overrides) {
     "../wechat-service": {
       wechatSessionsList: async () => ({}),
       wechatMessagesList: async () => ({}),
+      wechatMessagesSearch: async () => ({}),
       wechatScopeStatus: async () => ({}),
       wechatKeyStatus: async () => ({}),
       wechatMediaGet: async () => ({}),

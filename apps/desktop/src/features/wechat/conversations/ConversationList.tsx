@@ -1,11 +1,13 @@
 import { useTranslation } from "react-i18next";
 import type {
+  WechatMessageSearchHit,
   WechatSessionKind,
   WechatSessionSummary,
 } from "@pi-desktop/shared";
 import { Badge, Button, Input } from "../../../components/ui";
 import { IconRefresh } from "../../../components/icons";
 import { WechatActionErrorNotice } from "../WechatActionErrorNotice";
+import { wechatErrorCopyKey } from "../wechat-api";
 import { wechatTimeLabel } from "./wechat-time";
 
 /**
@@ -20,10 +22,30 @@ import { wechatTimeLabel } from "./wechat-time";
  *
  * The head carries the caller-controlled search field: the list owns no query
  * state and issues no reads, it only renders the text and forwards typing. A
- * non-blank query with no rows is a search miss, not an empty account, so it
- * gets its own copy and never the "open a conversation in WeChat" guidance;
+ * non-blank query with no results is a search miss, not an empty account, so
+ * it gets its own copy and never the "open a conversation in WeChat" guidance;
  * the caller's query-aware Retry stays off that body because there is nothing
  * to re-read until the query or the account changes.
+ *
+ * A query splits the column into its two result kinds: the session rows under
+ * their own "Conversations" section heading and, when the message-body search
+ * has hits, a pending read, or a hint, the same list's "Messages" section. A
+ * pending session read keeps its section too, with a quiet status line when
+ * nothing is retained yet, so arrived message hits never hide the other
+ * read's progress. A hit is a button (session title, sender, snippet, time)
+ * because selecting it opens that session, not the message; the snippet is
+ * bounded by the service and ellipsized by the border. Both sections share
+ * one scroll container, so the column scrolls as a whole instead of growing a
+ * second scroller per section.
+ *
+ * The message search owns its loading and failure fields. A hit, an in-flight
+ * read, or a hint decides whether the Messages section exists; retained hits
+ * stay on screen while a newer read loads and only mark the section busy. The
+ * list's main alert is reserved for the sessions failure: `WECHAT_INDEX_NOT_READY`
+ * renders the muted unavailable note (the account has no FTS index), and any
+ * other message-search code renders its stable copy and code in the same
+ * muted note, never the alert. The no-match body waits for both reads, so a
+ * pending or failed message search cannot read as a completed miss.
  *
  * A refresh keeps the previous sessions on screen (the controller retains
  * them), so `loading` with rows only marks the list `aria-busy` instead of
@@ -42,6 +64,16 @@ export type ConversationListProps = {
   onQueryChange: (query: string) => void;
   onSelect: (sessionId: string) => void;
   onRetry: () => void;
+  /** Message-body hits for the typed query; retained while a search loads. */
+  messageHits: WechatMessageSearchHit[];
+  messageSearchLoading: boolean;
+  /** The message search's own failure code; never the list's alert. */
+  messageSearchErrorCode: string | null;
+  /**
+   * Opens the hit's session. The hit carries the session title the filtered
+   * rows may not, so the whole hit travels instead of a bare id.
+   */
+  onSelectMessageHit: (hit: WechatMessageSearchHit) => void;
 };
 
 /** Literal catalog keys per kind, so the parity scan sees every key. */
@@ -52,6 +84,8 @@ const KIND_LABEL_KEYS: Record<WechatSessionKind, string> = {
 };
 
 const TITLE_ID = "wechat-conversation-list-title";
+const SESSIONS_SECTION_ID = "wechat-conversation-list-sessions-title";
+const MESSAGES_SECTION_ID = "wechat-conversation-list-messages-title";
 
 export function ConversationList({
   sessions,
@@ -62,10 +96,71 @@ export function ConversationList({
   onQueryChange,
   onSelect,
   onRetry,
+  messageHits,
+  messageSearchLoading,
+  messageSearchErrorCode,
+  onSelectMessageHit,
 }: ConversationListProps) {
   const { t, i18n } = useTranslation();
   const locale = i18n.resolvedLanguage ?? i18n.language;
   const searching = query.trim().length > 0;
+  // The Messages section exists for hits, a pending read, or a hint; without
+  // any of them a query's results are the session rows alone.
+  const showMessagesSection =
+    searching &&
+    (messageHits.length > 0 || messageSearchLoading || messageSearchErrorCode !== null);
+  // A pending session read under a query keeps the sessions section on screen
+  // with a status line instead of being suppressed, so it stays visible beside
+  // message hits that already arrived.
+  const showSessionsSection = searching && (sessions.length > 0 || loading);
+  const sessionsPending = searching && loading && sessions.length === 0;
+  // The loading row is reserved for an unqueried read with nothing to retain:
+  // a query renders its sections, including the pending-sessions status line.
+  const showLoadingRow = loading && sessions.length === 0 && !searching;
+  // A miss is complete only when both reads finished without a result: a
+  // pending read and a message-search hint each own their section instead.
+  const showNoMatch =
+    searching &&
+    !showSessionsSection &&
+    !showMessagesSection &&
+    errorCode === null &&
+    !loading;
+  // One row renderer for both bodies: the plain column and the searching
+  // session section must never drift on markup, badges, or the time label.
+  const renderSessionRow = (session: WechatSessionSummary) => {
+    const active = session.id === activeSessionId;
+    const time = wechatTimeLabel(session.lastMessageAt, locale);
+    return (
+      <li key={session.id}>
+        <button
+          type="button"
+          className="conversation-row"
+          aria-current={active ? "true" : undefined}
+          onClick={() => onSelect(session.id)}
+        >
+          <span className="conversation-row-title">{session.title}</span>
+          <span className="conversation-row-meta">
+            <Badge>{t(KIND_LABEL_KEYS[session.kind])}</Badge>
+            {session.unread > 0 ? (
+              <Badge>
+                {t("privateDomain.conversations.unread")} {session.unread}
+              </Badge>
+            ) : null}
+            <time
+              className="conversation-row-time"
+              dateTime={
+                time === null
+                  ? undefined
+                  : new Date(session.lastMessageAt).toISOString()
+              }
+            >
+              {time ?? t("privateDomain.conversations.messageTimeUnknown")}
+            </time>
+          </span>
+        </button>
+      </li>
+    );
+  };
   return (
     <section className="conversation-list" aria-labelledby={TITLE_ID}>
       <header className="conversation-list-head">
@@ -88,67 +183,125 @@ export function ConversationList({
           onRetry={onRetry}
         />
       )}
-      {loading && sessions.length === 0 ? (
+      {showLoadingRow ? (
         <div className="private-domain-loading" role="status">
           {t("privateDomain.conversations.loading")}
         </div>
-      ) : sessions.length > 0 ? (
+      ) : searching && (showSessionsSection || showMessagesSection) ? (
+        <div className="conversation-list-results">
+          {showSessionsSection ? (
+            <section
+              className="conversation-list-section"
+              aria-labelledby={SESSIONS_SECTION_ID}
+            >
+              <h3 className="conversation-list-section-title" id={SESSIONS_SECTION_ID}>
+                {t("privateDomain.conversations.sessionsSection")}
+              </h3>
+              {sessionsPending ? (
+                <p className="conversation-list-section-status" role="status">
+                  {t("privateDomain.conversations.loading")}
+                </p>
+              ) : (
+                <ul
+                  className="conversation-list-items"
+                  aria-busy={loading || undefined}
+                >
+                  {sessions.map(renderSessionRow)}
+                </ul>
+              )}
+            </section>
+          ) : null}
+          {showMessagesSection ? (
+            <section
+              className="conversation-list-section"
+              aria-labelledby={MESSAGES_SECTION_ID}
+              aria-busy={messageSearchLoading || undefined}
+            >
+              <h3 className="conversation-list-section-title" id={MESSAGES_SECTION_ID}>
+                {t("privateDomain.conversations.messagesSection")}
+              </h3>
+              {messageSearchErrorCode === null ? null : (
+                <p className="conversation-message-search-note">
+                  {messageSearchErrorCode === "WECHAT_INDEX_NOT_READY" ? (
+                    t("privateDomain.conversations.messageSearchUnavailable")
+                  ) : (
+                    <>
+                      {t(wechatErrorCopyKey(messageSearchErrorCode))}{" "}
+                      <code>{messageSearchErrorCode}</code>
+                    </>
+                  )}
+                </p>
+              )}
+              {messageSearchLoading && messageHits.length === 0 ? (
+                <p className="conversation-message-search-note" role="status">
+                  {t("privateDomain.conversations.messageSearchLoading")}
+                </p>
+              ) : null}
+              {messageHits.length > 0 ? (
+                <ul className="conversation-message-hits">
+                  {messageHits.map((hit, index) => {
+                    const time = wechatTimeLabel(hit.createdAt, locale);
+                    return (
+                      // A hit has no row id: the session, moment, sender, and
+                      // position keep the key unique within one search page.
+                      <li key={`${hit.sessionId}:${hit.createdAt}:${hit.sender}:${index}`}>
+                        <button
+                          type="button"
+                          className="conversation-message-hit"
+                          onClick={() => onSelectMessageHit(hit)}
+                        >
+                          <span className="conversation-message-hit-head">
+                            <span className="conversation-message-hit-title">
+                              {hit.sessionTitle}
+                            </span>
+                            <time
+                              className="conversation-message-hit-time"
+                              dateTime={
+                                time === null
+                                  ? undefined
+                                  : new Date(hit.createdAt).toISOString()
+                              }
+                            >
+                              {time ?? t("privateDomain.conversations.messageTimeUnknown")}
+                            </time>
+                          </span>
+                          <span className="conversation-message-hit-sender">
+                            {hit.sender}
+                          </span>
+                          <span className="conversation-message-hit-snippet">
+                            {hit.snippet}
+                          </span>
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              ) : null}
+            </section>
+          ) : null}
+        </div>
+      ) : showNoMatch ? (
+        <div className="conversation-list-empty">
+          <h3>{t("privateDomain.conversations.searchEmptyTitle")}</h3>
+          <p>{t("privateDomain.conversations.searchEmptyBody")}</p>
+        </div>
+      ) : searching ? null : sessions.length > 0 ? (
         <ul
           className="conversation-list-items"
           aria-labelledby={TITLE_ID}
           aria-busy={loading || undefined}
         >
-          {sessions.map((session) => {
-            const active = session.id === activeSessionId;
-            const time = wechatTimeLabel(session.lastMessageAt, locale);
-            return (
-              <li key={session.id}>
-                <button
-                  type="button"
-                  className="conversation-row"
-                  aria-current={active ? "true" : undefined}
-                  onClick={() => onSelect(session.id)}
-                >
-                  <span className="conversation-row-title">{session.title}</span>
-                  <span className="conversation-row-meta">
-                    <Badge>{t(KIND_LABEL_KEYS[session.kind])}</Badge>
-                    {session.unread > 0 ? (
-                      <Badge>
-                        {t("privateDomain.conversations.unread")} {session.unread}
-                      </Badge>
-                    ) : null}
-                    <time
-                      className="conversation-row-time"
-                      dateTime={
-                        time === null
-                          ? undefined
-                          : new Date(session.lastMessageAt).toISOString()
-                      }
-                    >
-                      {time ?? t("privateDomain.conversations.messageTimeUnknown")}
-                    </time>
-                  </span>
-                </button>
-              </li>
-            );
-          })}
+          {sessions.map(renderSessionRow)}
         </ul>
       ) : errorCode === null ? (
-        searching ? (
-          <div className="conversation-list-empty">
-            <h3>{t("privateDomain.conversations.searchEmptyTitle")}</h3>
-            <p>{t("privateDomain.conversations.searchEmptyBody")}</p>
-          </div>
-        ) : (
-          <div className="conversation-list-empty">
-            <h3>{t("privateDomain.conversations.emptyTitle")}</h3>
-            <p>{t("privateDomain.conversations.emptyBody")}</p>
-            <Button size="sm" variant="secondary" onClick={onRetry}>
-              <IconRefresh size={14} />
-              {t("privateDomain.conversations.emptyAction")}
-            </Button>
-          </div>
-        )
+        <div className="conversation-list-empty">
+          <h3>{t("privateDomain.conversations.emptyTitle")}</h3>
+          <p>{t("privateDomain.conversations.emptyBody")}</p>
+          <Button size="sm" variant="secondary" onClick={onRetry}>
+            <IconRefresh size={14} />
+            {t("privateDomain.conversations.emptyAction")}
+          </Button>
+        </div>
       ) : null}
     </section>
   );

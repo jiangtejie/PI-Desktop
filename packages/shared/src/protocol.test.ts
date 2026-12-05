@@ -29,6 +29,8 @@ import {
   type ScheduledTask,
   type CommandShellCatalog,
   type ToolsOutputParams,
+  type WechatMessageSearchHit,
+  type WechatMessageSearchPage,
   type WechatVideoResult,
 } from "./index.js";
 
@@ -53,6 +55,24 @@ describe("WeChat video transport IPC", () => {
     };
     expect(result.mime).toBe("video/mp4");
     expect(result.url).toMatch(/^pi-wechat-media:\/\/[0-9a-f]{32}$/);
+  });
+});
+
+describe("WeChat message search IPC", () => {
+  it("admits the message-search channel and pins the hit page shape", () => {
+    expect(IPC.invoke.wechatMessagesSearch).toBe("pi-desktop/wechat/messages.search");
+    expect(IPC_WHITELIST.has(IPC.invoke.wechatMessagesSearch)).toBe(true);
+    // Compile-time pin: raw session ids, bounded snippets, ms timestamps.
+    const hit: WechatMessageSearchHit = {
+      sessionId: "group-product",
+      sessionTitle: "产品交流群",
+      sender: "客户 A",
+      snippet: "这个型号还有货吗？",
+      createdAt: 1_796_000_100_000,
+    };
+    const page: WechatMessageSearchPage = { messages: [hit], nextCursor: null };
+    expect(page.messages[0]).toEqual(hit);
+    expect(page.nextCursor).toBeNull();
   });
 });
 

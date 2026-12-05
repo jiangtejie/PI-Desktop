@@ -11,7 +11,12 @@
  * surface test does. The partial-key coverage banner is workbench-level now,
  * so it is covered by the workbench test instead.
  *
- * Only synthetic sessions are used; no account data, keys, or message bodies.
+ * Message-body search hits are rendered beside the session rows: a hit is a
+ * button carrying its session title, sender, snippet, and time, and selecting
+ * it opens that session. The message search owns its loading and failure
+ * fields, so an absent FTS index is a muted note in the column, never the
+ * list's main alert. Only synthetic sessions and message snippets are used;
+ * no account data, keys, or real message bodies.
  */
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
@@ -66,6 +71,16 @@ const OUT_OF_RANGE_TIME = {
   lastMessageAt: 1e300,
 };
 
+// Message-body hits from the FTS index: the session pair plus the matched
+// message's sender, bounded snippet, and moment.
+const HIT_GROUP = {
+  sessionId: GROUP.id,
+  sessionTitle: GROUP.title,
+  sender: "Chen Yu",
+  snippet: "The studio opens at nine.",
+  createdAt: Date.UTC(2026, 11, 4, 9, 20),
+};
+
 const expectedTime = (ms) =>
   new Intl.DateTimeFormat("en", { dateStyle: "short", timeStyle: "short" }).format(
     new Date(ms),
@@ -82,6 +97,10 @@ function listProps(overrides = {}) {
     onQueryChange: () => undefined,
     onSelect: () => undefined,
     onRetry: () => undefined,
+    messageHits: [],
+    messageSearchLoading: false,
+    messageSearchErrorCode: null,
+    onSelectMessageHit: () => undefined,
     ...overrides,
   };
 }
@@ -199,6 +218,208 @@ test("a non-empty query with no rows explains the search, not the account", asyn
     const blank = render(ConversationList, listProps({ query: "   " }));
     assert.match(blank, /No conversations yet/);
     assert.doesNotMatch(blank, /No matching conversations/);
+
+    // The miss waits for both reads: a pending session read or a pending
+    // message read is not a completed empty result.
+    const sessionsPending = render(
+      ConversationList,
+      listProps({ query: "wang", loading: true }),
+    );
+    assert.match(sessionsPending, /Loading conversations…/);
+    assert.doesNotMatch(sessionsPending, /No matching conversations/);
+
+    const messagesPending = render(
+      ConversationList,
+      listProps({ query: "wang", messageSearchLoading: true }),
+    );
+    assert.match(messagesPending, /Searching messages…/);
+    assert.doesNotMatch(messagesPending, /No matching conversations/);
+
+    // A failed message read leaves messages unsearched, so the "try a
+    // different name" copy would misstate what the miss covered.
+    const messagesFailed = render(
+      ConversationList,
+      listProps({ query: "wang", messageSearchErrorCode: "WECHAT_INDEX_NOT_READY" }),
+    );
+    assert.match(messagesFailed, /Message search is unavailable on this account\./);
+    assert.doesNotMatch(messagesFailed, /No matching conversations/);
+  });
+});
+
+test("a search renders the session rows and the message hits as two sections", async () => {
+  await withListModules(({ render, ConversationList }) => {
+    const html = render(
+      ConversationList,
+      listProps({
+        sessions: [DIRECT, GROUP],
+        activeSessionId: DIRECT.id,
+        query: "nine",
+        messageHits: [HIT_GROUP],
+      }),
+    );
+    // A query splits the column into its two result kinds, each with an h3:
+    // the session rows first, then the message bodies that matched.
+    assert.match(html, /<h3[^>]*>Conversations<\/h3>/);
+    assert.match(html, /<h3[^>]*>Messages<\/h3>/);
+    assert.ok(
+      html.indexOf("Conversations</h3>") < html.indexOf("Messages</h3>"),
+      "sessions precede the message hits",
+    );
+    // Both lists ride one scroll container so the column scrolls as a whole.
+    assert.match(html, /class="conversation-list-results"/);
+    assert.equal((html.match(/<ul/g) ?? []).length, 2, "one list per section");
+    assert.match(html, /aria-current="true"/, "session rows keep their selection mark");
+
+    // The hit carries its session title, sender, snippet, and moment, and it
+    // is a button: selecting it opens that session.
+    const hitItem = [...html.matchAll(/<li>([\s\S]*?)<\/li>/g)]
+      .map((match) => match[1])
+      .find((item) => item.includes("The studio opens at nine."));
+    assert.ok(hitItem, "the hit row renders its snippet");
+    assert.match(hitItem, /Studio group/, "the hit names its session");
+    assert.match(hitItem, /Chen Yu/, "the hit names the sender");
+    const time = hitItem.match(/<time[^>]*>([^<]*)<\/time>/i);
+    assert.ok(time, "the hit carries a <time> label");
+    assert.equal(time[1], expectedTime(HIT_GROUP.createdAt));
+    assert.match(hitItem, /<button[^>]*type="button"/, "the hit row is a button");
+  });
+});
+
+test("a query whose only matches are message hits renders the hits, not a search miss", async () => {
+  await withListModules(({ render, ConversationList }) => {
+    const html = render(
+      ConversationList,
+      listProps({ query: "nine", messageHits: [HIT_GROUP] }),
+    );
+    assert.match(html, /<h3[^>]*>Messages<\/h3>/);
+    assert.match(html, /The studio opens at nine\./);
+    assert.doesNotMatch(html, /No matching conversations/);
+    assert.doesNotMatch(
+      html,
+      /<h3[^>]*>Conversations<\/h3>/,
+      "an empty session section is omitted, not headed",
+    );
+    assert.equal((html.match(/<ul/g) ?? []).length, 1);
+  });
+});
+
+test("a pending session read keeps the sessions section beside arrived hits", async () => {
+  await withListModules(({ render, ConversationList }) => {
+    // The sessions read can trail the message read: the hits arrive first, and
+    // the sessions section must stay on screen with a small status line
+    // instead of being suppressed until its rows land.
+    const html = render(
+      ConversationList,
+      listProps({
+        query: "nine",
+        loading: true,
+        messageHits: [HIT_GROUP],
+      }),
+    );
+    assert.match(html, /class="conversation-list-results"/, "both sections ride one scroller");
+    assert.match(html, /<h3[^>]*>Conversations<\/h3>/, "the sessions section keeps its heading");
+    assert.match(html, /<h3[^>]*>Messages<\/h3>/);
+    assert.ok(
+      html.indexOf("Conversations</h3>") < html.indexOf("Messages</h3>"),
+      "sessions precede the message hits",
+    );
+    assert.match(
+      html,
+      /<p class="conversation-list-section-status" role="status">Loading conversations…<\/p>/,
+      "the pending sessions read renders a small status line",
+    );
+    assert.doesNotMatch(
+      html,
+      /private-domain-loading/,
+      "the list's full loading row yields to the query's sections",
+    );
+    assert.match(html, /The studio opens at nine\./, "the arrived hits stay on screen");
+    assert.doesNotMatch(html, /No matching conversations/, "a pending sessions read is not a miss");
+
+    // Once the sessions read lands, the status line gives way to the rows.
+    const settled = render(
+      ConversationList,
+      listProps({ query: "nine", sessions: [DIRECT], messageHits: [HIT_GROUP] }),
+    );
+    assert.doesNotMatch(settled, /conversation-list-section-status/);
+    assert.match(settled, /Li Wei/);
+  });
+});
+
+test("an unavailable message index is a muted note, never the list alert", async () => {
+  await withListModules(({ render, ConversationList }) => {
+    const html = render(
+      ConversationList,
+      listProps({
+        sessions: [DIRECT],
+        query: "nine",
+        messageSearchErrorCode: "WECHAT_INDEX_NOT_READY",
+      }),
+    );
+    assert.match(html, /Message search is unavailable on this account\./);
+    assert.match(html, /Li Wei/, "session rows keep rendering beside the hint");
+    assert.doesNotMatch(html, /role="alert"/, "a missing index is not a list failure");
+    assert.doesNotMatch(
+      html,
+      /WECHAT_INDEX_NOT_READY/,
+      "the index hint speaks for itself, without a stable code",
+    );
+    assert.doesNotMatch(html, /No matching conversations/);
+  });
+});
+
+test("another message-search failure keeps its copy and code in the same note", async () => {
+  await withListModules(({ render, ConversationList }) => {
+    const html = render(
+      ConversationList,
+      listProps({
+        sessions: [DIRECT],
+        query: "nine",
+        messageSearchErrorCode: "WECHAT_TIMEOUT",
+      }),
+    );
+    assert.match(html, /did not answer in time/);
+    assert.match(html, /<code>WECHAT_TIMEOUT<\/code>/);
+    assert.doesNotMatch(html, /role="alert"/, "the note never escalates to the list alert");
+    assert.match(html, /Li Wei/);
+  });
+});
+
+test("loading message search retains its hits and marks the section busy", async () => {
+  await withListModules(({ render, ConversationList }) => {
+    const html = render(
+      ConversationList,
+      listProps({
+        sessions: [DIRECT],
+        query: "nine",
+        messageHits: [HIT_GROUP],
+        messageSearchLoading: true,
+      }),
+    );
+    const section =
+      html.match(
+        /<section[^>]*aria-labelledby="wechat-conversation-list-messages-title"[^>]*>/,
+      )?.[0] ?? "";
+    assert.ok(section, "the messages section renders");
+    assert.match(section, /aria-busy="true"/, "a retained section is busy, not blank");
+    assert.match(html, /The studio opens at nine\./, "the retained hits stay on screen");
+    assert.doesNotMatch(
+      html,
+      /Searching messages…/,
+      "the busy section replaces the loading note",
+    );
+  });
+});
+
+test("a message search with nothing retained yet shows its loading note", async () => {
+  await withListModules(({ render, ConversationList }) => {
+    const html = render(
+      ConversationList,
+      listProps({ sessions: [DIRECT], query: "nine", messageSearchLoading: true }),
+    );
+    assert.match(html, /Searching messages…/);
+    assert.match(html, /role="status"/);
+    assert.doesNotMatch(html, /No matching conversations/, "a pending search is not a miss");
   });
 });
 
@@ -346,6 +567,11 @@ test("the source wires row selection, typing, and the empty action to the caller
     "utf8",
   );
   assert.match(source, /onClick=\{\(\) => onSelect\(session\.id\)\}/);
+  assert.match(
+    source,
+    /onClick=\{\(\) => onSelectMessageHit\(hit\)\}/,
+    "a hit click forwards the whole hit so its session title can open the thread",
+  );
   assert.match(source, /onClick=\{onRetry\}/);
   assert.match(
     source,
@@ -374,6 +600,11 @@ test("the source wires row selection, typing, and the empty action to the caller
     "the error state stays on the shared notice",
   );
   assert.match(source, /<WechatActionErrorNotice[\s\S]*?actionError=\{errorCode\}[\s\S]*?busy=\{loading\}[\s\S]*?onRetry=\{onRetry\}/);
+  assert.match(
+    source,
+    /<h3 className="conversation-list-section-title" id=\{SESSIONS_SECTION_ID\}>\s*\{t\("privateDomain\.conversations\.sessionsSection"\)\}/,
+    "the sessions section has its own heading copy, not the page title",
+  );
   assert.match(source, /wechatTimeLabel\(session\.lastMessageAt, locale\)/);
   assert.doesNotMatch(source, /t\(`/, "copy keys are literals, never built from a template");
   assert.doesNotMatch(

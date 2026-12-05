@@ -76,6 +76,64 @@ test("sessions forwards an optional search query", async () => {
   }
 });
 
+test("message search goes through the typed channel with its params", async () => {
+  const calls = [];
+  const page = { messages: [], nextCursor: null };
+  globalThis.window = {
+    piDesktop: {
+      invoke: async (channel, params) => {
+        calls.push([channel, params]);
+        return { ok: true, data: page };
+      },
+    },
+  };
+  try {
+    const result = await wechatDataApi.searchMessages({ query: "货", limit: 10 });
+    assert.deepEqual(result, page);
+    assert.deepEqual(calls, [[IPC.invoke.wechatMessagesSearch, { query: "货", limit: 10 }]]);
+  } finally {
+    delete globalThis.window;
+  }
+});
+
+test("message search defaults the limit to 20", async () => {
+  const calls = [];
+  globalThis.window = {
+    piDesktop: {
+      invoke: async (channel, params) => {
+        calls.push([channel, params]);
+        return { ok: true, data: { messages: [], nextCursor: null } };
+      },
+    },
+  };
+  try {
+    await wechatDataApi.searchMessages({ query: "货" });
+    assert.deepEqual(calls, [[IPC.invoke.wechatMessagesSearch, { query: "货", limit: 20 }]]);
+  } finally {
+    delete globalThis.window;
+  }
+});
+
+test("message search preserves the stable WeChat error code", async () => {
+  globalThis.window = {
+    piDesktop: {
+      invoke: async () => ({
+        ok: false,
+        error: { code: "WECHAT_INDEX_NOT_READY", message: "message search index is not available" },
+      }),
+    },
+  };
+  try {
+    await assert.rejects(
+      wechatDataApi.searchMessages({ query: "货" }),
+      (error) => error.code === "WECHAT_INDEX_NOT_READY" &&
+        error.errorCode === "WECHAT_INDEX_NOT_READY",
+    );
+  } finally {
+    delete globalThis.window;
+  }
+});
+
 test("media reads go through the typed channel with the media id", async () => {
   const calls = [];
   globalThis.window = {

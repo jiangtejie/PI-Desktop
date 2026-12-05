@@ -949,11 +949,13 @@ function searchFtsRowsData(state, keyword, limit) {
             for (const hit of hits.reverse()) {
                 const rawSession = idToName.get(Number(hit.c4 || 0)) || '';
                 const rawSender = idToName.get(Number(hit.c5 || 0)) || '';
-                const sessionId = contactMap.get(rawSession) || rawSession || `会话 ${String(hit.c4 || '')}`;
+                const displaySession = contactMap.get(rawSession) || rawSession || `会话 ${String(hit.c4 || '')}`;
                 const sender = contactMap.get(rawSender) || rawSender || '未知';
                 rows.push({
                     time: Number(hit.c6 || 0),
-                    sessionId,
+                    sessionId: displaySession,
+                    sessionIdRaw: rawSession,
+                    sessionTitle: contactMap.get(rawSession) || rawSession || displaySession,
                     sender,
                     content: String(hit.c0 || '')
                 });
