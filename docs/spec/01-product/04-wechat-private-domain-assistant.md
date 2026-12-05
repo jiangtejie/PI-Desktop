@@ -369,3 +369,29 @@ Do not reuse:
   or filesystem paths reach the renderer, only bounded data URLs. Six
   non-zh locales (de, es, fr, ko, pt-BR, tr) currently carry English copy
   for the new media keys; translation is a recorded deferred minor.
+- 2026-12-05: P1-B-5 cached video slice implemented. Video messages play
+  a locally cached MP4 through a host-owned token URL; nothing else is
+  playable. The data service returns only
+  `{accountRoot, relativePath, mime, bytes, mtimeMs}` for a regular `.mp4`
+  under `<accountRoot>/msg/video`, at most 512 MiB, with no file bytes,
+  keys, or absolute path. Main re-validates the descriptor against the
+  connected root (account-root match, `msg/video/**.mp4` relative path,
+  `realpath` containment with a symlink guard, regular file, matching
+  size and mtime) and mints a 32-hex token with a 30-minute expiry, at
+  most 64 entries, bound to the service supervisor generation; tokens
+  are cleared on connect and disconnect and invalidated when the live
+  service exits. The renderer plays `pi-wechat-media://<token>` through
+  a privileged stream scheme (`standard`, `secure`, `stream`) whose
+  handler answers GET/HEAD only, streams single ranges (`200`/`206`,
+  with an explicit `416` for an unsatisfiable numeric range), sends
+  `no-store`/`nosniff`, and never puts a filesystem path in a response;
+  CSP `media-src` adds only `pi-wechat-media:`. The typed channel
+  returns only `{kind, url, mime, bytes, expiresAt}`; the row accepts
+  only the 32-hex token URL, arms per visible row through the shared
+  four-read media queue, never autoplays, and falls back to a stable
+  error code with Retry when playback fails or the token expires. No
+  transcoding, network fetch, poster, or token refresh; a missing cache
+  reports `WECHAT_MEDIA_UNAVAILABLE`, and no real-account video E2E has
+  run. Six non-zh locales (de, es, fr, ko, pt-BR, tr) currently carry
+  English copy for the new video keys; translation is a recorded
+  deferred minor.

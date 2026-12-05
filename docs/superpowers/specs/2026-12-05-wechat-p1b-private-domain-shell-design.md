@@ -223,8 +223,8 @@ and diagnostics.
 ### 6.3 Message thread
 
 - Render text and system rows; media kinds render their text first.
-  Image and voice rows preview per §8.1; file rows keep the pending
-  placeholder and cached video follows in P1-B-5.
+  Image and voice rows preview per §8.1, video rows play through §8.2,
+  and file rows keep the pending placeholder.
 - Keep message content read-only; no composer into WeChat.
 - Load one bounded latest-message page per selected conversation.
   Loading older messages on demand and preserving scroll position when
@@ -295,25 +295,56 @@ Shipped in P1-B-4.
 
 ### 8.2 Video transport
 
-Video is not a data URL. The current `media.get` returns unsupported for
-video; P1-B adds a host-owned streaming path:
+Shipped in P1-B-5 ([ADR 0350](../../../adr/0350-wechat-host-owned-video-streaming.md)).
 
-1. The data service locates the cached MP4 for a `videomsg`/media
-   descriptor and returns a bounded video descriptor to Main.
-2. Main validates the resolved path against the connected account's
-   `msg/video` root and registers a short-lived random media token.
-3. The renderer receives `pi-wechat-media://<token>` plus metadata.
-4. A privileged custom protocol handler in Main streams the file to the
-   renderer with a size/range policy.
-5. Tokens are invalidated on disconnect/reconnect; the renderer never
-   receives a filesystem path.
+Video is not a data URL. `media.get` stays image/voice only; a video row
+reads the separate `media.video` method:
 
-If no cached MP4 exists, the row shows `WECHAT_MEDIA_UNAVAILABLE` with a
-read-only fallback. Transcoding wxgf and network fetching are out of
-scope.
+1. The data service locates the cached MP4 for the message's media hint
+   and returns only a bounded descriptor
+   `{accountRoot, relativePath, mime:"video/mp4", bytes, mtimeMs}`: a
+   regular `.mp4` under `<accountRoot>/msg/video`, at most 512 MiB, with
+   no file bytes, keys, or absolute path.
+2. Main re-validates the descriptor against the connected root: the
+   account root must be the configured `dataRoot` (or its parent when
+   `dataRoot` is `db_storage`), the relative path must be a plain
+   `msg/video/**.mp4` path, the file must resolve through `realpath`
+   inside `realpath(accountRoot/msg/video)` (a symlink guard), and it
+   must be a regular file whose size and mtime match the descriptor.
+   Main mints a 32-hex token with a 30-minute expiry, keeps at most 64
+   entries (FIFO prune), and binds each entry to the service supervisor
+   generation.
+3. The renderer receives only `{kind:"video", url, mime, bytes,
+   expiresAt}`; the URL is `pi-wechat-media://<token>`.
+4. The scheme is registered before app ready with `standard`, `secure`,
+   and `stream` privileges (no CORS/fetch) and its handler is installed
+   after ready. It answers GET/HEAD only, streams single ranges
+   (`200`/`206`, with an explicit `416` for an unsatisfiable numeric
+   range), sends `no-store`/`nosniff`, reopens and re-stats the file per
+   request, and never returns a path or token in a response. CSP
+   `media-src` adds only `pi-wechat-media:`.
+5. Tokens are cleared on every connect completion and on disconnect, and
+   invalidated when the live service exits or a candidate is promoted
+   (the supervisor generation advances); the renderer never receives a
+   filesystem path.
 
-The streaming protocol is a new media/security boundary and requires an
-ADR before implementation.
+The video row accepts a source only when it matches
+`^pi-wechat-media://[0-9a-f]{32}$`, arms its single read per visible row
+through the shared bounded media queue like image/voice rows, and never
+autoplays (`preload="metadata"`, native controls). A player error, an
+expired token, or a replaced connection shows the stable
+`WECHAT_MEDIA_UNAVAILABLE` frame with the shared Retry, which re-reads
+`media.video` and re-mints the token; a ready payload that is not a
+renderable token URL falls back with `WECHAT_MEDIA_UNSUPPORTED`. A video
+message without a media id keeps the pending placeholder.
+
+If no cached MP4 exists, the row shows `WECHAT_MEDIA_UNAVAILABLE` with
+the read-only fallback. Transcoding wxgf, network fetching, poster
+frames, and token refresh are out of scope; an expired token or a
+connection change falls back to Retry instead.
+
+The streaming protocol is a new media/security boundary, recorded in
+ADR 0350.
 
 ## 9. Privacy and security
 
@@ -355,7 +386,7 @@ ADR before implementation.
 | P1-B-2 | Conversation list + latest bounded text page (older-page loading follows) | Configured Conversations renders sessions/messages with explicit states |
 | P1-B-3 | Assistant right panel | Selected context maps to a PI session; no automatic message bodies; tools work |
 | P1-B-4 | Images and voice | Image preview and WAV playback with fallbacks |
-| P1-B-5 | Cached video streaming | ADR + `pi-wechat-media` protocol + token/path/security tests |
+| P1-B-5 | Cached video streaming (complete) | ADR + `pi-wechat-media` protocol + token/path/security tests |
 
 P1-B-5 is part of P1-B scope but is independently validated because it
 adds a new Electron protocol and a data-service method.
@@ -393,3 +424,11 @@ adds a new Electron protocol and a data-service method.
   retained bounded data URL per loaded row, the kind/MIME renderability
   fallback, and the non-WeChat error normalization. Releasing
   off-screen payloads and a thumbnail tier remain follow-ups.
+- 2026-12-05: P1-B-5 alignment. Section 8.2 now describes the shipped
+  host-owned video transport: the `media.video` descriptor, Main's
+  re-validation and 30-minute generation-bound tokens, the
+  `pi-wechat-media` stream with single ranges and no path in responses,
+  and the renderer token-URL/arming/fallback behavior. The phase table
+  marks P1-B-5 complete; no real-account playback E2E has run, and
+  transcoding, network fetching, posters, and token refresh stay out of
+  scope.
