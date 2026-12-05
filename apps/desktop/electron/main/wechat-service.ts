@@ -1,6 +1,7 @@
-import { app, utilityProcess } from "electron";
+import { utilityProcess } from "electron";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
+import { onConfirmedQuit } from "./bootstrap/confirmed-quit";
 import { minimalChildEnv } from "./child-process-env";
 import { getModuleDirectory } from "./module-path";
 import {
@@ -56,7 +57,7 @@ export const wechatServiceSupervisor = new WechatServiceSupervisor({
   fork: forkServiceProcess,
 });
 
-app.once("before-quit", () => {
+onConfirmedQuit(() => {
   wechatServiceSupervisor.disconnect();
 });
 

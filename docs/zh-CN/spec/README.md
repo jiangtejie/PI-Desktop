@@ -5,27 +5,30 @@
 > **说明：** 中文站只保留首页、指南、插件开发和本索引；各规格正文仅提供英文版，下表链接直接进入英文页面。
 
 
-> 冻结基线：`0.4.16` · 当前应用版本线：`0.13.3`
-> 更新：`2026-09-05`
+> 冻结基线：`0.4.20` · 当前应用版本线：`0.25.0-beta.2`
+> 更新：`2026-12-05`
 > 语言： **英语优先**
 > 堆栈：Electron + **Rust 主机核心** + pi Agent 线束 + 用户可安装的插件
 
 基线是一个冻结的决策工件，而不是每个的完整列表
 当前应用程序中的功能。当前的实现添加了 Goal 合约，
 独立 MCP/Skills/Subagents、插件市场和启动器流程、会话
-导入、计划任务和下一轮输入框配置。主机线材
-协议为 v11；存储架构为 v15（见 `00-baseline.md`）。
+导入、计划任务、下一轮输入框配置，以及 Host 持有的
+会话协作消息。主机线协议为 v11；存储架构为 v36
+（见 `00-baseline.md`）。
 
 ## 快速进入
 
-| 医生 | 描述 |
+| 文档 | 描述 |
 |---|---|
 | [NAV.md](/spec/NAV) | 单页完整导航 |
 | [00-基线.md](/spec/00-baseline) | 冻结基线 |
 | [08-meta/decisions-log.md](/spec/08-meta/decisions-log) | 冻结细节决策 |
 | [01-product/00-overview.md](/spec/01-product/00-overview) | 概述 |
 | [01-product/01-product-scope.md](/spec/01-product/01-product-scope) | 目前的产品范围和运营模式 |
-| [02-architecture/01-architecture.md](/spec/02-architecture/01-architecture) | 建筑 |
+| [01-product/04-wechat-private-domain-assistant.md](/spec/01-product/04-wechat-private-domain-assistant) | Fork 产品 P0：微信私域助手 |
+| [01-product/05-wechat-assistant-p1a-data-path.md](/spec/01-product/05-wechat-assistant-p1a-data-path) | P1-A：Host 持有的微信数据通路、授权/密钥与 Agent 工具 |
+| [02-architecture/01-architecture.md](/spec/02-architecture/01-architecture) | 架构 |
 | [02-architecture/05-remote-agent-control.md](/spec/02-architecture/05-remote-agent-control) | 远程 Agent Host 和 Gateway 目标架构 |
 | [03-runtime/05-host-core-rust.md](/spec/03-runtime/05-host-core-rust) | Rust 主机核心 |
 | [03-runtime/19-remote-agent-control-protocol.md](/spec/03-runtime/19-remote-agent-control-protocol) | 远程控制协议 |

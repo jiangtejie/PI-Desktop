@@ -323,7 +323,7 @@ Do not reuse:
    response policy for WeChat upgrades.
 5. Whether macOS and Linux shell builds ship at all.
 6. LGPL-3.0-or-later distribution and relinking obligations for the fork
-   (see [LICENSE](../../../LICENSE)).
+   (see [LICENSE](https://github.com/vastsa/PI-Desktop/blob/main/LICENSE)).
 7. Long-term home for issue and reply business logic: PI skills/tools or
    a later domain module.
 
