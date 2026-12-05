@@ -330,3 +330,13 @@ Do not reuse:
 ## 13. Change log
 
 - 2026-12-04: Initial P0 specification.
+- 2026-12-05: P1-B-1 shell slice implemented. The app boots on a
+  branded Conversations page in a native private-domain shell:
+  five-column IA (Conversations / Monitor / Customers / Data, Settings
+  in the footer), `私域助手` / `Private-Domain Assistant` branding,
+  explicit not-yet-available placeholder surfaces, and in-Conversations
+  connection onboarding. Existing PI destinations (Assistant, Scheduled,
+  Plugins) stay reachable under a secondary More surface. This slice
+  renders no WeChat conversation content yet: the Conversations
+  list/thread, the Assistant panel, image/voice media, and cached video
+  remain later P1-B slices.

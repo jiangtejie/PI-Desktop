@@ -1,0 +1,344 @@
+# Private-Domain Shell and Conversations (P1-B) Design
+
+- Status: Proposed for implementation
+- Date: 2026-12-05
+- Product line: standalone WeChat private-domain assistant (thin fork of PI-Desktop)
+- Base: PI-Desktop `0.25.0-beta.2`, main `224b463ff` (host protocol v11, storage schema v36)
+- Product P0 spec: [04-wechat-private-domain-assistant.md](../../../spec/01-product/04-wechat-private-domain-assistant.md)
+- P1-A data path: [05-wechat-assistant-p1a-data-path.md](../../../spec/01-product/05-wechat-assistant-p1a-data-path.md)
+- Relevant ADRs: [0348](../../../adr/0348-wechat-data-service-ownership.md), [0349](../../../adr/0349-host-owned-wechat-tool-provider.md)
+
+## 1. Summary
+
+P1-B turns the existing PI-Desktop renderer into the first native product
+surface of the private-domain assistant:
+
+- the app opens on Conversations, not the generic task composer;
+- the primary IA is Conversations / Monitor / Customers / Data, with
+  Settings in the footer and existing PI destinations under a secondary
+  "More" surface;
+- a selected WeChat conversation renders its read-only messages;
+- a right-hand Assistant panel reuses the existing PI agent and tools;
+- first-run connection setup happens inside Conversations;
+- images, voice, and cached video are viewable.
+
+P1-B does not add a second AI SDK, a second permission model, WeChat
+writes, sending, or a new persistence owner. It extends the existing
+renderer shell and uses the P1-A typed data channels and host-owned
+tools.
+
+## 2. Product decisions
+
+| Decision | Choice |
+|---|---|
+| Scope | Complete Conversations, including a right Assistant panel and media |
+| Brand | `私域助手`; English fallback `Private-Domain Assistant` |
+| Primary IA | Conversations / Monitor / Customers / Data / Settings |
+| Placeholders | Monitor, Customers, and Data ship explicit read-only/not-yet-available empty states |
+| Assistant placement | Right-side panel, collapsible |
+| Assistant context | Current WeChat `sessionId`/title only; message bodies are read on demand through host-owned tools |
+| Media | Images and voice in the core slice; cached MP4 video in the video slice |
+| Existing PI destinations | Moved under a secondary "More" surface, not deleted from the runtime |
+| Onboarding | In-Conversations connection flow; no separate first-run modal |
+
+The internal Electron app identity, updater feed, and installer identity
+stay unchanged in P1-B. They are rebranded in the productization phase.
+
+## 3. Goals and non-goals
+
+### Goals
+
+- Make the first screen unmistakably the private-domain assistant.
+- Let a connected user browse WeChat conversations and read messages
+  without touching the generic PI home.
+- Let the user ask the existing PI assistant about the selected WeChat
+  conversation without automatically copying message bodies into prompts.
+- Provide a clear, recoverable first-run connection flow.
+- Keep WeChat data read-only and keep all key material outside the
+  renderer.
+- Preserve the existing AI/runtime, sessions, tools, approvals, i18n,
+  settings, and packaging behavior.
+
+### Non-goals
+
+- Sending messages, UI automation, hooks, or writes to WeChat.
+- Monitor/Customers business logic, customer notes, issue extraction, or
+  analytics.
+- Search, contacts, FTS, Moments, or scheduled exports in P1-B.
+- A second project/worktree/coding IA.
+- Rebranding the installer/update feed in P1-B.
+
+## 4. Architecture
+
+### 4.1 Shell strategy
+
+Extend the existing `AppShell` instead of introducing a second product
+shell.
+
+```text
+PrivateDomainNav (new primary rail)
+  Conversations  -> ConversationsSurface
+  Monitor        -> PlaceholderSurface
+  Customers      -> PlaceholderSurface
+  Data           -> PlaceholderSurface
+  More           -> existing PI destinations
+  Settings       -> existing Settings dialog (footer)
+
+ConversationsSurface
+  ConversationList | MessageThread | AssistantPanel
+  Onboarding (when not connected)
+
+AssistantPanel
+  existing PI SessionPane + Composer
+  one PI assistant session per WeChat conversation
+```
+
+The existing `AppShell`, `Sidebar`, `ChatSurface`, `SessionPane`,
+Settings dialog, and shared UI primitives remain the underlying
+implementation. The product rail is a thin navigation layer; it does not
+own conversation data.
+
+### 4.2 Page state
+
+Add `conversations`, `monitor`, `customers`, and `data` to the renderer
+page union. The bootstrap default becomes `conversations`.
+
+- `navStack`/`navBack` continue to work for the new pages.
+- Existing `chat`, `scheduled`, `plugins`, and `pluginView` destinations
+  remain available through More.
+- Settings remains the existing modal and footer entry; it does not
+  become a page.
+
+### 4.3 New renderer modules
+
+```text
+features/wechat/
+  wechat-data-api.ts             typed sessions/messages/media IPC
+  conversations/
+    ConversationsSurface.tsx     route-level composition
+    ConversationList.tsx         sessions list, loading/empty/error
+    ConversationThread.tsx       selected session messages
+    WechatMessage.tsx            text/media/system message rendering
+    AssistantPanel.tsx           PI session + composer shell
+    ConversationsOnboarding.tsx  in-surface connection flow
+    assistant-session-map.ts      WeChat session -> PI session mapping
+  shell/
+    PrivateDomainNav.tsx         primary rail
+    MoreSurface.tsx              existing PI destinations
+  placeholders/
+    MonitorPlaceholder.tsx
+    CustomersPlaceholder.tsx
+    DataPlaceholder.tsx
+```
+
+All new components use `components/ui.tsx` and
+`features/settings/primitives.tsx`; no inline reimplementation of
+buttons, badges, cards, tabs, or toggles.
+
+### 4.4 Data boundary
+
+Renderer calls a new `wechat-data-api.ts` wrapper for the retained typed
+channels:
+
+```text
+wechatSessionsList -> { sessions, coverage, nextCursor }
+wechatMessagesList -> { messages, coverage, nextCursor }
+wechatMediaGet    -> image/voice full result, or video stream descriptor
+```
+
+The wrapper uses the existing typed IPC bridge and stable WeChat error
+codes. Conversation list/thread state lives in page-local hooks/services,
+not in the central Zustand store. The store is only touched where
+existing PI session state is genuinely needed.
+
+The renderer never receives key material, a filesystem path, or a raw
+WeChat database row.
+
+## 5. Navigation and branding
+
+### 5.1 Primary rail
+
+The rail contains, in order:
+
+1. Conversations
+2. Monitor
+3. Customers
+4. Data
+
+Settings stays in the footer. The brand button opens Conversations.
+
+The existing `Sidebar` session/project tree is not the primary rail. It
+is reused only inside the More surface for existing PI destinations.
+
+### 5.2 More surface
+
+More opens the existing PI capabilities in a secondary workspace:
+
+- Assistant history / full chat
+- Scheduled tasks
+- Plugin marketplace and plugin views
+- Projects/worktrees
+
+The More surface is visually secondary: a back-to-Conversations action
+and the existing PI sidebar are visible only there. It is not a hidden
+coding mode in the primary IA.
+
+### 5.3 Branding
+
+- `私域助手` in zh-CN/zh-TW, `Private-Domain Assistant` elsewhere.
+- Sidebar brand, window title, startup/splash, empty states, and the
+  product rail use the resolved brand.
+- The package name, app ID, updater feed, and installer identity remain
+  unchanged until productization. This avoids invalidating existing
+  installs and update channels.
+
+## 6. Conversations workbench
+
+### 6.1 Onboarding
+
+When the connection status is unconfigured:
+
+- show a branded welcome panel inside Conversations;
+- reuse `wechat-connection-flow` for choose root, optional local key
+  acquisition, key-ring import, image-key import, consent, and connect;
+- show provider/coverage metadata only;
+- on success, transition to the conversation list without a page
+  reload;
+- on failure, keep the stable error code and retry actions in place.
+
+The Settings → WeChat page remains available for reconnect, replacement,
+and diagnostics.
+
+### 6.2 Conversation list
+
+- Load `wechatSessionsList` with a bounded limit.
+- Show title, kind, unread count, and last-message time.
+- Group direct/group/official chats with accessible headings.
+- Loading, empty, partial-coverage, and error states are explicit.
+- Selecting a conversation loads `wechatMessagesList` for that session.
+- The list is local to the page; switching away does not require a
+  global store.
+
+### 6.3 Message thread
+
+- Render text, system, image, voice, video, and unsupported-type rows.
+- Keep message content read-only; no composer into WeChat.
+- Use a bounded initial page and load older messages on demand.
+- Preserve scroll position when switching conversations.
+- Show coverage/partial-key banners without exposing keys.
+- Media rows call `wechatMediaGet` only after their message list has
+  populated the service's media descriptors.
+
+## 7. Assistant panel
+
+The right panel reuses the existing PI session surface and agent tools.
+It does not introduce a second agent loop.
+
+- A selected WeChat conversation maps to a dedicated PI assistant
+  session, created lazily and titled `Assistant · <WeChat title>`.
+- The mapping is stored in renderer-local UI storage keyed by account
+  root + WeChat session id. It is not domain data and can be rebuilt.
+- The panel context is only `{sessionId, title}`; no message bodies are
+  copied into the prompt automatically.
+- A visible context card identifies the current WeChat conversation.
+- The model uses `wechat_get_messages`, `wechat_list_sessions`, and
+  `wechat_get_media` through the existing host-owned tool path. The tool
+  read budget, media risk, approvals, and redaction rules still apply.
+- The panel can collapse; the selected conversation remains active.
+- Opening the full Assistant history from More uses the same PI
+  sessions, not a parallel chat runtime.
+
+## 8. Media
+
+### 8.1 Images and voice
+
+- Images: use the existing full image result and render a bounded
+  preview; unsupported/large images show a metadata fallback.
+- Voice: use the existing WAV result and an accessible audio player.
+- Media loading is per row, abortable on conversation change, and never
+  blocks the message list.
+
+### 8.2 Video transport
+
+Video is not a data URL. The current `media.get` returns unsupported for
+video; P1-B adds a host-owned streaming path:
+
+1. The data service locates the cached MP4 for a `videomsg`/media
+   descriptor and returns a bounded video descriptor to Main.
+2. Main validates the resolved path against the connected account's
+   `msg/video` root and registers a short-lived random media token.
+3. The renderer receives `pi-wechat-media://<token>` plus metadata.
+4. A privileged custom protocol handler in Main streams the file to the
+   renderer with a size/range policy.
+5. Tokens are invalidated on disconnect/reconnect; the renderer never
+   receives a filesystem path.
+
+If no cached MP4 exists, the row shows `WECHAT_MEDIA_UNAVAILABLE` with a
+read-only fallback. Transcoding wxgf and network fetching are out of
+scope.
+
+The streaming protocol is a new media/security boundary and requires an
+ADR before implementation.
+
+## 9. Privacy and security
+
+- WeChat data remains read-only; no send, hook, injection, or UI
+  automation.
+- Conversation bodies stay in the service/page; only the current
+  session id/title enters the Assistant context.
+- The Assistant gets message bodies only through host-owned tools and
+  their existing budgets/risk levels.
+- Media tokens are random, scoped, short-lived, and Main-owned.
+- Logs and errors contain no key material, message bodies, or full
+  filesystem paths.
+- The renderer never receives image keys, database keys, or raw account
+  filesystem paths.
+
+## 10. Testing and acceptance
+
+- Renderer component tests: product rail order, onboarding states,
+  conversation empty/loading/error/partial states, message rendering,
+  Assistant context, placeholders, and i18n copy in nine locales.
+- Data API contract tests: sessions/messages/media wrappers and stable
+  error mapping.
+- Assistant tests: one mapping per WeChat session, no automatic message
+  body injection, tool-driven context uses the selected session id.
+- Media tests: image/voice abort and fallback; video token validation,
+  path traversal rejection, range/size policy, and disconnect
+  invalidation.
+- User-path test: unconfigured Conversations -> connect -> list ->
+  select -> messages -> Assistant prompt -> media fallback.
+- No full `verify:ui:*` run unless explicitly requested; targeted
+  Electron checks are for cross-process media/protocol risk.
+
+## 11. Delivery phases
+
+| Phase | Deliverable | Acceptance |
+|---|---|---|
+| P1-B-1 | Product rail, page union, brand, placeholders, Conversations onboarding | App opens on Conversations; unconfigured flow connects; primary IA and branding are correct |
+| P1-B-2 | Conversation list + text/thread paging | Typed data path renders sessions/messages with explicit states |
+| P1-B-3 | Assistant right panel | Selected context maps to a PI session; no automatic message bodies; tools work |
+| P1-B-4 | Images and voice | Image preview and WAV playback with fallbacks |
+| P1-B-5 | Cached video streaming | ADR + `pi-wechat-media` protocol + token/path/security tests |
+
+P1-B-5 is part of P1-B scope but is independently validated because it
+adds a new Electron protocol and a data-service method.
+
+## 12. Risks and follow-ups
+
+- The existing `Sidebar.tsx` and `AppShell.tsx` are architectural
+  hotspots; new code must live in focused product-shell components, not
+  grow those files.
+- Per-conversation assistant sessions can create many PI sessions; the
+  session map is UI-local and can be reset. A future revision may add a
+  first-class context message API.
+- Video playback depends on cached MP4 files and the streaming ADR.
+- Monitor/Customers/Data empty states are intentional; no synthetic
+  business data.
+- The generic PI More surface must not become a second primary IA.
+
+## 13. Change log
+
+- 2026-12-05: Initial P1-B design after product decisions on full
+  Conversations, right Assistant panel, five-column IA, local
+  onboarding, media, and secondary More surface.
