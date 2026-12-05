@@ -244,6 +244,7 @@ function datHint(descriptor) {
 
 const THUMBNAIL_MAX_BYTES = 256 * 1024;
 const FULL_IMAGE_MAX_BYTES = 8 * 1024 * 1024;
+const VIDEO_MAX_BYTES = 512 * 1024 * 1024;
 
 /** Largest candidate whose cached size fits the tool thumbnail cap, or null. */
 function pickThumbnailCandidate(candidates, capBytes) {
@@ -368,6 +369,52 @@ function mediaImage(descriptor, deliveryOptions) {
   };
 }
 
+/**
+ * Locate a cached MP4 under `<accountRoot>/msg/video` and return a bounded
+ * descriptor. It carries no keys, no bytes, and no absolute file path; Main
+ * re-validates the descriptor against the connected root before streaming.
+ */
+function videoCandidate(accountRoot, file) {
+  if (!/\.mp4$/i.test(file)) {
+    throw realError("WECHAT_MEDIA_UNSUPPORTED", "only cached MP4 is supported");
+  }
+  let root;
+  let real;
+  try {
+    root = fs.realpathSync(accountRoot);
+    real = fs.realpathSync(file);
+  } catch {
+    throw realError("WECHAT_MEDIA_UNAVAILABLE", "video file is not cached locally");
+  }
+  const relative = path.relative(root, real);
+  const posix = relative.split(path.sep).join("/");
+  if (
+    !relative ||
+    relative.startsWith("..") ||
+    path.isAbsolute(relative) ||
+    !posix.startsWith("msg/video/")
+  ) {
+    throw realError("WECHAT_PERMISSION_DENIED", "video path escapes the account cache");
+  }
+  let stat;
+  try {
+    stat = fs.statSync(real);
+  } catch {
+    throw realError("WECHAT_MEDIA_UNAVAILABLE", "video file is not cached locally");
+  }
+  if (!stat.isFile() || stat.size > VIDEO_MAX_BYTES) {
+    throw realError("WECHAT_MEDIA_UNAVAILABLE", "video file is unavailable or too large");
+  }
+  return {
+    kind: "video",
+    accountRoot: root,
+    relativePath: posix,
+    mime: "video/mp4",
+    bytes: stat.size,
+    mtimeMs: stat.mtimeMs,
+  };
+}
+
 function createWavBuffer(pcmData, sampleRate = 24000, channels = 1) {
   const header = Buffer.alloc(44);
   header.write("RIFF", 0);
@@ -464,6 +511,23 @@ async function mediaVoice(descriptor, deliveryOptions) {
   };
 }
 
+/** Locate a cached video for a message descriptor; delivery stays host-owned. */
+async function mediaVideo(descriptor) {
+  const options = init();
+  const accountRoot = path.dirname(options.dbStoragePath);
+  const hint = datHint(descriptor);
+  if (!hint) {
+    throw realError("WECHAT_MEDIA_UNAVAILABLE", "video media hint was not found");
+  }
+  const files = mediaIndex
+    .findMediaByPrefix(getMediaIndex(options), hint)
+    .filter((file) => /\.mp4$/i.test(file));
+  if (!files.length) {
+    throw realError("WECHAT_MEDIA_UNAVAILABLE", "video file is not cached locally");
+  }
+  return videoCandidate(accountRoot, files[0]);
+}
+
 module.exports = {
   configure,
   init,
@@ -472,7 +536,9 @@ module.exports = {
   listSessions,
   listMessages,
   mediaImage,
+  mediaVideo,
   mediaVoice,
+  videoCandidate,
   pickThumbnailCandidate,
   THUMBNAIL_MAX_BYTES,
 };

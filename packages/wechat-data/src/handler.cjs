@@ -380,6 +380,23 @@ function createHandler({
     return fail("WECHAT_MEDIA_UNSUPPORTED", "media type is not supported yet");
   }
 
+  /** Locate a cached video descriptor; Main turns it into a token URL. */
+  async function getVideo(params) {
+    const mediaId = String(params.mediaId ?? "").trim();
+    if (!mediaId) return fail("INVALID_ARGUMENT", "mediaId required");
+    const descriptor = mediaDescriptors.get(mediaId);
+    if (!descriptor) return fail("NOT_FOUND", "media descriptor not found");
+    if (!real) return fail("WECHAT_NOT_CONNECTED", "WeChat is not connected");
+    if (descriptor.mediaKind !== "video") {
+      return fail("WECHAT_MEDIA_UNSUPPORTED", "media type is not a video");
+    }
+    try {
+      return { ok: true, data: await real.mediaVideo(descriptor) };
+    } catch (error) {
+      return toolError(error, "video could not be delivered");
+    }
+  }
+
   /** Stable tool errors: known service codes pass through, details never do. */
   function toolError(error, message = "WeChat data could not be read") {
     const code =
@@ -618,6 +635,8 @@ function createHandler({
         return listMessages(limit, params);
       case "media.get":
         return getMedia(params);
+      case "media.video":
+        return getVideo(params);
       case "tools.list_sessions":
         return toolListSessions(params);
       case "tools.get_messages":
