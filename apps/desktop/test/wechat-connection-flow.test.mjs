@@ -514,6 +514,25 @@ test("stages acquired key metadata and enables the connect path", async () => {
   assert.deepEqual(api.calls, ["chooseRoot", "acquireKeys"]);
 });
 
+test("stages image keys supplied by the acquisition metadata", async () => {
+  const api = createFakeApi({
+    chooseRoot: async () => ({ path: String.raw`D:WeChataccount` }),
+    acquireKeys: async () => ({
+      version: 2,
+      keyCount: 20,
+      coverage: { layer: "db-keys", matched: 20, total: 20, missing: [], invalid: [], skipped: [], required: { session: true, contact: true, message: true }, ok: true, partial: false },
+      provider: { id: "config-cipher-2026", version: "1.0.0", wechatVersion: null },
+      candidates: 46,
+      versionUnknown: true,
+      imageKeys: true,
+    }),
+  });
+  const flow = createWechatConnectionFlow(api);
+  await flow.chooseRoot();
+  await flow.acquireKeys();
+  assert.equal(flow.getState().staged.imageKeys, true);
+});
+
 test("does not acquire without a staged root and keeps failures visible", async () => {
   const api = createFakeApi();
   const flow = createWechatConnectionFlow(api);

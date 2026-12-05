@@ -129,6 +129,8 @@ export type WechatConnectionControllerDeps = {
   supervisor: WechatConnectionSupervisor;
   /** Runs the isolated key-discovery service; injected for tests. */
   acquireKeys?: (params: { accountDir: string }) => Promise<unknown>;
+  /** Optional local image-key helper; absent in the default build. */
+  acquireImageKeys?: (params: { accountDir: string }) => Promise<WechatImageKeys | null>;
   /** Native default-deny confirmation for the memory scan. */
   showAcquireConsent?: (request: WechatConsentRequest) => Promise<boolean>;
   randomUUID?: () => string;
