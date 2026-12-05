@@ -1,12 +1,18 @@
 /**
  * Conversations controller behavior: connect -> sessions -> active thread,
  * selection retention across refreshes, stale selection protection, per-pane
- * stable error codes, session search over a separate list generation, and
- * dispose lifecycle.
+ * stable error codes, mixed session + message search over a separate list
+ * generation, and dispose lifecycle.
  *
  * The session column and the reading pane own separate failure fields, so a
  * failed thread never paints as a failed list (and vice versa); the tests here
  * assert the field that owns each failure.
+ *
+ * Conversation search merges two reads: the session page and the bounded
+ * message-body hits. The message search owns its loading and error fields, so
+ * an absent FTS index is a non-fatal hint instead of a failed list, retained
+ * hits stay on screen while the newer message read loads, and a failed query
+ * clears its hits so no snippet from another query stays on screen.
  *
  * The state carries the open session's summary beside its id: a filtered list
  * that no longer holds the open session must not take the reading pane down
@@ -31,6 +37,20 @@ const SESSION_A = { id: "a", title: "Alpha", kind: "direct", unread: 1, lastMess
 const SESSION_B = { id: "b", title: "Beta", kind: "group", unread: 0, lastMessageAt: 1 };
 const MESSAGE_A = { id: "a:1", sessionId: "a", sender: "A", kind: "text", text: "hello", createdAt: 1 };
 const MESSAGE_B = { id: "b:1", sessionId: "b", sender: "B", kind: "text", text: "world", createdAt: 1 };
+const HIT_BETA = {
+  sessionId: "b",
+  sessionTitle: "Beta",
+  sender: "B",
+  snippet: "wang said hi in Beta",
+  createdAt: 2,
+};
+const HIT_ALPHA = {
+  sessionId: "a",
+  sessionTitle: "Alpha",
+  sender: "A",
+  snippet: "studio notes in Alpha",
+  createdAt: 1,
+};
 
 const COVERAGE = {
   layer: "passphrase",
@@ -77,6 +97,9 @@ test("the initial snapshot starts in the list's loading state", () => {
   assert.equal(state.activeSession, null, "nothing is selected on the first frame");
   assert.deepEqual(state.messages, []);
   assert.equal(state.messagesLoading, false);
+  assert.deepEqual(state.messageHits, [], "no message-body hits before a search");
+  assert.equal(state.messageSearchLoading, false);
+  assert.equal(state.messageSearchErrorCode, null);
   assert.equal(state.sessionsErrorCode, null);
   assert.equal(state.messagesErrorCode, null);
 });
@@ -541,6 +564,7 @@ test("search updates the session list and never moves the open thread", async ()
       calls.push(["messages", query]);
       return { messages: [MESSAGE_A], nextCursor: null };
     },
+    searchMessages: async () => ({ messages: [], nextCursor: null }),
   };
   const controller = createConversationsController(api);
   await controller.load();
@@ -602,6 +626,7 @@ test("a thread retry after a filtered search still targets the open session", as
         ? { messages: [MESSAGE_A], nextCursor: null }
         : { messages: [MESSAGE_B], nextCursor: null };
     },
+    searchMessages: async () => ({ messages: [], nextCursor: null }),
   };
   const controller = createConversationsController(api);
   await controller.load();
@@ -636,6 +661,7 @@ test("a newer search wins over a slow earlier search", async () => {
         ? slowWang.promise
         : Promise.resolve({ sessions: [SESSION_B], nextCursor: null }),
     messages: async () => ({ messages: [], nextCursor: null }),
+    searchMessages: async () => ({ messages: [], nextCursor: null }),
   };
   const controller = createConversationsController(api);
 
@@ -669,6 +695,7 @@ test("loads and searches supersede each other's list publish", async () => {
             nextCursor: null,
           }),
     messages: async () => ({ messages: [MESSAGE_A], nextCursor: null }),
+    searchMessages: async () => ({ messages: [], nextCursor: null }),
   };
   const controller = createConversationsController(api);
   const searching = controller.search("wang");
@@ -710,6 +737,7 @@ test("loads and searches supersede each other's list publish", async () => {
       messageCalls += 1;
       return { messages: [MESSAGE_A], nextCursor: null };
     },
+    searchMessages: async () => ({ messages: [], nextCursor: null }),
   });
   const loading = racing.load();
   await flush(); // the load is now waiting on its session page
@@ -745,6 +773,7 @@ test("a search error keeps the rows and lands its stable code on the list", asyn
       return { sessions: [SESSION_A, SESSION_B], nextCursor: null };
     },
     messages: async () => ({ messages: [MESSAGE_A], nextCursor: null }),
+    searchMessages: async () => ({ messages: [], nextCursor: null }),
   };
   const controller = createConversationsController(api);
   await controller.load();
@@ -772,6 +801,7 @@ test("search('') restores the empty-query list", async () => {
         : { sessions: [SESSION_A, SESSION_B], coverage: COVERAGE, nextCursor: null };
     },
     messages: async () => ({ messages: [MESSAGE_A], nextCursor: null }),
+    searchMessages: async () => ({ messages: [], nextCursor: null }),
   };
   const controller = createConversationsController(api);
   await controller.load();
@@ -801,6 +831,7 @@ test("dispose drops a late search answer", async () => {
         : slow.promise;
     },
     messages: async () => ({ messages: [MESSAGE_A], nextCursor: null }),
+    searchMessages: async () => ({ messages: [], nextCursor: null }),
   };
   const controller = createConversationsController(api);
   let notified = 0;
@@ -832,6 +863,7 @@ test("search never starts the service connection", async () => {
     },
     sessions: async () => ({ sessions: [SESSION_B], nextCursor: null }),
     messages: async () => ({ messages: [], nextCursor: null }),
+    searchMessages: async () => ({ messages: [], nextCursor: null }),
   };
   const controller = createConversationsController(api);
   await controller.search("wang");
@@ -841,4 +873,337 @@ test("search never starts the service connection", async () => {
   assert.equal(state.query, "wang");
   assert.equal(state.sessionsLoading, false);
   assert.equal(state.sessionsErrorCode, null);
+});
+
+test("a non-empty search reads sessions and message hits in parallel and publishes both", async () => {
+  const sessionsGate = deferred();
+  const messagesGate = deferred();
+  const calls = [];
+  const api = {
+    ensureConnected: async () => CONNECTED,
+    sessions: (query) => {
+      calls.push(["sessions", query]);
+      return sessionsGate.promise;
+    },
+    messages: async () => ({ messages: [], nextCursor: null }),
+    searchMessages: (query) => {
+      calls.push(["searchMessages", query]);
+      return messagesGate.promise;
+    },
+  };
+  const controller = createConversationsController(api);
+  const searching = controller.search("wang");
+  const atStart = controller.getState();
+  assert.equal(atStart.query, "wang");
+  assert.equal(atStart.sessionsLoading, true);
+  assert.equal(atStart.messageSearchLoading, true, "the message pane starts loading with the search");
+  assert.equal(atStart.messageSearchErrorCode, null);
+  assert.equal(calls.length, 2, "both reads start before either one answers");
+  assert.deepEqual(
+    calls.find(([name]) => name === "sessions")[1],
+    { query: "wang", limit: 50 },
+  );
+  assert.deepEqual(
+    calls.find(([name]) => name === "searchMessages")[1],
+    { query: "wang", limit: 20 },
+    "the message read takes the bounded hit page",
+  );
+
+  messagesGate.resolve({ messages: [HIT_BETA], nextCursor: null });
+  await flush();
+  let state = controller.getState();
+  assert.deepEqual(state.messageHits, [HIT_BETA], "the hits land before the session page");
+  assert.equal(state.messageSearchLoading, false);
+  assert.equal(state.messageSearchErrorCode, null);
+  assert.equal(state.sessionsLoading, true, "the session read is still pending");
+
+  sessionsGate.resolve({ sessions: [SESSION_B], coverage: COVERAGE, nextCursor: null });
+  await searching;
+  state = controller.getState();
+  assert.deepEqual(state.sessions, [SESSION_B]);
+  assert.equal(state.sessionsLoading, false);
+  assert.deepEqual(state.messageHits, [HIT_BETA], "the session answer never touches the hits");
+  assert.equal(state.sessionsErrorCode, null);
+});
+
+test("an empty query clears the message fields and skips the message API", async () => {
+  let messageSearchCalls = 0;
+  let failing = false;
+  const api = {
+    ensureConnected: async () => CONNECTED,
+    sessions: async (query) => ({
+      sessions: query.query === "wang" ? [SESSION_B] : [SESSION_A, SESSION_B],
+      nextCursor: null,
+    }),
+    messages: async () => ({ messages: [MESSAGE_A], nextCursor: null }),
+    searchMessages: async () => {
+      messageSearchCalls += 1;
+      if (failing) {
+        throw Object.assign(new Error("index absent"), {
+          code: "WECHAT_INDEX_NOT_READY",
+          errorCode: "WECHAT_INDEX_NOT_READY",
+        });
+      }
+      return { messages: [HIT_BETA], nextCursor: null };
+    },
+  };
+  const controller = createConversationsController(api);
+  await controller.load();
+  await controller.search("wang");
+  assert.deepEqual(controller.getState().messageHits, [HIT_BETA]);
+  assert.equal(messageSearchCalls, 1);
+
+  failing = true;
+  await controller.search("studio");
+  assert.equal(
+    controller.getState().messageSearchErrorCode,
+    "WECHAT_INDEX_NOT_READY",
+    "the failed search leaves its hint for the empty query to clear",
+  );
+
+  await controller.search("");
+  const state = controller.getState();
+  assert.equal(messageSearchCalls, 2, "the empty query never calls the message API");
+  assert.deepEqual(state.messageHits, [], "the empty query clears the hits");
+  assert.equal(state.messageSearchLoading, false);
+  assert.equal(state.messageSearchErrorCode, null, "the empty query clears the hint");
+  assert.deepEqual(state.sessions, [SESSION_A, SESSION_B]);
+  assert.equal(state.query, "");
+});
+
+test("WECHAT_INDEX_NOT_READY lands only on the message search and keeps the list", async () => {
+  const api = {
+    ensureConnected: async () => CONNECTED,
+    sessions: async () => ({
+      sessions: [SESSION_A, SESSION_B],
+      coverage: COVERAGE,
+      nextCursor: null,
+    }),
+    messages: async () => ({ messages: [MESSAGE_A], nextCursor: null }),
+    searchMessages: async () => {
+      throw Object.assign(new Error("fts database absent"), {
+        code: "WECHAT_INDEX_NOT_READY",
+        errorCode: "WECHAT_INDEX_NOT_READY",
+      });
+    },
+  };
+  const controller = createConversationsController(api);
+  await controller.load();
+  await controller.search("wang");
+  const state = controller.getState();
+  assert.equal(state.messageSearchErrorCode, "WECHAT_INDEX_NOT_READY");
+  assert.equal(state.messageSearchLoading, false);
+  assert.deepEqual(state.messageHits, []);
+  assert.deepEqual(state.sessions, [SESSION_A, SESSION_B], "the session rows survive the hint");
+  assert.equal(state.sessionsLoading, false);
+  assert.equal(state.sessionsErrorCode, null, "the index hint is never a list failure");
+  assert.equal(state.activeSessionId, "a", "the reading pane is untouched");
+  assert.deepEqual(state.messages, [MESSAGE_A]);
+});
+
+test("a failed message search clears the previous hits and keeps the session rows", async () => {
+  let failing = false;
+  const api = {
+    ensureConnected: async () => CONNECTED,
+    sessions: async () => ({ sessions: [SESSION_A, SESSION_B], nextCursor: null }),
+    messages: async () => ({ messages: [MESSAGE_A], nextCursor: null }),
+    searchMessages: async () => {
+      if (failing) {
+        throw Object.assign(new Error("db busy"), {
+          code: "WECHAT_DB_BUSY",
+          errorCode: "WECHAT_DB_BUSY",
+        });
+      }
+      return { messages: [HIT_BETA], nextCursor: null };
+    },
+  };
+  const controller = createConversationsController(api);
+  await controller.load();
+  await controller.search("wang");
+  assert.deepEqual(controller.getState().messageHits, [HIT_BETA]);
+
+  failing = true;
+  await controller.search("studio");
+  const state = controller.getState();
+  assert.deepEqual(
+    state.messageHits,
+    [],
+    "a failed query never leaves the previous query's snippets on screen",
+  );
+  assert.equal(state.messageSearchErrorCode, "WECHAT_DB_BUSY");
+  assert.equal(state.messageSearchLoading, false);
+  assert.equal(state.sessionsErrorCode, null, "a message failure never fails the list");
+  assert.deepEqual(state.sessions, [SESSION_A, SESSION_B], "the session rows stay");
+});
+
+test("a newer search supersedes both the session rows and the message hits", async () => {
+  const slowSessions = deferred();
+  const slowMessages = deferred();
+  const api = {
+    ensureConnected: async () => CONNECTED,
+    sessions: (query) =>
+      query.query === "wang"
+        ? slowSessions.promise
+        : Promise.resolve({ sessions: [SESSION_B], nextCursor: null }),
+    messages: async () => ({ messages: [MESSAGE_A], nextCursor: null }),
+    searchMessages: (query) =>
+      query.query === "wang"
+        ? slowMessages.promise
+        : Promise.resolve({ messages: [HIT_ALPHA], nextCursor: null }),
+  };
+  const controller = createConversationsController(api);
+  const stale = controller.search("wang");
+  const newest = controller.search("studio");
+  await newest;
+  let state = controller.getState();
+  assert.equal(state.query, "studio");
+  assert.deepEqual(state.sessions, [SESSION_B]);
+  assert.deepEqual(state.messageHits, [HIT_ALPHA]);
+  assert.equal(state.sessionsLoading, false);
+  assert.equal(state.messageSearchLoading, false);
+
+  slowSessions.resolve({ sessions: [SESSION_A], nextCursor: null });
+  slowMessages.resolve({ messages: [HIT_BETA], nextCursor: null });
+  await stale;
+  state = controller.getState();
+  assert.equal(state.query, "studio");
+  assert.deepEqual(state.sessions, [SESSION_B], "the stale search rows are dropped");
+  assert.deepEqual(state.messageHits, [HIT_ALPHA], "the stale hits are dropped");
+  assert.equal(state.sessionsLoading, false, "the stale answer never raises a spinner");
+  assert.equal(state.messageSearchLoading, false);
+});
+
+test("a load supersedes the pending search and clears the message fields", async () => {
+  const searchSessions = deferred();
+  const searchMessagesGate = deferred();
+  const api = {
+    ensureConnected: async () => CONNECTED,
+    sessions: (query) =>
+      query.query === "wang"
+        ? searchSessions.promise
+        : Promise.resolve({ sessions: [SESSION_A], nextCursor: null }),
+    messages: async () => ({ messages: [MESSAGE_A], nextCursor: null }),
+    searchMessages: () => searchMessagesGate.promise,
+  };
+  const controller = createConversationsController(api);
+  const searching = controller.search("wang");
+  assert.equal(controller.getState().messageSearchLoading, true);
+
+  await controller.load();
+  let state = controller.getState();
+  assert.equal(state.query, "", "the load clears the typed query");
+  assert.deepEqual(state.messageHits, [], "the load clears the hits");
+  assert.equal(state.messageSearchLoading, false, "the load ends the superseded message spinner");
+  assert.equal(state.messageSearchErrorCode, null);
+
+  searchSessions.resolve({ sessions: [SESSION_B], nextCursor: null });
+  searchMessagesGate.resolve({ messages: [HIT_BETA], nextCursor: null });
+  await searching;
+  state = controller.getState();
+  assert.deepEqual(state.sessions, [SESSION_A], "the superseded search never overwrites the load");
+  assert.deepEqual(state.messageHits, [], "the superseded hits never publish after a load");
+  assert.equal(state.query, "");
+});
+
+test("message hits are retained while a newer message search loads", async () => {
+  const secondGate = deferred();
+  let messageSearchCalls = 0;
+  const api = {
+    ensureConnected: async () => CONNECTED,
+    sessions: async () => ({ sessions: [SESSION_A, SESSION_B], nextCursor: null }),
+    messages: async () => ({ messages: [MESSAGE_A], nextCursor: null }),
+    searchMessages: () => {
+      messageSearchCalls += 1;
+      return messageSearchCalls === 1
+        ? Promise.resolve({ messages: [HIT_BETA], nextCursor: null })
+        : secondGate.promise;
+    },
+  };
+  const controller = createConversationsController(api);
+  await controller.load();
+  await controller.search("wang");
+  assert.deepEqual(controller.getState().messageHits, [HIT_BETA]);
+
+  const searching = controller.search("studio");
+  const whileLoading = controller.getState();
+  assert.deepEqual(
+    whileLoading.messageHits,
+    [HIT_BETA],
+    "the previous hits stay on screen while the newer message search loads",
+  );
+  assert.equal(whileLoading.messageSearchLoading, true);
+
+  secondGate.resolve({ messages: [HIT_ALPHA], nextCursor: null });
+  await searching;
+  const state = controller.getState();
+  assert.deepEqual(state.messageHits, [HIT_ALPHA]);
+  assert.equal(state.messageSearchLoading, false);
+});
+
+test("a failed session search never blocks the message hits", async () => {
+  const api = {
+    ensureConnected: async () => CONNECTED,
+    sessions: async (query) => {
+      if (query.query === "wang") {
+        throw Object.assign(new Error("db busy"), {
+          code: "WECHAT_DB_BUSY",
+          errorCode: "WECHAT_DB_BUSY",
+        });
+      }
+      return { sessions: [SESSION_A, SESSION_B], nextCursor: null };
+    },
+    messages: async () => ({ messages: [MESSAGE_A], nextCursor: null }),
+    searchMessages: async () => ({ messages: [HIT_BETA], nextCursor: null }),
+  };
+  const controller = createConversationsController(api);
+  await controller.load();
+  await controller.search("wang");
+  const state = controller.getState();
+  assert.equal(state.sessionsErrorCode, "WECHAT_DB_BUSY");
+  assert.deepEqual(state.sessions, [SESSION_A, SESSION_B], "the failed search keeps the old rows");
+  assert.deepEqual(
+    state.messageHits,
+    [HIT_BETA],
+    "the message hits publish despite the failed session search",
+  );
+  assert.equal(state.messageSearchErrorCode, null);
+  assert.equal(state.messageSearchLoading, false);
+});
+
+test("dispose drops a late search answer for both result types", async () => {
+  const slowSessions = deferred();
+  const slowMessages = deferred();
+  let sessionsCalls = 0;
+  const api = {
+    ensureConnected: async () => CONNECTED,
+    sessions: () => {
+      sessionsCalls += 1;
+      return sessionsCalls === 1
+        ? Promise.resolve({ sessions: [SESSION_A], nextCursor: null })
+        : slowSessions.promise;
+    },
+    messages: async () => ({ messages: [MESSAGE_A], nextCursor: null }),
+    searchMessages: () => slowMessages.promise,
+  };
+  const controller = createConversationsController(api);
+  let notified = 0;
+  controller.subscribe(() => {
+    notified += 1;
+  });
+  await controller.load();
+
+  const pending = controller.search("wang");
+  const atDispose = controller.getState();
+  assert.equal(atDispose.sessionsLoading, true);
+  assert.equal(atDispose.messageSearchLoading, true);
+  assert.equal(atDispose.query, "wang");
+  const notifiedAtDispose = notified;
+
+  controller.dispose();
+  slowSessions.resolve({ sessions: [SESSION_B], nextCursor: null });
+  slowMessages.resolve({ messages: [HIT_BETA], nextCursor: null });
+  await pending;
+
+  assert.deepEqual(controller.getState(), atDispose);
+  assert.equal(notified, notifiedAtDispose, "a disposed controller has no listeners");
 });
