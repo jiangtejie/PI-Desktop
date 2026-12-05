@@ -76,6 +76,42 @@ viz.render(\`chart-\${n}\`, {}); document.getElementById(name);
     expect(issues).toHaveLength(1);
   });
 
+  it("reports DOM members used on the D3 selection a viz.chart callback receives", () => {
+    // The blank card seen in a live session: the fragment treated `svg` as an
+    // SVG element and called appendChild.
+    const issues = checkGenUiFragment(`<div id="ux"></div>
+<script>
+viz.chart(document.getElementById("ux"), ({ svg, width }) => {
+  const n = document.createElementNS("http://www.w3.org/2000/svg", "rect");
+  svg.appendChild(n);
+}, { label: "probe" });
+</script>`);
+    expect(issues).toHaveLength(1);
+    expect(issues[0]).toContain("D3 selection");
+    expect(issues[0]).toContain("svg.node()");
+
+    const functionForm = checkGenUiFragment(
+      `<div id="ux"></div><script>viz.chart("ux", function ({ svg }) { svg.setAttribute("x", "1"); });</script>`,
+    );
+    expect(functionForm).toHaveLength(1);
+    expect(functionForm[0]).toContain("D3 selection");
+  });
+
+  it("accepts D3 drawing and a script's own svg element", () => {
+    expect(
+      checkGenUiFragment(
+        `<div id="ux"></div><script>viz.chart("ux", ({ svg }) => { svg.append("rect").attr("width", 10); });</script>`,
+      ),
+    ).toEqual([]);
+    expect(
+      checkGenUiFragment(`<div id="ux"></div><svg id="badge"></svg><script>
+const svg = document.getElementById("badge");
+svg.appendChild(document.createElementNS("http://www.w3.org/2000/svg", "g"));
+viz.chart("ux", ({ width }) => {});
+</script>`),
+    ).toEqual([]);
+  });
+
   it("bounds the number of reported issues", () => {
     const calls = Array.from({ length: 9 }, (_, i) => `viz.render("m${i}", {});`).join("");
     expect(checkGenUiFragment(`<script>${calls}</script>`)).toHaveLength(5);

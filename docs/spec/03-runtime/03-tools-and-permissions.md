@@ -508,8 +508,10 @@ visualization lives as long as its session:
   file directly in the session's visualization directory also gets a static
   check in its result: inline scripts are compiled without running, and
   literal element ids passed to `viz.render`, `viz.chart`, `getElementById`,
-  or `querySelector("#…")` must exist; problems are listed so the model can fix
-  them with one `Edit`.
+  or `querySelector("#…")` must exist. DOM members called directly on the
+  `svg` a `viz.chart` draw callback receives are also reported, because that
+  `svg` is a D3 selection. Problems are listed so the model can fix them with
+  one `Edit`.
   Both the iframe and the response CSP header enforce `sandbox allow-scripts`,
   so omitting the caller's sandbox cannot enable cross-session DOM reads.
   Unix uses relative `openat` and a nonblocking leaf; Windows uses relative
