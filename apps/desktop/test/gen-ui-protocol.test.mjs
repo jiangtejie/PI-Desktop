@@ -34,6 +34,9 @@ const {
   genUiAssetResponse,
   genUiResponse,
 } = await import("../electron/main/gen-ui-protocol.ts");
+const { WECHAT_MEDIA_SCHEME_PRIVILEGES } = await import(
+  "../electron/main/wechat-media-protocol.ts"
+);
 const { genUiAssetFileFromUrl, loadGenUiKit, parseGenUiVendorManifest } = await import(
   "../electron/main/gen-ui-kit.ts"
 );
@@ -287,12 +290,18 @@ test("scheme privileges: standard + secure only, registered in the single privil
     scheme: "pi-genui",
     privileges: { standard: true, secure: true },
   });
+  // The WeChat media scheme is reserved in the same single call; without
+  // `stream` the video response would be buffered whole before playback.
+  assert.deepEqual(WECHAT_MEDIA_SCHEME_PRIVILEGES, {
+    scheme: "pi-wechat-media",
+    privileges: { standard: true, secure: true, stream: true },
+  });
   const mainSource = await readMainSource();
   assert.equal(mainSource.match(/registerSchemesAsPrivileged\(/g)?.length, 1);
   const schemes = await readMainModule("plugin-schemes.ts");
   assert.match(
     schemes,
-    /registerSchemesAsPrivileged\(\[\s*PLUGIN_ASSET_SCHEME_PRIVILEGES,\s*PLUGIN_RENDERER_SCHEME_PRIVILEGES,\s*GEN_UI_SCHEME_PRIVILEGES,\s*STARTUP_ANIMATION_SCHEME_PRIVILEGES,\s*\]\)/,
+    /registerSchemesAsPrivileged\(\[\s*PLUGIN_ASSET_SCHEME_PRIVILEGES,\s*PLUGIN_RENDERER_SCHEME_PRIVILEGES,\s*GEN_UI_SCHEME_PRIVILEGES,\s*STARTUP_ANIMATION_SCHEME_PRIVILEGES,\s*WECHAT_MEDIA_SCHEME_PRIVILEGES,\s*\]\)/,
   );
   const startup = await readMainModule("bootstrap/startup.ts");
   const install = startup.indexOf("installGenUiProtocol({ getHost });");

@@ -1,12 +1,20 @@
-import { IPC } from "@pi-desktop/shared";
+import { IPC, type WechatVideoResult } from "@pi-desktop/shared";
 import type { BrowserWindow, IpcMainInvokeEvent } from "electron";
 import type { WechatConnectionController } from "../wechat-connection";
+import { controllerError, toolErrorCode } from "../wechat-connection-contract";
+import {
+  clearWechatMediaTokens,
+  validateWechatVideoDescriptor,
+  wechatMediaTokens,
+} from "../wechat-media-protocol";
 import {
   wechatKeyStatus,
   wechatMediaGet,
+  wechatMediaVideo,
   wechatMessagesList,
   wechatScopeStatus,
   wechatSessionsList,
+  wechatServiceSupervisor,
 } from "../wechat-service";
 import type { IpcRegistrar } from "./types";
 
@@ -61,9 +69,24 @@ export function registerWechatIpc({
   handleConnection(IPC.invoke.wechatConnectionAcquireKeys, () =>
     controller.acquireKeys(),
   );
-  handleConnection(IPC.invoke.wechatConnectionConnect, () => controller.connect());
+  // A connect or disconnect replaces the account the service reads from, so
+  // every URL minted for the previous connection must stop resolving — also
+  // when the attempt itself fails.
+  handleConnection(IPC.invoke.wechatConnectionConnect, async () => {
+    try {
+      return await controller.connect();
+    } finally {
+      clearWechatMediaTokens();
+    }
+  });
   handleConnection(IPC.invoke.wechatConnectionCancel, () => controller.cancel());
-  handleConnection(IPC.invoke.wechatConnectionDisconnect, () => controller.disconnect());
+  handleConnection(IPC.invoke.wechatConnectionDisconnect, async () => {
+    try {
+      return await controller.disconnect();
+    } finally {
+      clearWechatMediaTokens();
+    }
+  });
   handleConnection(IPC.invoke.wechatConnectionStatus, () => controller.status());
 
   /**
@@ -76,4 +99,62 @@ export function registerWechatIpc({
   handleData(IPC.invoke.wechatScopeStatus, () => wechatScopeStatus());
   handleData(IPC.invoke.wechatKeyStatus, () => wechatKeyStatus());
   handleData(IPC.invoke.wechatMediaGet, (params) => wechatMediaGet(params));
+
+  /**
+   * Cached video is the one WeChat payload that becomes a URL instead of
+   * bytes (ADR 0350). The service only locates a descriptor; Main validates it
+   * against the stored connection and mints the opaque token the renderer
+   * plays. Renderer arguments never become a path: no input to this handler
+   * can select a file. The supervisor generation is captured before the lookup
+   * and compared after it, so a connection change during the call fails the
+   * mint instead of producing a cross-connection URL.
+   */
+  registrar.handleWithEvent(
+    IPC.invoke.wechatMediaVideo,
+    async (event, params: unknown): Promise<WechatVideoResult> => {
+      assertTrustedSender(event);
+      const status = await controller.get();
+      const dataRoot = typeof status?.dataRoot === "string" ? status.dataRoot.trim() : "";
+      if (!dataRoot) {
+        throw controllerError("WECHAT_NOT_CONNECTED", "WeChat is not connected");
+      }
+      // Capture the connection fence before any await below.
+      const connectionGeneration = wechatServiceSupervisor.generation;
+      let descriptor: unknown;
+      try {
+        descriptor = await wechatMediaVideo(params);
+      } catch (error) {
+        // Only the stable code survives: service messages may carry details.
+        throw controllerError(toolErrorCode(error, "WECHAT_MEDIA_UNAVAILABLE"));
+      }
+      let validated: { filePath: string; size: number; mtimeMs: number };
+      try {
+        validated = validateWechatVideoDescriptor(descriptor, dataRoot);
+      } catch (error) {
+        throw controllerError(toolErrorCode(error, "WECHAT_MEDIA_UNAVAILABLE"));
+      }
+      // A connect or disconnect may have completed while the service was
+      // answering; the descriptor then belongs to a connection that no longer
+      // exists. Fail closed instead of minting a cross-connection URL.
+      const generation = wechatServiceSupervisor.generation;
+      if (generation !== connectionGeneration) {
+        throw controllerError("WECHAT_RESTARTING", "the WeChat connection changed");
+      }
+      const minted = wechatMediaTokens.mint({
+        filePath: validated.filePath,
+        size: validated.size,
+        mtimeMs: validated.mtimeMs,
+        generation,
+      });
+      // The service envelope's other fields stay in Main: the renderer only
+      // ever sees the typed result.
+      return {
+        kind: "video",
+        mime: "video/mp4",
+        bytes: validated.size,
+        expiresAt: minted.expiresAt,
+        url: minted.url,
+      };
+    },
+  );
 }

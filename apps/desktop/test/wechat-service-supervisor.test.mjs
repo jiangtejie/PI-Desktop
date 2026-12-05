@@ -93,6 +93,20 @@ test("promotes a candidate and rejects old-generation calls", async () => {
   assert.equal(forked[1].process.killed, false);
 });
 
+test("the generation fence advances on promotion and disconnect", async () => {
+  const { supervisor } = createSupervisor([fakeProcess()]);
+  const initial = supervisor.generation;
+  await supervisor.startCandidate(CONNECT);
+  supervisor.promoteCandidate();
+  const promoted = supervisor.generation;
+  assert.ok(promoted > initial, "promotion starts a new generation");
+  supervisor.disconnect();
+  assert.ok(
+    supervisor.generation > promoted,
+    "a disconnect ends the connection a media token was minted under",
+  );
+});
+
 test("calls are rejected while only a candidate exists", async () => {
   const { supervisor } = createSupervisor([fakeProcess()]);
   await supervisor.startCandidate(CONNECT);

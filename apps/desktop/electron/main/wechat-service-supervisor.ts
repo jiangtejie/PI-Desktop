@@ -77,7 +77,7 @@ function readResponse(value: unknown): ServiceResponse | null {
 export class WechatServiceSupervisor {
   private candidate: ServiceProcess | null = null;
   private live: ServiceProcess | null = null;
-  private generation = 0;
+  private currentGeneration = 0;
   private nextId = 1;
   private readonly pending = new Map<number, Pending>();
   private readonly deps: {
@@ -86,6 +86,15 @@ export class WechatServiceSupervisor {
 
   constructor(deps: { fork: (env: Record<string, string>) => ServiceProcess }) {
     this.deps = deps;
+  }
+
+  /**
+   * The live generation, advanced by every promotion and disconnect. Media
+   * tokens minted under an older generation stop resolving, so replacing or
+   * ending the connection invalidates every URL minted before it.
+   */
+  get generation(): number {
+    return this.currentGeneration;
   }
 
   /**
@@ -104,7 +113,7 @@ export class WechatServiceSupervisor {
     try {
       return await this.request(
         service,
-        this.generation,
+        this.currentGeneration,
         "connection.connect",
         connect,
         WECHAT_CONNECT_TIMEOUT_MS,
@@ -128,10 +137,10 @@ export class WechatServiceSupervisor {
   promoteCandidate(): void {
     if (!this.candidate) throw new Error("no WeChat candidate service");
     const previous = this.live;
-    const previousGeneration = this.generation;
+    const previousGeneration = this.currentGeneration;
     this.live = this.candidate;
     this.candidate = null;
-    this.generation += 1;
+    this.currentGeneration += 1;
     this.rejectWhere((entry) => entry.generation === previousGeneration, "WECHAT_RESTARTING");
     previous?.kill();
   }
@@ -151,6 +160,9 @@ export class WechatServiceSupervisor {
     const candidate = this.candidate;
     this.live = null;
     this.candidate = null;
+    // A disconnect also ends the connection a media token was minted under,
+    // so the fence advances here too; a mint racing this call fails closed.
+    this.currentGeneration += 1;
     this.rejectAll("WECHAT_NOT_CONNECTED");
     live?.kill();
     if (candidate && candidate !== live) candidate.kill();
@@ -217,7 +229,7 @@ export class WechatServiceSupervisor {
   /** Sends a call to the live generation; `WECHAT_NOT_CONNECTED` otherwise. */
   call<T>(method: string, params?: unknown, timeoutMs = WECHAT_CALL_TIMEOUT_MS): Promise<T> {
     if (!this.live) return Promise.reject(serviceError("WECHAT_NOT_CONNECTED"));
-    return this.request(this.live, this.generation, method, params, timeoutMs) as Promise<T>;
+    return this.request(this.live, this.currentGeneration, method, params, timeoutMs) as Promise<T>;
   }
 
   status(): WechatServiceStatus {

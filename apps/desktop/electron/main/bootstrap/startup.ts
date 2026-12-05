@@ -21,6 +21,8 @@ import {
   type ResolvedStartupAnimation,
 } from "../startup-animation";
 import { installStartupAnimationProtocol } from "../startup-animation-protocol";
+import { installWechatMediaProtocol, wechatMediaTokens } from "../wechat-media-protocol";
+import { wechatServiceSupervisor } from "../wechat-service";
 import { applyNetworkProxyFromAppSettings } from "../network-proxy";
 import { readCloseBehavior } from "../window-preferences";
 import { createAgentHostBridge, type AgentHostBridge } from "../agent-host-bridge";
@@ -220,6 +222,13 @@ export function registerApplicationStartup(deps: StartupDependencies): void {
     // handler is installed here so it is already in place when the first
     // window's `<video>` asks for the bytes.
     installStartupAnimationProtocol(() => state.startupAnimation);
+    // Cached WeChat video resolves through tokens minted by the media IPC
+    // channel. The handler answers with the live supervisor generation, so a
+    // reconnect invalidates every URL minted before it.
+    installWechatMediaProtocol({
+      tokens: wechatMediaTokens,
+      generation: () => wechatServiceSupervisor.generation,
+    });
     // Load the close-behavior preference before the first window exists: the
     // close handler reads `closeBehavior` synchronously, and a window created
     // while it still held the "ask" default would prompt a user who already
