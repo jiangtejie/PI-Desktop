@@ -58,6 +58,8 @@ export type WechatSessionPage = {
  * D1 contacts: bounded contact metadata for the Customers page. The summary
  * carries no description, avatar URL, database path, or key material.
  */
+export type WechatContactKind = "direct" | "group" | "official";
+
 export type WechatContactSummary = {
   id: string;
   username: string;
@@ -65,6 +67,27 @@ export type WechatContactSummary = {
   remark?: string;
   nickname?: string;
   alias?: string;
+  /** Derived from the contact row's local type/username when available. */
+  kind?: WechatContactKind;
+  /** A-Z or "#" from WeChat's own pinyin initial; drives letter sections. */
+  sortLetter?: string;
+  /** Pinyin/full sort key when the contact row carries one; else the title. */
+  sortKey?: string;
+};
+
+/**
+ * One locally cached contact avatar, read from the account's head_image
+ * database. The service never fetches a remote URL and never returns a path;
+ * the renderer gets a bounded data URL or null and falls back to a monogram.
+ */
+export type WechatContactAvatar = {
+  mime: "image/jpeg" | "image/png" | "image/gif" | "image/webp";
+  bytes: number;
+  dataUrl: string;
+};
+
+export type WechatContactAvatarPage = {
+  avatar: WechatContactAvatar | null;
 };
 
 export type WechatContactPage = {

@@ -18,6 +18,8 @@
  */
 import type {
   WechatConnectionStatus,
+  WechatContactAvatar,
+  WechatContactAvatarPage,
   WechatContactPage,
   WechatMediaResult,
   WechatMessagePage,
@@ -30,6 +32,7 @@ import { invokeWechat, wechatApi } from "./wechat-api";
 
 export type WechatSessionsQuery = { query?: string; limit?: number };
 export type WechatContactsQuery = { query?: string; limit?: number };
+export type WechatContactAvatarQuery = { username: string };
 export type WechatMessagesQuery = {
   sessionId: string;
   limit?: number;
@@ -44,6 +47,7 @@ export type WechatDataApi = {
   ensureConnected(): Promise<WechatConnectionStatus>;
   sessions(query?: WechatSessionsQuery): Promise<WechatSessionPage>;
   contacts(query?: WechatContactsQuery): Promise<WechatContactPage>;
+  contactAvatar(query: WechatContactAvatarQuery): Promise<WechatContactAvatar | null>;
   messages(query: WechatMessagesQuery): Promise<WechatMessagePage>;
   searchMessages(query: WechatMessageSearchQuery): Promise<WechatMessageSearchPage>;
   media(query: WechatMediaQuery): Promise<WechatMediaResult>;
@@ -62,6 +66,10 @@ export const wechatDataApi: WechatDataApi = {
       query: query.query ?? "",
       limit: query.limit ?? 200,
     }),
+  contactAvatar: (query) =>
+    invokeWechat<WechatContactAvatarPage>(IPC.invoke.wechatContactsAvatar, {
+      username: query.username,
+    }).then((page) => page.avatar),
   messages: (query) =>
     invokeWechat<WechatMessagePage>(IPC.invoke.wechatMessagesList, {
       sessionId: query.sessionId,

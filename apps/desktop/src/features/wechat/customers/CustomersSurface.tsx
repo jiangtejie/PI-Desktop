@@ -28,14 +28,16 @@ import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { WechatContactSummary } from "@pi-desktop/shared";
 import { Button, Input, Panel } from "../../../components/ui";
+import { IconChevronRight } from "../../../components/icons";
 import { useAppStore } from "../../../stores/app-store";
 import { WechatActionErrorNotice } from "../WechatActionErrorNotice";
 import { useWechatConnectionFlow } from "../use-wechat-connection-flow";
 import type { WechatConnectionFlowState } from "../wechat-connection-flow";
 import { WechatCoverageNotice } from "../conversations/WechatCoverageNotice";
-import { conversationInitial } from "../conversations/conversation-initial";
 import { useSettingsCloseRefresh } from "../conversations/use-settings-close-refresh";
+import { ContactDetail, ContactListAvatar } from "./ContactDetail";
 import type { ContactsState } from "./contacts-controller";
+import { buildContactSections } from "./contact-sections";
 import { useWechatContacts } from "./use-wechat-contacts";
 
 /** How long typing settles before a query reaches the data service. */
@@ -123,6 +125,9 @@ export type CustomersViewProps = {
   /** The search text currently in the field, not the query last loaded. */
   query: string;
   state: ContactsState;
+  /** The contact whose detail is open, or null for the neutral pane. */
+  selectedContact: WechatContactSummary | null;
+  onSelectContact: (contactId: string) => void;
   onQueryChange: (query: string) => void;
   onRetry: () => void;
 };
@@ -153,71 +158,136 @@ function contactMeta(contact: WechatContactSummary): string {
  * is pending never flashes "No contacts yet" over a search's empty result.
  * While a newer query loads, the retained rows stay in place and only the
  * list is `aria-busy`; the loading body is reserved for a load with nothing
- * to retain, and it never renders as empty copy. D1 rows are static metadata:
- * no contact is selectable.
+ * to retain, and it never renders as empty copy.
+ *
+ * Rows are selectable now: the left pane groups group chats and official
+ * accounts ahead of direct contacts under WeChat's own pinyin letter, and the
+ * right pane renders the selected contact's read-only identity card with its
+ * optional local avatar. The selection follows the filtered rows: when the
+ * current page no longer contains the selected id, the detail pane returns to
+ * its neutral prompt.
  */
 export function CustomersView({
   query,
   state,
+  selectedContact,
+  onSelectContact,
   onQueryChange,
   onRetry,
 }: CustomersViewProps) {
   const { t } = useTranslation();
   const searching = state.query.trim().length > 0;
+  const sections = buildContactSections(state.contacts);
+  const [collapsedSections, setCollapsedSections] = useState<ReadonlySet<string>>(
+    () => new Set(),
+  );
+  const toggleSection = (id: string) => {
+    setCollapsedSections((current) => {
+      const next = new Set(current);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
   return (
     <div className="customers-page">
-      <header className="customers-header">
-        <h1>{t("privateDomain.customers.title")}</h1>
-        <p>{t("privateDomain.customers.subtitle")}</p>
-      </header>
-      <Input
-        className="customers-search"
-        type="search"
-        value={query}
-        placeholder={t("privateDomain.customers.searchPlaceholder")}
-        aria-label={t("privateDomain.customers.searchLabel")}
-        onChange={(event) => onQueryChange(event.target.value)}
-      />
-      <WechatCoverageNotice coverage={state.coverage} />
-      {state.errorCode === null ? null : (
-        <WechatActionErrorNotice
-          actionError={state.errorCode}
-          busy={state.loading}
-          onRetry={onRetry}
+      <section className="customers-list-pane" aria-label={t("privateDomain.customers.title")}>
+        <header className="customers-header">
+          <h1>{t("privateDomain.customers.title")}</h1>
+          <p>{t("privateDomain.customers.subtitle")}</p>
+        </header>
+        <Input
+          className="customers-search"
+          type="search"
+          value={query}
+          placeholder={t("privateDomain.customers.searchPlaceholder")}
+          aria-label={t("privateDomain.customers.searchLabel")}
+          onChange={(event) => onQueryChange(event.target.value)}
         />
-      )}
-      {state.contacts.length > 0 ? (
-        <ul className="customers-list" aria-busy={state.loading || undefined}>
-          {state.contacts.map((contact) => (
-            <li className="customers-row" key={contact.id}>
-              <span className="customers-row-avatar" aria-hidden>
-                {conversationInitial(contact.displayName)}
-              </span>
-              <span className="customers-row-body">
-                <span className="customers-row-title">{contact.displayName}</span>
-                <span className="customers-row-meta">{contactMeta(contact)}</span>
-              </span>
-            </li>
-          ))}
-        </ul>
-      ) : state.errorCode !== null ? null : state.loading ? (
-        <div className="private-domain-loading" role="status">
-          {t("privateDomain.customers.loading")}
-        </div>
-      ) : (
-        <div className="customers-empty">
-          <h2>
-            {searching
-              ? t("privateDomain.customers.emptySearchTitle")
-              : t("privateDomain.customers.emptyTitle")}
-          </h2>
-          <p>
-            {searching
-              ? t("privateDomain.customers.emptySearchBody")
-              : t("privateDomain.customers.emptyBody")}
-          </p>
-        </div>
-      )}
+        <WechatCoverageNotice coverage={state.coverage} />
+        {state.errorCode === null ? null : (
+          <WechatActionErrorNotice
+            actionError={state.errorCode}
+            busy={state.loading}
+            onRetry={onRetry}
+          />
+        )}
+        {state.contacts.length > 0 ? (
+          <div className="customers-sections" aria-busy={state.loading || undefined}>
+            {sections.map((section) => {
+              const collapsed = collapsedSections.has(section.id);
+              const listId = `customers-section-${section.id}`;
+              return (
+                <section className="customers-section" key={section.id}>
+                  <h2 className="customers-section-title">
+                    <button
+                      type="button"
+                      className="customers-section-toggle"
+                      aria-expanded={!collapsed}
+                      aria-controls={listId}
+                      onClick={() => toggleSection(section.id)}
+                    >
+                      <IconChevronRight size={12} aria-hidden />
+                      {section.kind === "group"
+                        ? t("privateDomain.customers.groupsSection")
+                        : section.kind === "official"
+                          ? t("privateDomain.customers.officialSection")
+                          : section.letter}
+                    </button>
+                  </h2>
+                  <ul className="customers-list" id={listId} hidden={collapsed}>
+                    {section.contacts.map((contact) => (
+                      <li key={contact.id}>
+                        <button
+                          type="button"
+                          className="customers-row"
+                          aria-current={
+                            selectedContact?.id === contact.id ? "true" : undefined
+                          }
+                          onClick={() => onSelectContact(contact.id)}
+                        >
+                          <ContactListAvatar contact={contact} />
+                          <span className="customers-row-body">
+                            <span className="customers-row-title">{contact.displayName}</span>
+                            <span className="customers-row-meta">{contactMeta(contact)}</span>
+                          </span>
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                </section>
+              );
+            })}
+          </div>
+        ) : state.errorCode !== null ? null : state.loading ? (
+          <div className="private-domain-loading" role="status">
+            {t("privateDomain.customers.loading")}
+          </div>
+        ) : (
+          <div className="customers-empty">
+            <h2>
+              {searching
+                ? t("privateDomain.customers.emptySearchTitle")
+                : t("privateDomain.customers.emptyTitle")}
+            </h2>
+            <p>
+              {searching
+                ? t("privateDomain.customers.emptySearchBody")
+                : t("privateDomain.customers.emptyBody")}
+            </p>
+          </div>
+        )}
+      </section>
+      <aside className="customers-detail-pane">
+        {selectedContact ? (
+          <ContactDetail contact={selectedContact} />
+        ) : (
+          <div className="customers-detail-empty">
+            <h2>{t("privateDomain.customers.selectContactTitle")}</h2>
+            <p>{t("privateDomain.customers.selectContactBody")}</p>
+          </div>
+        )}
+      </aside>
     </div>
   );
 }
@@ -256,6 +326,9 @@ export function CustomersSurface({ settingsOpen = false }: CustomersSurfaceProps
 function CustomersReady({ settingsOpen }: { settingsOpen: boolean }) {
   const { state, search, retry } = useWechatContacts();
   const [query, setQuery] = useState("");
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const selectedContact =
+    state.contacts.find((contact) => contact.id === selectedId) ?? null;
 
   // The hook's mount effect already asked for the initial empty query, and the
   // controller records the query its current load started with, so an input
@@ -285,6 +358,8 @@ function CustomersReady({ settingsOpen }: { settingsOpen: boolean }) {
     <CustomersView
       query={query}
       state={state}
+      selectedContact={selectedContact}
+      onSelectContact={setSelectedId}
       onQueryChange={setQuery}
       onRetry={() => void retry()}
     />

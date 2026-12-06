@@ -631,3 +631,26 @@ Do not reuse:
   contracts are unchanged; no new IPC channel, tool, or stored value
   ships. The monogram is the first glyph of the displayed title/sender
   because the read-only data path carries no avatar image.
+- 2026-12-06: Customers directory refined to WeChat's contact model.
+  Group chats and official accounts render as their own sections before
+  direct contacts, which group under the contact table's pinyin initial
+  (A–Z, `#` last); the service exposes `kind`, `sortLetter`, and
+  `sortKey` read from the optional `py_initial`/`quan_pin` columns, with
+  a Latin/`#` fallback when a build lacks them. Rows are selectable and
+  open a read-only detail card with a large monogram or locally cached
+  `head_image` avatar, display name, kind, remark, nickname, alias, and
+  username. List rows arm their avatar reads only as they approach the
+  viewport and share a four-slot read queue, so a 500-row directory does
+  not burst the avatar database. Section headings are expandable buttons
+  (`aria-expanded` / `aria-controls`); every group starts expanded, and a
+  collapsed group keeps its list mounted but hidden, so its avatars cannot
+  arm on visibility. The Customers surface reserves the
+  product titlebar height like Conversations, so the page heading and
+  detail avatar never paint under the drag band. A new sender-asserted `contacts.avatar` channel returns at
+  most a 512 KiB image data URL or null; missing keys, rows, or
+  unsupported images fall back to the monogram, and no path or remote
+  URL crosses the boundary. No messaging/call actions, Moments, tags,
+  or writes ship; Moments would need a separate SNS read/media
+  contract. New copy is present in all nine locales; tests cover section
+  ordering, selectable detail, avatar validation, and the new channel.
+  No real-account contact-page walkthrough has run.
