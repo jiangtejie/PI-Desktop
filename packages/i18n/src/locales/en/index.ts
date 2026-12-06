@@ -196,6 +196,7 @@ export const en = {
       emptyTabTitle: "Nothing here",
       emptyTabBody: "No issues in this tab.",
       lastAnalyzed: "Last analysed {{time}}",
+      lastErrorLine: "Last analysis failed",
       engineOffTitle: "Smart issues are off",
       engineOffBody: "Turn them on in Settings > WeChat > Smart issues.",
       errorTitle: "Analysis failed",

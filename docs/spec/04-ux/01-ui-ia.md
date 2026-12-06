@@ -257,7 +257,9 @@ Back-to-latest path as a message-search hit. The panel explains the engine-off
 state with a pointer to Settings → WeChat → Smart issues, renders a loading
 state for its first unanswered refresh, and keeps scope-aware empty states: not
 watched (with Watch and Analyse now actions), watched but empty (with the last
-analysed moment), and neutral per-tab or global copy in the all scope.
+analysed moment and, when the automatic pass recorded a failure code, a muted
+"Last analysis failed (CODE)" line that leaves the alert for IPC failures),
+and neutral per-tab or global copy in the all scope.
 
 - Empty state: a restrained hero title ("What can I help you build?" — an open
   project turns its name into a dotted-underline

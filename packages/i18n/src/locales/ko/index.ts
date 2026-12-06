@@ -198,6 +198,7 @@ export const ko = {
       emptyTabTitle: "여기에는 없습니다",
       emptyTabBody: "이 탭에는 할 일이 없습니다.",
       lastAnalyzed: "마지막 분석 {{time}}",
+      lastErrorLine: "마지막 분석에 실패했습니다",
       engineOffTitle: "스마트 할 일이 꺼져 있습니다",
       engineOffBody: "설정 > WeChat > 스마트 할 일에서 켜세요.",
       errorTitle: "분석 실패",

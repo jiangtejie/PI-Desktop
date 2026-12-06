@@ -198,6 +198,7 @@ export const fr = {
       emptyTabTitle: "Rien ici",
       emptyTabBody: "Aucune tâche dans cet onglet.",
       lastAnalyzed: "Dernière analyse {{time}}",
+      lastErrorLine: "La dernière analyse a échoué",
       engineOffTitle: "Les tâches intelligentes sont désactivées",
       engineOffBody: "Activez-les dans Réglages > WeChat > Tâches intelligentes.",
       errorTitle: "Échec de l'analyse",

@@ -198,6 +198,7 @@ export const es = {
       emptyTabTitle: "Nada aquí",
       emptyTabBody: "No hay tareas en esta pestaña.",
       lastAnalyzed: "Último análisis {{time}}",
+      lastErrorLine: "El último análisis falló",
       engineOffTitle: "Las tareas inteligentes están desactivadas",
       engineOffBody: "Actívalas en Ajustes > WeChat > Tareas inteligentes.",
       errorTitle: "El análisis falló",

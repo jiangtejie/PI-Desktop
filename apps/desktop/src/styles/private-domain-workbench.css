@@ -1391,6 +1391,21 @@
   font-size: var(--text-3xs);
 }
 
+/* The stored failure stamp of the automatic pass: a muted diagnostic line in
+   the watched-empty state, not an alert. The code keeps the error styling. */
+.issues-last-error {
+  margin: 0;
+  color: var(--ds-text-muted);
+  font-size: var(--text-sm);
+  line-height: var(--leading-body);
+}
+
+.issues-last-error code {
+  color: var(--ds-text-muted);
+  font-family: var(--font-mono);
+  font-size: var(--text-3xs);
+}
+
 .issues-empty {
   display: grid;
   justify-items: start;

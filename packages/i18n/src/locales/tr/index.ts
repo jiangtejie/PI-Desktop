@@ -198,6 +198,7 @@ export const tr = {
       emptyTabTitle: "Burada bir şey yok",
       emptyTabBody: "Bu sekmede görev yok.",
       lastAnalyzed: "Son analiz {{time}}",
+      lastErrorLine: "Son analiz başarısız oldu",
       engineOffTitle: "Akıllı görevler kapalı",
       engineOffBody: "Ayarlar > WeChat > Akıllı görevler bölümünden açın.",
       errorTitle: "Analiz başarısız",

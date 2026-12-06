@@ -354,6 +354,44 @@ test("the watched-empty state repeats when the conversation was last analysed", 
   });
 });
 
+test("the watched-empty state surfaces the stored failure stamp as a muted line", async () => {
+  await withPanelModules(({ renderPanel }) => {
+    const failed = renderPanel({
+      scope: sessionScope,
+      state: {
+        ...idleState,
+        sessions: [
+          { ...watchRow, lastAnalyzedAt: Date.UTC(2026, 11, 6, 9, 45), lastError: "LLM_TIMEOUT" },
+        ],
+      },
+    });
+    assert.match(failed, /class="issues-last-error"/);
+    assert.match(failed, /Last analysis failed \(<code>LLM_TIMEOUT<\/code>\)/);
+    assert.doesNotMatch(failed, /role="alert"/, "the stored stamp is a quiet line, not an alert");
+    assert.match(failed, /Last analysed/, "the last analysis moment stays beside the stamp");
+
+    const plain = renderPanel({
+      scope: sessionScope,
+      state: { ...idleState, sessions: [watchRow] },
+    });
+    assert.doesNotMatch(plain, /class="issues-last-error"/, "a watch row without a stamp says nothing");
+
+    // An IPC failure keeps its alert and the stored stamp still shows: the
+    // two failures describe different things.
+    const both = renderPanel({
+      scope: sessionScope,
+      state: {
+        ...idleState,
+        sessions: [{ ...watchRow, lastError: "LLM_FAILED" }],
+        errorCode: "WATCH_FAILED",
+      },
+    });
+    assert.match(both, /role="alert"/);
+    assert.match(both, /<code>WATCH_FAILED<\/code>/);
+    assert.match(both, /class="issues-last-error"/);
+  });
+});
+
 test("groupIssuesByStatus splits by stored status and archived rows leave the tabs", async () => {
   await withPanelModules(({ groupIssuesByStatus }) => {
     const groups = groupIssuesByStatus([

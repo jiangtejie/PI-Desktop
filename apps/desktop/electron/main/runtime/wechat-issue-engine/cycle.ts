@@ -22,8 +22,14 @@ export const WATERMARK_OVERLAP_MS = 5 * 60 * 1000;
 /** Extraction batches per pass; leftover rows continue next cycle. */
 export const MAX_EXTRACTION_BATCHES = 3;
 
+/** Watched sessions analysed per timer tick; the rest wait for later ticks. */
+export const WATCHED_SESSIONS_PER_PASS = 3;
+
 /** Rows per extraction read and per analysis batch. */
 export const MESSAGE_PAGE_LIMIT = 200;
+
+/** Per-call model ceiling; a hung provider must not wedge the pass slot. */
+export const DEFAULT_MODEL_TIMEOUT_MS = 120_000;
 
 /** Settlement defaults when the caller supplies no normalized thresholds. */
 export const DEFAULT_AUTO_CLOSE_HOURS = 72;
@@ -64,11 +70,21 @@ export type EngineStore = {
     messages: WechatMessageSummary[];
   }): Promise<string>;
   listSettleCandidates(): Promise<SettleCandidate[]>;
+  /**
+   * Write one status transition. Resolves `true` when the row actually moved:
+   * `extra.expectedStatus` is the engine settle precondition, and the host
+   * no-ops (resolves `false`) when the stored status no longer matches it.
+   */
   setIssueStatus(
     issueId: string,
     status: "open" | "done" | "stalled",
-    extra: { autoDone: boolean; followUp: boolean; followUpAt?: number },
-  ): Promise<void>;
+    extra: {
+      autoDone: boolean;
+      followUp: boolean;
+      followUpAt?: number;
+      expectedStatus?: "open" | "done" | "stalled" | "archived";
+    },
+  ): Promise<boolean>;
 };
 
 export type EngineDeps = {
@@ -78,7 +94,12 @@ export type EngineDeps = {
     sinceMs: number,
     limit: number,
   ): Promise<{ messages: WechatMessageSummary[]; truncated: boolean }>;
-  model(input: { system: string; user: string }): Promise<string>;
+  /**
+   * One model call. `signal` aborts the request when the call exceeds the
+   * engine's per-call deadline (or the engine stops), so the implementation
+   * must forward it to the provider.
+   */
+  model(input: { system: string; user: string; signal?: AbortSignal }): Promise<string>;
   now(): number;
   log(message: string, data?: unknown): void;
 };
@@ -86,6 +107,8 @@ export type EngineDeps = {
 export type ExtractionCycleOptions = {
   maxBatches?: number;
   messageLimit?: number;
+  /** Per-call model deadline in milliseconds; non-positive disables it. */
+  modelTimeoutMs?: number;
 };
 
 export type ExtractionCycleResult = {
@@ -112,6 +135,44 @@ function readErrorCode(error: unknown): string | null {
 }
 
 /**
+ * Run one model call under the engine's per-call deadline.
+ *
+ * The call races a timer: when the deadline fires, the call's
+ * `AbortController` aborts the in-flight request (so the provider stops
+ * spending) and the race rejects with the stable `LLM_TIMEOUT` code, which
+ * the batch path treats like any other model failure. Racing — not merely
+ * aborting — is what releases the pass slot even when the implementation
+ * ignores the signal.
+ */
+async function callModelWithinDeadline(
+  deps: EngineDeps,
+  prompt: { system: string; user: string },
+  timeoutMs: number,
+): Promise<string> {
+  const controller = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  const deadline = new Promise<never>((_resolve, reject) => {
+    timer = setTimeout(() => {
+      controller.abort();
+      reject(
+        Object.assign(new Error("the model call exceeded its deadline"), {
+          errorCode: "LLM_TIMEOUT",
+        }),
+      );
+    }, timeoutMs);
+    timer.unref();
+  });
+  // The async wrapper turns a synchronous throw into a rejection so the
+  // deadline below is always cleared and the timer never outlives the call.
+  const call = (async () => deps.model({ ...prompt, signal: controller.signal }))();
+  try {
+    return await Promise.race([call, deadline]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
+/**
  * One extraction pass over one watched session.
  *
  * - The read starts {@link WATERMARK_OVERLAP_MS} before the row's watermark
@@ -130,6 +191,7 @@ export async function runExtractionCycle(
 ): Promise<ExtractionCycleResult> {
   const maxBatches = options.maxBatches ?? MAX_EXTRACTION_BATCHES;
   const limit = options.messageLimit ?? MESSAGE_PAGE_LIMIT;
+  const modelTimeoutMs = options.modelTimeoutMs ?? DEFAULT_MODEL_TIMEOUT_MS;
   const previousIds = session.watermarkIds ?? [];
   let issuesAdded = 0;
   let merged = 0;
@@ -165,7 +227,10 @@ export async function runExtractionCycle(
       batches += 1;
       try {
         const prompt = buildExtractionPrompt({ messages: batch, openIssues });
-        const raw = await deps.model(prompt);
+        const raw =
+          modelTimeoutMs > 0
+            ? await callModelWithinDeadline(deps, prompt, modelTimeoutMs)
+            : await deps.model(prompt);
         const parsed = parseExtractionOutput(raw, batch);
         if (parsed === null) throw new Error("invalid model output");
         const outcome = mergeExtraction({ output: parsed, openIssues });
@@ -290,19 +355,25 @@ export async function runSettleCycle(
   let closed = 0;
   let stalled = 0;
   for (const update of updates) {
+    // Every settle write carries `expectedStatus: "open"`: the candidate read
+    // happened before this write, so an issue the operator already moved
+    // (done, archived, or reopened elsewhere) makes the write a no-op instead
+    // of overwriting that decision. A no-op is not an error.
     if (update.status === "done") {
-      await deps.store.setIssueStatus(update.issueId, "done", {
+      const applied = await deps.store.setIssueStatus(update.issueId, "done", {
         autoDone: true,
         followUp: update.followUp,
         followUpAt: update.followUpAt,
+        expectedStatus: "open",
       });
-      closed += 1;
+      if (applied) closed += 1;
     } else if (update.status === "stalled") {
-      await deps.store.setIssueStatus(update.issueId, "stalled", {
+      const applied = await deps.store.setIssueStatus(update.issueId, "stalled", {
         autoDone: false,
         followUp: update.followUp,
+        expectedStatus: "open",
       });
-      stalled += 1;
+      if (applied) stalled += 1;
     } else {
       // The follow-up flag feeds the panel, so a refreshed reply moment must
       // survive the pass. The row is already open, so the host keeps its
@@ -316,6 +387,7 @@ export async function runSettleCycle(
         autoDone: false,
         followUp: update.followUp,
         followUpAt: update.followUpAt,
+        expectedStatus: "open",
       });
     }
   }
@@ -350,6 +422,8 @@ export type EngineCycleRunnerOptions = {
   prepare(input: EnginePrepareInput): Promise<EnginePassContext | null>;
   now(): number;
   log(message: string, data?: unknown): void;
+  /** Per-call model deadline forwarded to every extraction pass. */
+  modelTimeoutMs?: number;
 };
 
 export type EngineCycleRunnerState = {
@@ -368,6 +442,19 @@ export type EngineCycleRunner = {
 };
 
 /**
+ * Fair batch order for the watched pass: least recently analysed first (a
+ * never-analysed row sorts before any analysed one), ties by session id so
+ * the order is stable across ticks.
+ */
+function compareWatchedSessions(left: EngineWatchSession, right: EngineWatchSession): number {
+  const leftAt = left.lastAnalyzedAt ?? Number.NEGATIVE_INFINITY;
+  const rightAt = right.lastAnalyzedAt ?? Number.NEGATIVE_INFINITY;
+  if (leftAt !== rightAt) return leftAt < rightAt ? -1 : 1;
+  if (left.sessionId === right.sessionId) return 0;
+  return left.sessionId < right.sessionId ? -1 : 1;
+}
+
+/**
  * Serialised engine passes. Exactly one extraction runs at a time: a timer
  * tick while busy is dropped (the next tick catches up), and manual analysis
  * waits for the in-flight pass before taking the slot itself.
@@ -377,6 +464,10 @@ export function createWechatIssueCycleRunner(
 ): EngineCycleRunner {
   let extractionInFlight: Promise<void> | null = null;
   let settleBusy = false;
+  const extractionOptions: ExtractionCycleOptions | undefined =
+    options.modelTimeoutMs === undefined
+      ? undefined
+      : { modelTimeoutMs: options.modelTimeoutMs };
 
   function trackExtraction(run: Promise<unknown>): Promise<void> {
     const tracked = run
@@ -394,10 +485,17 @@ export function createWechatIssueCycleRunner(
   async function executeWatchedPass(): Promise<void> {
     const context = await options.prepare({ manual: false });
     if (!context || !context.enabled) return;
-    const watched = await context.deps.store.listWatched();
-    for (const session of watched) {
-      if (session.watched !== true) continue;
-      await runExtractionCycle(context.deps, session);
+    const watched = (await context.deps.store.listWatched()).filter(
+      (session) => session.watched === true,
+    );
+    // One tick analyses the least recently analysed WATCHED_SESSIONS_PER_PASS
+    // sessions, so a long watchlist rotates fairly within ceil(N / 3) ticks
+    // instead of starving its tail. A never-analysed row sorts first.
+    const batch = watched
+      .sort(compareWatchedSessions)
+      .slice(0, WATCHED_SESSIONS_PER_PASS);
+    for (const session of batch) {
+      await runExtractionCycle(context.deps, session, extractionOptions);
     }
   }
 
@@ -462,7 +560,7 @@ export function createWechatIssueCycleRunner(
       watermarkMs: state?.watermarkMs ?? 0,
       watermarkIds: state?.watermarkIds ?? [],
     };
-    return runExtractionCycle(context.deps, session);
+    return runExtractionCycle(context.deps, session, extractionOptions);
   }
 
   async function analyzeNow(

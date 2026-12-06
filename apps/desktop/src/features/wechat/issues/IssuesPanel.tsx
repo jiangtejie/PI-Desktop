@@ -264,6 +264,16 @@ export function IssuesPanel({
                     })}
                   </p>
                 )}
+                {/* The automatic pass records a stable failure code on the
+                    watch row; the empty state repeats it as a quiet line so a
+                    silent retry loop is visible. The alert stays reserved for
+                    IPC failures above. */}
+                {watchRow?.lastError === undefined ? null : (
+                  <p className="issues-last-error">
+                    {/* "Last analysis failed (CODE)"; the code keeps its own element. */}
+                    {t("privateDomain.issues.lastErrorLine")} (<code>{watchRow.lastError}</code>)
+                  </p>
+                )}
               </>
             )}
           </div>

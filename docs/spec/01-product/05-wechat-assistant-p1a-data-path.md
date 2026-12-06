@@ -656,7 +656,7 @@ the trust boundary:
 | `wechat.issues.list` | renderer, engine | Issues plus per-status counts for the derived account, optionally scoped to one session and a status whitelist; the list limit clamps to 1..500 |
 | `wechat.issues.watch.list` | renderer, engine | Watch rows with the stored watermark and last analysis stamps |
 | `wechat.issues.watch.set` | renderer | Watch or unwatch one conversation |
-| `wechat.issues.setStatus` | renderer, engine | Operator transitions through the renderer (`open`, `done`, `archived`); the engine supplies the settle-managed flags and `stalled` |
+| `wechat.issues.setStatus` | renderer, engine | Operator transitions through the renderer (`open`, `done`, `archived`); the engine supplies the settle-managed flags, `stalled`, and an engine-only `expectedStatus` precondition that makes a settle write a no-op when the stored status no longer matches |
 | `wechat.issues.state.get` / `state.set` | engine only | Read or write the watermark (`watermarkMs` + bounded `watermarkIds`) and the last analysis trace |
 | `wechat.issues.upsert` | engine only | Create or merge one issue and replace its evidence |
 
@@ -674,9 +674,9 @@ the trust boundary:
   channels keep answering from persisted issue state.
 - `issues.analyze` runs the engine's manual pass, not a host method; it
   fails closed while the engine is unavailable (`WECHAT_RESTARTING`).
-- `stalled` transitions, auto-done flags, follow-up stamps, and every
-  upsert stay on the Main-to-host path the engine owns; the renderer
-  cannot write them.
+- `stalled` transitions, auto-done flags, follow-up stamps, the settle
+  `expectedStatus` precondition, and every upsert stay on the Main-to-host
+  path the engine owns; the renderer cannot write them.
 - Host validation bounds every payload: issue type, status, severity,
   evidence role, analysis method, and coverage enums; title ≤ 120 and
   summary ≤ 400 characters; evidence rows ≤ 50, each with sender ≤ 100

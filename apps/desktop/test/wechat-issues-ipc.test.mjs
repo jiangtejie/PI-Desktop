@@ -233,6 +233,8 @@ test("setStatus accepts operator transitions only", async () => {
       { issueId: "i1", status: "done", autoDone: true },
       { issueId: "i1", status: "done", followUp: true },
       { issueId: "i1", status: "done", followUpAt: 1_796_000_100_000 },
+      // The engine settle precondition stays on the Main-to-host path.
+      { issueId: "i1", status: "done", expectedStatus: "open" },
       { issueId: "i1", status: "done", accountKey: "spoof" },
       { issueId: "  ", status: "done" },
       { status: "done" },

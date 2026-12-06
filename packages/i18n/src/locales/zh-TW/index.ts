@@ -198,6 +198,7 @@ export const zhTW = {
       emptyTabTitle: "暫無內容",
       emptyTabBody: "目前分類沒有待辦。",
       lastAnalyzed: "上次分析 {{time}}",
+      lastErrorLine: "上次分析失敗",
       engineOffTitle: "智慧待辦未開啟",
       engineOffBody: "請到 設定 > 微信 > 智慧待辦 中開啟。",
       errorTitle: "分析失敗",

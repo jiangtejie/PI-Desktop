@@ -105,7 +105,10 @@ function createModelCaller(
   provider: RuntimeProviderConfig,
   signal: AbortSignal,
 ): EngineDeps["model"] {
-  return async ({ system, user }) => {
+  return async ({ system, user, signal: callSignal }) => {
+    // The per-call deadline signal and the engine stop signal both abort the
+    // request; composing them keeps a stop working during a bounded call.
+    const abortSignal = callSignal ? AbortSignal.any([signal, callSignal]) : signal;
     const { text } = await completeOneShot(
       provider,
       {
@@ -115,7 +118,7 @@ function createModelCaller(
       "off",
       {
         sessionId: ENGINE_MODEL_SESSION_ID,
-        signal,
+        signal: abortSignal,
         maxOutputTokens: MAX_OUTPUT_TOKENS,
       },
     );
@@ -243,14 +246,19 @@ function createHostStore(host: WechatIssueEngineHost, accountKey: string): Engin
       );
     },
     async setIssueStatus(issueId, status, extra) {
-      await call("wechat.issues.setStatus", {
+      // `expectedStatus` is the settle precondition: the host turns the write
+      // into a no-op (`issue: null`) when the operator already changed the
+      // status, and this adapter reports that as `false`.
+      const result = await call<{ issue?: { id: string } | null }>("wechat.issues.setStatus", {
         accountKey,
         issueId,
         status,
         autoDone: extra.autoDone,
         followUp: extra.followUp,
         ...(extra.followUpAt !== undefined ? { followUpAt: extra.followUpAt } : {}),
+        ...(extra.expectedStatus ? { expectedStatus: extra.expectedStatus } : {}),
       });
+      return (result.issue ?? null) !== null;
     },
   };
 }

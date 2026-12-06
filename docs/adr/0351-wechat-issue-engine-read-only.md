@@ -55,7 +55,11 @@ and what the read-only guarantee means.
    with operator transitions only (`open`, `done`, `archived`); the
    engine-only `state.get` / `state.set` / `upsert` stay on the
    Main-to-host path. Stalled transitions, auto-done flags, follow-up
-   stamps, and every issue upsert are not renderer-writable.
+   stamps, and every issue upsert are not renderer-writable. The
+   engine's settle writes additionally carry an `expectedStatus`
+   precondition (engine-only; the renderer channel never forwards it)
+   so a transition the operator already made turns the settle write
+   into a no-op instead of being overwritten.
 5. **`@pi-desktop/agent-runtime` performs the model call.** The engine
    uses the same one-shot completion helper and provider binding as the
    assistant; the LLM extracts and proposes merges, while deterministic
@@ -87,11 +91,13 @@ and what the read-only guarantee means.
   is scoped per account hash; a moved or replaced data root starts a
   new scope rather than mixing accounts.
 - Provider outages pause the affected conversation without losing
-  progress: a failed pass keeps the watermark, records a stable error
-  stamp on the watch row for debugging, and retries on the next poll.
-  The panel's failure state covers IPC failures (refresh, watch write,
-  status write, or analyse) with its analysis action; it does not read
-  the stored extraction stamp.
+  progress: a failed pass (including a model call past its per-call
+  deadline) keeps the watermark, records a stable error stamp on the
+  watch row for debugging, and retries on the next poll. The panel's
+  alert covers IPC failures (refresh, watch write, status write, or
+  analyse) with its analysis action; the watched-empty state also
+  surfaces the stored automatic-pass `lastError` as a muted line, and
+  the alert stays reserved for IPC failures.
 - Because the switch gates manual analysis too, enabling the section is
   a prerequisite for any one-off extraction. That is the price of
   "off means zero model calls".
@@ -102,9 +108,10 @@ and what the read-only guarantee means.
 - Host-core grows one RPC family and three tables (schema v37
   migration with a v36 backup); the renderer grows one typed client
   and one panel destination.
-- Issue retention is simple by construction: archiving hides an issue
-  from the panel tabs but keeps the row, which can be reopened, and
-  evidence is trimmed to the newest 50 rows per issue on upsert.
+- Issue retention is simple by construction: archived rows are kept in
+  the table and the panel has no archived view in L1, so reopening an
+  archived row stays an RPC capability; evidence is trimmed to the
+  newest 50 rows per issue on upsert.
 - L2 automation, L3 knowledge, and L4 sending remain unapproved; this
   ADR does not pre-approve them.
 

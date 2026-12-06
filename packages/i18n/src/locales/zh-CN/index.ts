@@ -198,6 +198,7 @@ export const zhCN = {
       emptyTabTitle: "暂无内容",
       emptyTabBody: "当前分类没有待办。",
       lastAnalyzed: "上次分析 {{time}}",
+      lastErrorLine: "上次分析失败",
       engineOffTitle: "智能待办未开启",
       engineOffBody: "请到 设置 > 微信 > 智能待办 中开启。",
       errorTitle: "分析失败",

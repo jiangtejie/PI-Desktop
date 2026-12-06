@@ -121,10 +121,11 @@ CREATE INDEX wechat_issues_recent
   ON wechat_issues (account_key, updated_at DESC);
 ```
 
-Retention: archiving hides an issue from the panel tabs but keeps the row,
-which the operator can reopen; evidence is trimmed to the newest 50 rows per
-issue on upsert. Deleting a watch entry does not delete its issues by
-default; the operator may archive them from the panel.
+Retention: archived rows are kept in the table; the panel has no archived
+view in L1, so reopening an archived issue stays an RPC capability
+(`wechat.issues.setStatus` with `open`). Evidence is trimmed to the newest
+50 rows per issue on upsert. Deleting a watch entry does not delete its
+issues by default; the operator may archive them from the panel.
 
 ## 5. Contracts
 
@@ -171,7 +172,7 @@ New family `wechat.issues.*` (host-core owns the tables):
 | `wechat.issues.watch.list` | renderer, engine | Watched sessions for the account |
 | `wechat.issues.watch.set` | renderer | Watch / unwatch one conversation |
 | `wechat.issues.list` | renderer, engine | Issues by account, optional session and status filter, plus counts |
-| `wechat.issues.setStatus` | renderer, engine | Operator transitions (done / reopen / archive); the engine supplies the settle flags |
+| `wechat.issues.setStatus` | renderer, engine | Operator transitions (done / reopen / archive); the engine supplies the settle flags and, for settle writes, the engine-only `expectedStatus` precondition the renderer channel never forwards |
 | `wechat.issues.state.get` / `set` | engine only | Watermarks and analysis stamps |
 | `wechat.issues.upsert` | engine only | Issue create/merge with evidence |
 
@@ -197,7 +198,7 @@ the new account key after an account replacement without a restart; there
 is no separate stop control.
 
 ```
-poll (60s) ─▶ for each watched session with new rows:
+poll (60s) ─▶ the 3 least recently analysed watched sessions:
               read since (watermark - 5min, ≤200)
               ─▶ LLM extract (open issues appendix + rules config)
               ─▶ merge/dedupe ─▶ upsert issues + evidence
@@ -209,11 +210,16 @@ manual ─▶ "Analyse now" runs the same extraction path once for the open
           with WECHAT_UNSUPPORTED and no model call or issue read happens
 ```
 
-- **Batching**: one session per pass, global concurrency 1, at most 3 LLM
-  batches per cycle; messages split by ≥15-minute gaps, ≤200 rows per batch;
-  leftover rows continue next cycle. A batch failure runs the keyword
-  fallback exactly once, records the stable code on the session stamp, and
-  does not advance the watermark, so the next poll retries; L1 has no
+- **Batching**: global concurrency 1 — the serialized extraction pass runs
+  at most one session at a time. One 60 s tick analyses at most three
+  watched sessions (`WATCHED_SESSIONS_PER_PASS = 3`), least recently
+  analysed first with a never-analysed row ahead of any analysed one and
+  ties by session id, so a watchlist of N conversations is covered fairly
+  within ceil(N / 3) minutes. Within one session at most 3 LLM batches per
+  cycle; messages split by ≥15-minute gaps, ≤200 rows per batch; leftover
+  rows continue next cycle. A batch failure runs the keyword fallback
+  exactly once, records the stable code on the session stamp, and does not
+  advance the watermark, so the next poll retries; L1 has no
   consecutive-failure circuit breaker.
 - **Prompt**: system prompt describes a private-domain issue extractor and
   returns strict JSON: `issues[] { type, title, summary, customers,
@@ -243,7 +249,11 @@ manual ─▶ "Analyse now" runs the same extraction path once for the open
   the same provider binding used by the assistant (an explicit automation
   model from settings, or the default chat model). Thinking is off, the
   output is bounded (2048 tokens), and the strict JSON contract bounds the
-  payload. Usage is recorded through the existing accounting path.
+  payload. Usage is recorded through the existing accounting path. Every
+  call runs under a per-call deadline (120 s by default, injected in
+  tests); when it expires the request is aborted and the batch fails with
+  the stable `LLM_TIMEOUT` code through the normal fallback path, so a hung
+  provider never wedges the pass slot.
 - **Clocks and tests**: the engine takes injected `now`, data reader, model
   client, and store client, so orchestration and every rule are unit
   testable without a provider, network, or real account.
@@ -256,14 +266,17 @@ open ──operator done──▶ done(manual)
 open ──silence 72h after reply──▶ done(auto)
 open ──anchor >14d, no reply──▶ stalled
 open [doubt] ──operator "Not an issue"──▶ archived
-done/stalled/archived ──operator reopen──▶ open (reopen_count++)
+done/stalled ──operator reopen──▶ open (reopen_count++)
+archived ──RPC reopen──▶ open (reopen_count++)
 ```
 
 Counts: 待办 = `open` including `doubt`; 已办 = `done`; 异常 = `stalled`.
 Archived issues are not counted. A doubt issue is already `open`; the panel
 offers Mark done and "Not an issue" for it — there is no separate confirm
-step that clears the flag. A failed analysis or action is shown as a
-stable-code status line in the panel, never as an issue.
+step that clears the flag. Archived rows keep no panel view in L1, so
+reopening an archived issue stays an RPC capability; done and stalled
+issues keep their Reopen action in the panel. A failed analysis or action
+is shown as a stable-code status line in the panel, never as an issue.
 
 ## 8. UI
 
@@ -297,10 +310,11 @@ stable-code status line in the panel, never as an issue.
 - **Empty and error states**: not watched (explain + watch action), watched
   but nothing yet (last analysed time), engine off (explain the global
   switch), IPC failure (refresh, watch write, status write, or analyse — a
-  stable-code notice; the panel's Analyse now action stays available in the
-  conversation scope). The extraction stamp a failed pass records on the
-  watch row (`lastError` / `lastCoverage`) is diagnostic and the panel does
-  not read it.
+  stable-code alert; the panel's Analyse now action stays available in the
+  conversation scope). In the watched-empty state the panel also surfaces
+  the stored automatic-pass failure stamp as a muted line, "Last analysis
+  failed (`LLM_TIMEOUT`)"; the alert stays reserved for IPC failures and
+  `lastCoverage` remains diagnostic and is not shown.
 - All copy goes through the nine locale catalogs; new keys cover tabs,
   actions, empty/error states, type labels, and accessibility labels.
 
@@ -464,3 +478,23 @@ the reviewed draft. This section records the sync points:
   2048-token output cap; no explicit temperature is set, so "deterministic
   parameters" means the strict JSON contract and the bounded output, not a
   temperature floor.
+- **Settle never overwrites an operator transition.** Every settle write
+  carries `expectedStatus: "open"`; the host applies the transition only
+  while the row still holds that status and returns `{ issue: null }`
+  otherwise, which the engine treats as "the operator already changed it"
+  — a no-op, not an error. The renderer `setStatus` channel never forwards
+  `expectedStatus`, so operator transitions stay unconditional.
+- **Per-call model deadline.** Each model call races a 120 s deadline (an
+  injectable option in tests); expiry aborts the request and fails the
+  batch with `LLM_TIMEOUT` through the normal fallback path, so the
+  serialized pass slot is always released.
+- **Per-tick session budget.** The watched pass analyses at most three
+  sessions per tick, least recently analysed first, instead of every
+  watched session in one tick. The shipped order and cap are
+  `WATCHED_SESSIONS_PER_PASS` in `cycle.ts`.
+- **Failure stamp surfaced.** The watched-empty state renders the stored
+  `lastError` as a muted line; the alert remains reserved for IPC
+  failures.
+- **Archived reopen.** The panel has no archived view in L1, so archived
+  rows are kept in the table and reopening one stays an RPC capability;
+  the panel's Reopen action covers done and stalled issues.

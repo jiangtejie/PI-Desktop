@@ -619,11 +619,18 @@ impl Database {
         id: &str,
         status: &str,
     ) -> Result<Option<IssueRecord>> {
-        self.wechat_issue_set_status_with_flags(account, id, status, None, None, None)
+        self.wechat_issue_set_status_with_flags(account, id, status, None, None, None, None)
     }
 
     /// Status transition plus the settle-managed flags the engine supplies.
     /// Only the provided flags are written; omitted ones keep their value.
+    ///
+    /// `expected_status` is the engine settle precondition: the write applies
+    /// only while the row still holds that status, so a transition the
+    /// operator already made (or any concurrent change) turns the engine's
+    /// settle write into a no-op instead of overwriting it. `None` keeps the
+    /// operator contract unconditional.
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn wechat_issue_set_status_with_flags(
         &self,
         account: &str,
@@ -632,6 +639,7 @@ impl Database {
         auto_done: Option<bool>,
         follow_up: Option<bool>,
         follow_up_at: Option<i64>,
+        expected_status: Option<&str>,
     ) -> Result<Option<IssueRecord>> {
         let now = now_ms();
         let changed = self.conn.execute(
@@ -647,7 +655,7 @@ impl Database {
                END,
                status = ?3,
                updated_at = ?7
-             WHERE id = ?1 AND account_key = ?2",
+             WHERE id = ?1 AND account_key = ?2 AND (?8 IS NULL OR status = ?8)",
             params![
                 id,
                 account,
@@ -655,7 +663,8 @@ impl Database {
                 auto_done.map(|value| value as i64),
                 follow_up.map(|value| value as i64),
                 follow_up_at,
-                now
+                now,
+                expected_status
             ],
         )?;
         if changed == 0 {
@@ -854,7 +863,7 @@ mod tests {
             .wechat_issue_upsert("acct", new_issue("srv:20", 1_796_000_200_000))
             .unwrap();
         let done = db
-            .wechat_issue_set_status_with_flags("acct", &first.id, "done", None, None, None)
+            .wechat_issue_set_status_with_flags("acct", &first.id, "done", None, None, None, None)
             .unwrap()
             .expect("row");
         assert_eq!(done.status, "done");

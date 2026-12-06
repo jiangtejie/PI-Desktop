@@ -198,6 +198,7 @@ export const de = {
       emptyTabTitle: "Hier ist nichts",
       emptyTabBody: "In diesem Tab gibt es keine Aufgaben.",
       lastAnalyzed: "Zuletzt analysiert {{time}}",
+      lastErrorLine: "Die letzte Analyse ist fehlgeschlagen",
       engineOffTitle: "Intelligente Aufgaben sind aus",
       engineOffBody: "Aktivieren Sie sie unter Einstellungen > WeChat > Intelligente Aufgaben.",
       errorTitle: "Analyse fehlgeschlagen",

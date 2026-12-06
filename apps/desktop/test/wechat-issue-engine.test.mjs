@@ -109,6 +109,7 @@ function fakeStore(init = {}) {
     },
     async setIssueStatus(issueId, status, extra) {
       store.statusUpdates.push({ issueId, status, ...extra });
+      return true;
     },
   };
   return store;
@@ -438,9 +439,112 @@ test("settle persists a refreshed follow-up moment and skips unchanged rows", as
     assert.deepEqual(result, { closed: 0, stalled: 0 });
     assert.deepEqual(
       store.statusUpdates,
-      [{ issueId: "changed", status: "open", autoDone: false, followUp: true, followUpAt: T0 + HOUR }],
+      [{ issueId: "changed", status: "open", autoDone: false, followUp: true, followUpAt: T0 + HOUR, expectedStatus: "open" }],
       "only the refreshed follow-up is written; the unchanged row costs no write",
     );
+  });
+});
+
+test("settle writes carry the open precondition and a no-op is not an error", async () => {
+  await withEngineModules(async ({ runSettleCycle }) => {
+    const store = fakeStore({
+      settleCandidates: [
+        { id: "i1", sessionId: "s1", status: "open", anchorAt: T0, customers: ["Li"], followUp: false, autoDone: false },
+        { id: "i2", sessionId: "s2", status: "open", anchorAt: T0, customers: ["Wang"], followUp: false, autoDone: false },
+      ],
+    });
+    // The operator already moved i1 between the candidate read and the write,
+    // so the host turns that guarded write into a no-op (resolves false).
+    store.setIssueStatus = async (issueId, status, extra) => {
+      store.statusUpdates.push({ issueId, status, ...extra });
+      return issueId !== "i1";
+    };
+    const result = await runSettleCycle(
+      depsFor(store, { read: async () => ({ messages: [], truncated: false }), now: () => T0 + 15 * DAY }),
+    );
+    assert.deepEqual(result, { closed: 0, stalled: 1 }, "only the applied transition is counted");
+    assert.deepEqual(
+      store.statusUpdates.map((update) => [update.issueId, update.expectedStatus]),
+      [["i1", "open"], ["i2", "open"]],
+      "every settle write expects the row to still be open",
+    );
+  });
+});
+
+test("a model call past its deadline fails the batch with LLM_TIMEOUT and frees the slot", async () => {
+  await withEngineModules(async ({ createWechatIssueCycleRunner }) => {
+    const store = fakeStore({
+      watched: [{ sessionId: "s1", sessionTitle: "S", watched: true, watermarkMs: 0 }],
+    });
+    const logs = [];
+    let modelCalls = 0;
+    const runner = createWechatIssueCycleRunner({
+      prepare: async () => ({
+        enabled: true,
+        thresholds: { autoCloseHours: 72, stalledDays: 14 },
+        deps: depsFor(store, {
+          read: async () => ({ messages: [msg("a", "Li", false, T0, "有尺码表吗")], truncated: false }),
+          // A provider that never answers and ignores the abort signal.
+          model: () => {
+            modelCalls += 1;
+            return new Promise(() => {});
+          },
+          log: (message, data) => logs.push([message, data]),
+        }),
+      }),
+      now: () => T0,
+      log: () => undefined,
+      modelTimeoutMs: 20,
+    });
+    await runner.runWatchedPass();
+    assert.equal(modelCalls, 1, "the pass reached the model once");
+    assert.equal(store.state.lastError, "LLM_TIMEOUT", "the deadline stamps a stable code");
+    assert.equal(store.state.watermarkMs, 0, "the timed-out batch keeps the watermark");
+    assert.equal(store.upserts.length, 1, "the rule fallback still runs on the batch");
+    assert.equal(store.upserts[0].draft.doubt, true, "the fallback draft is the doubtful rule hit");
+    assert.ok(
+      logs.some(([message, data]) => /batch failed/.test(message) && data === "LLM_TIMEOUT"),
+      "the deadline failure is logged with its stable code",
+    );
+    assert.equal(runner.getState().extractionBusy, false, "the in-flight slot is released");
+    // A follow-up tick takes the slot again instead of staying wedged.
+    await runner.runWatchedPass();
+    assert.equal(modelCalls, 2, "the next tick runs a fresh pass");
+  });
+});
+
+test("a watched pass analyses the three least recently analysed sessions per tick", async () => {
+  await withEngineModules(async ({ createWechatIssueCycleRunner }) => {
+    const watched = [
+      { sessionId: "s1", sessionTitle: "S1", watched: true, watermarkMs: 0, lastAnalyzedAt: T0 - 10 * MINUTE },
+      { sessionId: "s2", sessionTitle: "S2", watched: true, watermarkMs: 0, lastAnalyzedAt: T0 - 50 * MINUTE },
+      { sessionId: "s3", sessionTitle: "S3", watched: true, watermarkMs: 0, lastAnalyzedAt: T0 - 30 * MINUTE },
+      { sessionId: "s4", sessionTitle: "S4", watched: true, watermarkMs: 0, lastAnalyzedAt: T0 - 5 * MINUTE },
+      { sessionId: "s5", sessionTitle: "S5", watched: true, watermarkMs: 0 },
+    ];
+    const store = fakeStore({ watched });
+    const reads = [];
+    const runner = createWechatIssueCycleRunner({
+      prepare: async () => ({
+        enabled: true,
+        thresholds: { autoCloseHours: 72, stalledDays: 14 },
+        deps: depsFor(store, {
+          read: async (sessionId) => {
+            reads.push(sessionId);
+            return { messages: [], truncated: false };
+          },
+        }),
+      }),
+      now: () => T0,
+      log: () => undefined,
+    });
+    await runner.runWatchedPass();
+    assert.deepEqual(
+      reads,
+      ["s5", "s2", "s3"],
+      "the never-analysed row goes first, then the oldest analysis moments; the rest wait for later ticks",
+    );
+    assert.equal(store.listWatchedCalls, 1);
   });
 });
 
@@ -564,4 +668,8 @@ test("the wiring reads open issues only and stamps an unavailable model without 
   assert.match(source, /statuses: \["open"\]/);
   assert.doesNotMatch(source, /wechat\.issues\.watch\.set/);
   assert.doesNotMatch(source, /"archived"/);
+  // The settle precondition rides the engine-only store adapter, and the
+  // per-call deadline composes with the engine stop signal.
+  assert.match(source, /expectedStatus/);
+  assert.match(source, /AbortSignal\.any\(\[signal, callSignal\]\)/);
 });

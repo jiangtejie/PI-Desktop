@@ -5,6 +5,10 @@
 //! methods (`watch.*`, `list`, `setStatus`) are proxied by Main, which derives
 //! `accountKey` from the connection record. The renderer never supplies it, so
 //! every handler validates the key before touching the store.
+//!
+//! `setStatus` also accepts the engine-only `expectedStatus` precondition (the
+//! settle pass requires `open`); the renderer channel never forwards it, so
+//! operator transitions stay unconditional.
 
 use serde_json::{json, Value};
 
@@ -261,6 +265,12 @@ pub fn handle(st: &AppState, method: &str, params: Value) -> Result<Value, JsonR
             if follow_up_at.is_some_and(|value| value < 0) {
                 return Err(invalid("followUpAt must be an epoch timestamp"));
             }
+            // Engine settle precondition: the transition applies only while
+            // the row still holds `expectedStatus`, so a status the operator
+            // already changed turns the engine write into a no-op. The
+            // renderer channel never forwards this field, leaving operator
+            // transitions unconditional.
+            let expected_status = optional_enum(&params, "expectedStatus", &ISSUE_STATUSES)?;
             let issue = st
                 .db
                 .wechat_issue_set_status_with_flags(
@@ -270,6 +280,7 @@ pub fn handle(st: &AppState, method: &str, params: Value) -> Result<Value, JsonR
                     auto_done,
                     follow_up,
                     follow_up_at,
+                    expected_status,
                 )
                 .map_err(internal)?;
             Ok(json!({ "issue": issue }))
@@ -612,6 +623,74 @@ mod tests {
     }
 
     #[test]
+    fn expected_status_turns_a_settle_write_into_a_no_op() {
+        let (_dir, st) = test_state();
+        let created = handle(&st, "wechat.issues.upsert", upsert_params("acct", "s1")).unwrap();
+        let issue_id = created["issue"]["id"].as_str().unwrap().to_string();
+
+        // The operator closes the issue before the settle pass runs.
+        let done = handle(
+            &st,
+            "wechat.issues.setStatus",
+            json!({ "accountKey": "acct", "issueId": issue_id, "status": "done" }),
+        )
+        .unwrap();
+        let resolved = done["issue"]["resolvedAt"]
+            .as_i64()
+            .expect("resolved stamp");
+
+        // A settle write that still expects an open row must not overwrite the
+        // operator's transition: it is a no-op, not an error.
+        let guarded = handle(
+            &st,
+            "wechat.issues.setStatus",
+            json!({
+                "accountKey": "acct", "issueId": issue_id, "status": "stalled",
+                "autoDone": true, "followUp": true, "expectedStatus": "open"
+            }),
+        )
+        .unwrap();
+        assert_eq!(
+            guarded,
+            json!({ "issue": null }),
+            "the guard finds no open row"
+        );
+        let listed = handle(&st, "wechat.issues.list", json!({ "accountKey": "acct" })).unwrap();
+        let row = &listed["issues"][0];
+        assert_eq!(
+            row["status"], "done",
+            "the operator status survives the settle write"
+        );
+        assert_eq!(
+            row["resolvedAt"],
+            json!(resolved),
+            "the resolved stamp is unchanged"
+        );
+        assert_eq!(row["reopenCount"], 0, "no reopen is counted");
+        assert_eq!(row["autoDone"], false);
+        assert_eq!(row["followUp"], false);
+
+        // A matching precondition still applies, and an operator write stays
+        // unconditional regardless of the stored status.
+        let matching = handle(
+            &st,
+            "wechat.issues.setStatus",
+            json!({ "accountKey": "acct", "issueId": issue_id, "status": "done", "autoDone": true, "expectedStatus": "done" }),
+        )
+        .unwrap();
+        assert_eq!(matching["issue"]["status"], "done");
+        assert_eq!(matching["issue"]["autoDone"], true);
+        let reopened = handle(
+            &st,
+            "wechat.issues.setStatus",
+            json!({ "accountKey": "acct", "issueId": issue_id, "status": "open" }),
+        )
+        .unwrap();
+        assert_eq!(reopened["issue"]["status"], "open");
+        assert_eq!(reopened["issue"]["reopenCount"], 1);
+    }
+
+    #[test]
     fn list_filters_scopes_and_clamps() {
         let (_dir, st) = test_state();
         let first = handle(&st, "wechat.issues.upsert", upsert_params("acct", "s1")).unwrap();
@@ -706,6 +785,11 @@ mod tests {
                 "unknown status transition",
                 "wechat.issues.setStatus",
                 json!({ "accountKey": "acct", "issueId": "i1", "status": "pending" }),
+            ),
+            (
+                "unknown expected status",
+                "wechat.issues.setStatus",
+                json!({ "accountKey": "acct", "issueId": "i1", "status": "done", "expectedStatus": "pending" }),
             ),
             (
                 "missing watermark ids",

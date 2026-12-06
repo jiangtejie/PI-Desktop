@@ -1652,7 +1652,7 @@ CREATE INDEX wechat_issues_recent
   `watermark_ids` (the seen ids at that moment, recent 200), so a 5-minute
   overlap re-read never re-processes a message. `last_*` columns keep the
   most recent analysis trace: `last_error` holds a stable failure code
-  (`LLM_FAILED`, `ANALYSIS_FAILED`, `MODEL_UNAVAILABLE`) and
+  (`LLM_FAILED`, `LLM_TIMEOUT`, `ANALYSIS_FAILED`, `MODEL_UNAVAILABLE`) and
   `last_coverage` holds `truncated` when the read window could not promise
   completeness — never message bodies. A state write for an unlisted
   conversation inserts `watched = 0`; only the watch-set path changes who
@@ -1662,12 +1662,17 @@ CREATE INDEX wechat_issues_recent
   stamp `resolved_at` for `done`/`stalled` — the renderer can send only
   `open`, `done`, and `archived`, so `stalled` is engine-driven — leave it
   untouched for `archived`, and clear it while bumping `reopen_count`
-  exactly once when a closed issue returns to `open`.
+  exactly once when a closed issue returns to `open`. The engine's settle
+  writes carry an engine-only `expectedStatus` precondition: when the
+  stored status no longer matches it, the write is a no-op instead of
+  overwriting an operator transition.
 - `wechat_issue_evidence` keeps the ordered anchors an issue cites with the
   sender and a bounded snippet, so the panel needs no extra message read.
-- Retention: archiving hides an issue from the panel tabs but keeps the
-  row, which can be reopened; evidence is trimmed to the newest 50 rows per
-  issue on every upsert. Deleting a watch entry leaves its issues in place.
+- Retention: archived rows are kept in the table; the panel has no archived
+  view in L1, so reopening an archived issue stays an RPC capability
+  (`wechat.issues.setStatus` with `open`); evidence is trimmed to the newest
+  50 rows per issue on every upsert. Deleting a watch entry leaves its
+  issues in place.
 - The renderer reads this state only through the `wechat.issues.list` /
   `watch.*` / `setStatus` RPC methods; `state.*` and `upsert` are
   engine-only (see [P1-A data path](../01-product/05-wechat-assistant-p1a-data-path.md) §12).
@@ -1989,7 +1994,8 @@ destructive migration or a second settings store.
   pruned, or cascade-deleted with their session.
 - wechat_issue_evidence: trimmed to the newest 50 rows per issue on every
   upsert; issues themselves are kept, and archiving only hides them from
-  the panel tabs (reopenable, § 4.15).
+  the panel tabs — there is no archived view in L1, so reopening an
+  archived row stays an RPC capability (§ 4.15).
 - transcript files: user data, never pruned or swept — removed only with
   their session (delete or scheduled-run cleanup). Orphan files (session row
   gone, file present) are preserved, not garbage-collected: the file is the
