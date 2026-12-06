@@ -2,15 +2,25 @@
  * Polling binding for the WeChat smart-issue client.
  *
  * One hook instance per connection: the mount effect resets the snapshot,
- * fetches once, and polls every `refreshMs` (60 s by default). A monotonic
- * generation counter drops every answer a newer refresh, a connection
- * switch, or unmount superseded, and the cleanup clears the interval and
- * invalidates the generation, so a late reply from a previous connection
- * can never overwrite the live rows.
+ * fetches once, and polls every `refreshMs` (60 s by default). Every request
+ * takes a token from the shared request gate (see
+ * `wechat-issues-request-gate`), and every continuation writes only while its
+ * token is still current, so a slow answer can never overwrite a newer one.
+ * The cleanup clears the interval and cancels the gate, so a late reply from a
+ * previous connection can never touch the live account's state.
+ *
+ * `analyze` owns the `analyzing` flag end to end: it raises the flag, and its
+ * own completion lowers it — the polling refresh never writes the flag, so a
+ * tick landing mid-analysis cannot flicker it. A failed analysis records its
+ * error code only while its token is still current, so a connection switch
+ * cannot stamp the old account's failure onto the new account's state.
+ * `setWatch` / `setStatus` record their failure code and resolve, so a caller
+ * is never left with an unhandled rejection.
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { WechatIssue, WechatIssueCounts, WechatWatchSession } from "@pi-desktop/shared";
 import { readWechatErrorCode } from "../wechat-api";
+import { createRequestGate } from "./wechat-issues-request-gate";
 import { wechatIssuesApi, type WechatIssuesApi } from "./wechat-issues-api";
 
 export type WechatIssuesState = {
@@ -27,24 +37,32 @@ const EMPTY: WechatIssuesState = { sessions: [], issues: [], counts: null, loadi
 export function useWechatIssues(options: { connectionKey: string; refreshMs?: number; api?: WechatIssuesApi }) {
   const { connectionKey, refreshMs, api = wechatIssuesApi } = options;
   const [state, setState] = useState<WechatIssuesState>(EMPTY);
-  const generation = useRef(0);
+  const [gate] = useState(createRequestGate);
   const alive = useRef(false);
+  const analysisSeq = useRef(0);
 
   const refresh = useCallback(async () => {
     // A refresh started before mount or after unmount has no state to write.
     if (!alive.current) return;
-    const run = generation.current + 1;
-    generation.current = run;
+    const token = gate.begin();
     setState((prev) => ({ ...prev, loading: true }));
     try {
       const [list, watch] = await Promise.all([api.list({}), api.watchList()]);
-      if (!alive.current || generation.current !== run) return;
-      setState({ sessions: watch.sessions, issues: list.issues, counts: list.counts, loading: false, analyzing: false, errorCode: null });
+      if (!alive.current || !gate.isCurrent(token)) return;
+      // Never touches `analyzing`: that flag belongs to `analyze` alone.
+      setState((prev) => ({
+        ...prev,
+        sessions: watch.sessions,
+        issues: list.issues,
+        counts: list.counts,
+        loading: false,
+        errorCode: null,
+      }));
     } catch (error) {
-      if (!alive.current || generation.current !== run) return;
-      setState((prev) => ({ ...prev, loading: false, analyzing: false, errorCode: readWechatErrorCode(error) }));
+      if (!alive.current || !gate.isCurrent(token)) return;
+      setState((prev) => ({ ...prev, loading: false, errorCode: readWechatErrorCode(error) }));
     }
-  }, [api]);
+  }, [api, gate]);
 
   useEffect(() => {
     alive.current = true;
@@ -54,28 +72,47 @@ export function useWechatIssues(options: { connectionKey: string; refreshMs?: nu
     return () => {
       clearInterval(handle);
       alive.current = false;
-      generation.current += 1;
+      gate.cancel();
     };
-  }, [connectionKey, refresh, refreshMs]);
+  }, [connectionKey, gate, refresh, refreshMs]);
 
   const analyze = useCallback(async (sessionId: string, sessionTitle: string) => {
+    if (!alive.current) return;
+    const token = gate.begin();
+    const analysis = analysisSeq.current + 1;
+    analysisSeq.current = analysis;
     setState((prev) => ({ ...prev, analyzing: true }));
     try {
       await api.analyze({ sessionId, sessionTitle });
       await refresh();
     } catch (error) {
-      if (!alive.current) return;
-      setState((prev) => ({ ...prev, analyzing: false, errorCode: readWechatErrorCode(error) }));
+      if (alive.current && gate.isCurrent(token)) {
+        setState((prev) => ({ ...prev, errorCode: readWechatErrorCode(error) }));
+      }
+    } finally {
+      if (alive.current && analysisSeq.current === analysis) {
+        setState((prev) => ({ ...prev, analyzing: false }));
+      }
     }
-  }, [api, refresh]);
+  }, [api, gate, refresh]);
 
   const setWatch = useCallback(async (sessionId: string, sessionTitle: string, watched: boolean) => {
-    await api.setWatch({ sessionId, sessionTitle, watched });
+    try {
+      await api.setWatch({ sessionId, sessionTitle, watched });
+    } catch (error) {
+      if (alive.current) setState((prev) => ({ ...prev, errorCode: readWechatErrorCode(error) }));
+      return;
+    }
     await refresh();
   }, [api, refresh]);
 
   const setStatus = useCallback(async (issueId: string, status: "open" | "done" | "archived") => {
-    await api.setStatus({ issueId, status });
+    try {
+      await api.setStatus({ issueId, status });
+    } catch (error) {
+      if (alive.current) setState((prev) => ({ ...prev, errorCode: readWechatErrorCode(error) }));
+      return;
+    }
     await refresh();
   }, [api, refresh]);
 
