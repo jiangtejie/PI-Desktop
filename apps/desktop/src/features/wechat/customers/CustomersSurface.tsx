@@ -34,7 +34,7 @@ import { useWechatConnectionFlow } from "../use-wechat-connection-flow";
 import type { WechatConnectionFlowState } from "../wechat-connection-flow";
 import { WechatCoverageNotice } from "../conversations/WechatCoverageNotice";
 import { useSettingsCloseRefresh } from "../conversations/use-settings-close-refresh";
-import { ContactAvatar, ContactDetail } from "./ContactDetail";
+import { ContactDetail, ContactListAvatar } from "./ContactDetail";
 import type { ContactsState } from "./contacts-controller";
 import { buildContactSections } from "./contact-sections";
 import { useWechatContacts } from "./use-wechat-contacts";
@@ -222,7 +222,7 @@ export function CustomersView({
                         }
                         onClick={() => onSelectContact(contact.id)}
                       >
-                        <ContactAvatar contact={contact} />
+                        <ContactListAvatar contact={contact} />
                         <span className="customers-row-body">
                           <span className="customers-row-title">{contact.displayName}</span>
                           <span className="customers-row-meta">{contactMeta(contact)}</span>

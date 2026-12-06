@@ -146,7 +146,11 @@ Data:
   `head_image` buffer by username. The service returns a bounded data URL
   with an allowed image MIME, or `null`; it never returns a path, a remote
   URL, or a page failure. The renderer re-checks the payload and falls back
-  to a monogram.
+  to a monogram. List rows arm their read only when they approach the
+  viewport (one shared `IntersectionObserver`, 160px margin) and share a
+  four-slot queue plus an in-flight/cache map, so a long directory never
+  bursts the avatar database. The Customers surface reserves the product
+  titlebar height like Conversations.
 
 UI:
 

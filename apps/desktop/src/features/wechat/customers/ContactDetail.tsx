@@ -2,6 +2,7 @@ import { useTranslation } from "react-i18next";
 import type { WechatContactAvatar, WechatContactSummary } from "@pi-desktop/shared";
 import { conversationInitial } from "../conversations/conversation-initial";
 import { useContactAvatar } from "./use-contact-avatar";
+import { useVisibleOnce } from "./use-visible-once";
 
 const KIND_KEYS: Record<string, string> = {
   direct: "privateDomain.conversations.direct",
@@ -13,13 +14,16 @@ export function ContactAvatar({
   contact,
   size = "sm",
   avatar,
+  nodeRef,
 }: {
   contact: WechatContactSummary;
   size?: "sm" | "lg";
   avatar?: WechatContactAvatar | null;
+  nodeRef?: (node: HTMLSpanElement | null) => void;
 }) {
   return (
     <span
+      ref={nodeRef}
       className={`contact-avatar contact-avatar-${size}`}
       aria-hidden={avatar ? undefined : true}
     >
@@ -30,6 +34,16 @@ export function ContactAvatar({
       )}
     </span>
   );
+}
+
+/**
+ * A list-row avatar: it observes the row's proximity and only then asks for
+ * the local image, so a 500-row directory does not issue 500 reads at mount.
+ */
+export function ContactListAvatar({ contact }: { contact: WechatContactSummary }) {
+  const visible = useVisibleOnce();
+  const avatar = useContactAvatar(visible.armed ? contact.username : null);
+  return <ContactAvatar contact={contact} avatar={avatar} nodeRef={visible.ref} />;
 }
 
 /**

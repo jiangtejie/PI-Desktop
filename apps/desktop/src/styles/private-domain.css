@@ -381,6 +381,9 @@
   display: flex;
   flex: 1;
   min-height: 0;
+  /* The product titlebar is an absolutely positioned drag band; without the
+     reserve the page heading and detail avatar paint underneath it. */
+  padding-top: var(--ds-toolbar-height);
   flex-direction: column;
   overflow: hidden;
   background: var(--ds-bg-primary);

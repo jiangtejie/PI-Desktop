@@ -27,6 +27,50 @@ export function isRenderableContactAvatar(
 }
 
 const cache = new Map<string, WechatContactAvatar | null>();
+const inFlight = new Map<string, Promise<WechatContactAvatar | null>>();
+const pending: Array<() => void> = [];
+let activeLoads = 0;
+
+/** At most four avatar reads at once; a directory scroll cannot flood the DB. */
+function runLimited<T>(task: () => Promise<T>): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const run = () => {
+      activeLoads += 1;
+      task()
+        .then(resolve, reject)
+        .finally(() => {
+          activeLoads -= 1;
+          pending.shift()?.();
+        });
+    };
+    if (activeLoads < 4) run();
+    else pending.push(run);
+  });
+}
+
+function loadAvatar(
+  username: string,
+  api: WechatDataApi,
+): Promise<WechatContactAvatar | null> {
+  if (cache.has(username)) return Promise.resolve(cache.get(username) ?? null);
+  const existing = inFlight.get(username);
+  if (existing) return existing;
+  const promise = runLimited(() => api.contactAvatar({ username }))
+    .then((avatar) => {
+      const safe = isRenderableContactAvatar(avatar) ? avatar : null;
+      cache.set(username, safe);
+      return safe;
+    })
+    .catch(() => {
+      cache.set(username, null);
+      return null;
+    })
+    .finally(() => {
+      inFlight.delete(username);
+    });
+  inFlight.set(username, promise);
+  return promise;
+}
 
 /**
  * The selected contact's local avatar, cached for the renderer session.
@@ -56,17 +100,9 @@ export function useContactAvatar(
     }
     let active = true;
     setState({ key: username, avatar: null });
-    void api
-      .contactAvatar({ username })
-      .then((avatar) => {
-        const safe = isRenderableContactAvatar(avatar) ? avatar : null;
-        cache.set(username, safe);
-        if (active) setState({ key: username, avatar: safe });
-      })
-      .catch(() => {
-        cache.set(username, null);
-        if (active) setState({ key: username, avatar: null });
-      });
+    void loadAvatar(username, api).then((avatar) => {
+      if (active) setState({ key: username, avatar });
+    });
     return () => {
       active = false;
     };

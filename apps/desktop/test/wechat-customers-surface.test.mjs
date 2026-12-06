@@ -676,3 +676,33 @@ test("the initial empty query is read once: an equal input never schedules a sea
     "an input equal to the loaded query returns before any debounced search",
   );
 });
+
+test("list avatars arm on visibility and share a bounded avatar read queue", async () => {
+  const surface = await readFile(
+    new URL("../src/features/wechat/customers/CustomersSurface.tsx", import.meta.url),
+    "utf8",
+  );
+  assert.match(surface, /<ContactListAvatar contact=\{contact\} \/>/);
+  assert.doesNotMatch(surface, /<ContactAvatar contact=\{contact\}/, "rows use the lazy wrapper");
+
+  const detail = await readFile(
+    new URL("../src/features/wechat/customers/ContactDetail.tsx", import.meta.url),
+    "utf8",
+  );
+  assert.match(detail, /useVisibleOnce\(\)/);
+  assert.match(detail, /useContactAvatar\(visible\.armed \? contact\.username : null\)/);
+
+  const visible = await readFile(
+    new URL("../src/features/wechat/customers/use-visible-once.ts", import.meta.url),
+    "utf8",
+  );
+  assert.match(visible, /new IntersectionObserver\(/);
+  assert.match(visible, /rootMargin: "160px"/);
+
+  const avatar = await readFile(
+    new URL("../src/features/wechat/customers/use-contact-avatar.ts", import.meta.url),
+    "utf8",
+  );
+  assert.match(avatar, /activeLoads < 4/, "avatar reads share a four-slot queue");
+  assert.match(avatar, /inFlight\.get\(username\)/, "the same contact is read once");
+});

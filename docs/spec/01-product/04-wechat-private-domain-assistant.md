@@ -639,7 +639,11 @@ Do not reuse:
   a Latin/`#` fallback when a build lacks them. Rows are selectable and
   open a read-only detail card with a large monogram or locally cached
   `head_image` avatar, display name, kind, remark, nickname, alias, and
-  username. A new sender-asserted `contacts.avatar` channel returns at
+  username. List rows arm their avatar reads only as they approach the
+  viewport and share a four-slot read queue, so a 500-row directory does
+  not burst the avatar database. The Customers surface reserves the
+  product titlebar height like Conversations, so the page heading and
+  detail avatar never paint under the drag band. A new sender-asserted `contacts.avatar` channel returns at
   most a 512 KiB image data URL or null; missing keys, rows, or
   unsupported images fall back to the monogram, and no path or remote
   URL crosses the boundary. No messaging/call actions, Moments, tags,
