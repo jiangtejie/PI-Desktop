@@ -895,8 +895,8 @@ test("the source keeps the shared notice, the mount scroll, and the catalog time
   );
   assert.match(
     threadSource,
-    /useLayoutEffect\(\(\) => \{\s*olderAnchorRef\.current = null;\s*focusScrolledRef\.current = null;\s*\}, \[sessionId\]\);/,
-    "a session switch drops a pending anchor and focus scroll mark",
+    /useLayoutEffect\(\(\) => \{\s*olderAnchorRef\.current = null;\s*focusScrolledRef\.current = null;\s*setAwayFromLatest\(false\);\s*\}, \[sessionId\]\);/,
+    "a session switch drops a pending anchor, the focus scroll mark, and the away flag",
   );
   assert.match(
     threadSource,
@@ -1009,4 +1009,28 @@ test("the reading pane head reads the conversation avatar immediately", async ()
   assert.match(call, /className="conversation-thread-avatar"/);
   assert.match(call, /username=\{session\.id\}/);
   assert.doesNotMatch(call, /lazy/, "the head is already visible, so it reads at once");
+});
+
+test("a fresh thread paints no back-to-latest control", async () => {
+  await withThreadModules(({ render, ConversationThread }) => {
+    const html = render(ConversationThread, threadProps({ messages: [message()] }));
+    assert.doesNotMatch(html, /conversation-thread-jump/);
+  });
+});
+
+test("the thread wires the scroll threshold to the floating return control", async () => {
+  const source = await readFile(
+    new URL("../src/features/wechat/conversations/ConversationThread.tsx", import.meta.url),
+    "utf8",
+  );
+  assert.match(source, /onScroll=\{handleThreadScroll\}/);
+  assert.match(
+    source,
+    /isAwayFromLatest\(node\.scrollHeight, node\.scrollTop, node\.clientHeight\)/,
+  );
+  assert.match(source, /className="conversation-thread-jump"/);
+  assert.match(
+    source,
+    /scrollTo\(\{ top: list\.scrollHeight, behavior: "smooth" \}\)/,
+  );
 });

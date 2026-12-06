@@ -534,6 +534,7 @@
 */
 
 .conversation-thread {
+  position: relative;
   display: flex;
   min-width: 0;
   min-height: 0;
@@ -754,6 +755,17 @@
   color: var(--ds-text-secondary);
   font-size: var(--text-sm);
   line-height: var(--leading-body);
+}
+
+/* The floating return control sits over the canvas's bottom edge, raised by
+   one shadow step; focus mode already carries its own Back to latest row. */
+.conversation-thread-jump {
+  position: absolute;
+  right: 20px;
+  bottom: 20px;
+  z-index: 5;
+  border-radius: var(--radius-full);
+  box-shadow: var(--ds-raised-shadow);
 }
 
 .conversation-thread-messages {

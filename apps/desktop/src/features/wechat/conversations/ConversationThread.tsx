@@ -1,4 +1,11 @@
-import { useCallback, useLayoutEffect, useMemo, useRef } from "react";
+import {
+  useCallback,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type UIEvent,
+} from "react";
 import { useTranslation } from "react-i18next";
 import type { WechatMessageSummary, WechatSessionKind } from "@pi-desktop/shared";
 import { Button, TooltipButton } from "../../../components/ui";
@@ -14,6 +21,7 @@ import { WechatMessage } from "./WechatMessage";
 import { ConversationAvatar } from "./conversation-avatar";
 import { groupWechatMessages } from "./wechat-message-groups";
 import { wechatDividerParts } from "./wechat-time";
+import { isAwayFromLatest } from "./thread-scroll";
 import type { ConversationsSessionRef } from "./conversations-controller";
 
 /** Literal catalog keys per kind, so the parity scan sees every key. */
@@ -149,6 +157,9 @@ export function ConversationThread({
   const olderAnchorRef = useRef<{ scrollHeight: number; top: number } | null>(
     null,
   );
+  // The floating "Back to latest" action appears only when the reader has
+  // scrolled away from the newest message; a fresh list is pinned at mount.
+  const [awayFromLatest, setAwayFromLatest] = useState(false);
 
   // Stable, so unrelated re-renders never re-run the mount pin: the browser
   // calls it only when the list actually attaches or detaches.
@@ -185,6 +196,7 @@ export function ConversationThread({
   useLayoutEffect(() => {
     olderAnchorRef.current = null;
     focusScrolledRef.current = null;
+    setAwayFromLatest(false);
   }, [sessionId]);
 
   // Center the focused row once per focus request. Ref callbacks run before
@@ -232,6 +244,21 @@ export function ConversationThread({
   // window: both the list height and its viewport top, because the action row
   // above the list may join or leave the layout with the same answer. The
   // effect above restores the offset once the rows render.
+  const handleThreadScroll = (event: UIEvent<HTMLOListElement>) => {
+    const node = event.currentTarget;
+    setAwayFromLatest(
+      isAwayFromLatest(node.scrollHeight, node.scrollTop, node.clientHeight),
+    );
+  };
+
+  const jumpToLatest = () => {
+    const list = listRef.current;
+    if (list !== null) {
+      list.scrollTo({ top: list.scrollHeight, behavior: "smooth" });
+    }
+    setAwayFromLatest(false);
+  };
+
   const handleLoadOlder = () => {
     const list = listRef.current;
     olderAnchorRef.current =
@@ -370,6 +397,7 @@ export function ConversationThread({
             aria-labelledby={TITLE_ID}
             ref={attachMessageList}
             key="messages"
+            onScroll={handleThreadScroll}
           >
             {threadItems.map((item) =>
               item.type === "divider" ? (
@@ -395,6 +423,16 @@ export function ConversationThread({
               ),
             )}
           </ol>
+          {awayFromLatest && !focusActive ? (
+            <Button
+              size="sm"
+              variant="secondary"
+              className="conversation-thread-jump"
+              onClick={jumpToLatest}
+            >
+              {t("privateDomain.conversations.focusBack")}
+            </Button>
+          ) : null}
         </>
       ) : errorCode === null ? (
         <div className="conversation-thread-empty">
