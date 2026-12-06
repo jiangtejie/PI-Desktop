@@ -58,6 +58,7 @@ pub(crate) use repositories::{
 pub(crate) use schema::{PLAN_APPROVALS_SCHEMA, SCHEMA_LATEST, SESSION_TODO_DDL};
 pub(crate) use session_fast_mode_migration::migrate_v26_to_v27;
 pub(crate) use session_title_source_migration::migrate_v22_to_v23;
+pub(crate) use wechat_issues::IssueUpsertInput;
 pub(crate) use wechat_issues::SCHEMA as WECHAT_ISSUES_SCHEMA;
 pub(crate) use worktree_migration::{migrate_v23_to_v24, WORKTREE_DDL};
 

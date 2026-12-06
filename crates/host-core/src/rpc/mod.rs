@@ -20,6 +20,7 @@ mod session_restore;
 mod session_turn_admission;
 mod todos;
 mod wechat_connection;
+mod wechat_issues;
 mod wechat_tools;
 mod window_corner_rpc;
 mod window_owner;
@@ -4092,6 +4093,11 @@ async fn handle_request(
         method if method.starts_with("wechat.connection.") => {
             let st = state.lock().await;
             wechat_connection::handle(&st, method, params)
+        }
+
+        method if method.starts_with("wechat.issues.") => {
+            let st = state.lock().await;
+            wechat_issues::handle(&st, method, params)
         }
 
         "tools.list" => {
