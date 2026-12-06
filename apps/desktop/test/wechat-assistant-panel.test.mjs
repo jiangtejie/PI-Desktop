@@ -68,6 +68,10 @@ async function withPanelModules(run) {
     const { assistantActivationPhase } = await server.ssrLoadModule(
       "/src/features/wechat/conversations/use-assistant-session.ts",
     );
+    const { readAssistantPanelExpanded, writeAssistantPanelExpanded } =
+      await server.ssrLoadModule(
+        "/src/features/wechat/conversations/assistant-panel-preferences.ts",
+      );
     const i18n = createInstance();
     await i18n.init({
       lng: "en",
@@ -78,7 +82,14 @@ async function withPanelModules(run) {
       renderToStaticMarkup(
         createElement(I18nextProvider, { i18n }, createElement(Component, props, children)),
       );
-    return await run({ render, AssistantPanel, AssistantPanelView, assistantActivationPhase });
+    return await run({
+      render,
+      AssistantPanel,
+      AssistantPanelView,
+      assistantActivationPhase,
+      readAssistantPanelExpanded,
+      writeAssistantPanelExpanded,
+    });
   } finally {
     await server.close();
   }
@@ -210,6 +221,67 @@ test("a conversation title is rendered as text, never as markup", async () => {
     assert.match(html, /&lt;img/, "the title stays escaped text");
     assert.doesNotMatch(html, /onerror="alert/, "no attribute survives the title");
   });
+});
+
+test("panel expansion is remembered per connection only in renderer memory", async () => {
+  await withPanelModules(({ readAssistantPanelExpanded, writeAssistantPanelExpanded }) => {
+    const key = "pref-test:consent=1:ring=1";
+    const other = "pref-test:consent=1:ring=2";
+    assert.equal(readAssistantPanelExpanded(key), false, "an unvisited connection starts collapsed");
+    assert.equal(readAssistantPanelExpanded(other), false);
+
+    writeAssistantPanelExpanded(key, true);
+    assert.equal(readAssistantPanelExpanded(key), true, "the expanded state survives a page remount");
+    assert.equal(
+      readAssistantPanelExpanded(other),
+      false,
+      "another connection keeps its own state",
+    );
+
+    writeAssistantPanelExpanded(key, false);
+    assert.equal(readAssistantPanelExpanded(key), false, "collapsing is remembered too");
+  });
+});
+
+test("the container reads and writes only the renderer-memory expansion state", async () => {
+  const source = await readFile(
+    new URL("../src/features/wechat/conversations/AssistantPanel.tsx", import.meta.url),
+    "utf8",
+  );
+  assert.match(
+    source,
+    /defaultOpen \|\| readAssistantPanelExpanded\(connectionKey\)/,
+    "a remount restores the connection's remembered expansion",
+  );
+  assert.match(
+    source,
+    /writeAssistantPanelExpanded\(connectionKey, next\)/,
+    "each toggle records the new expansion",
+  );
+  assert.match(source, /const next = !open/);
+  assert.doesNotMatch(
+    source,
+    /localStorage|sessionStorage/,
+    "the panel never writes expansion to browser storage",
+  );
+
+  const preferences = await readFile(
+    new URL(
+      "../src/features/wechat/conversations/assistant-panel-preferences.ts",
+      import.meta.url,
+    ),
+    "utf8",
+  );
+  // Strip comments: the module documents the storage APIs it deliberately
+  // avoids, and only executable references would violate the contract.
+  const preferencesCode = preferences
+    .replace(/\/\*[\s\S]*?\*\//g, "")
+    .replace(/\/\/.*$/gm, "");
+  assert.doesNotMatch(
+    preferencesCode,
+    /localStorage|sessionStorage|window\.|document\./,
+    "the preference module is plain in-memory state",
+  );
 });
 
 test("the container builds the live transcript and composer only for a ready session", async () => {

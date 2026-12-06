@@ -1,11 +1,13 @@
 /*
  * The Conversations workbench's assistant panel.
  *
- * `AssistantPanel` is the container: it owns the open state (React-local, never
- * persisted — restoring it at boot would activate an assistant session no one
- * asked for), runs the session hook, and builds the live transcript plus
- * composer only for a ready assistant session. The transcript is the existing
- * `SessionPane`, so streaming, permissions, asks, and approvals come with it.
+ * `AssistantPanel` is the container: it owns the open state, runs the session
+ * hook, and builds the live transcript plus composer only for a ready assistant
+ * session. The transcript is the existing `SessionPane`, so streaming,
+ * permissions, asks, and approvals come with it. Expansion is remembered in
+ * renderer memory per connection for the running app, so page navigation does
+ * not collapse it; it is never written to storage, so a launch or reload still
+ * starts collapsed and never activates an assistant session no one asked for.
  *
  * `AssistantPanelView` is the presentational SSR seam: every state (closed
  * rail, open without a conversation, preparing, create failure, ready body)
@@ -20,6 +22,10 @@ import { SessionPane } from "../../../components/SessionPane";
 import { Button, TooltipButton } from "../../../components/ui";
 import { IconPanel, IconSparkles } from "../../../components/icons";
 import { AssistantComposer } from "./AssistantComposer";
+import {
+  readAssistantPanelExpanded,
+  writeAssistantPanelExpanded,
+} from "./assistant-panel-preferences";
 import { useAssistantSession } from "./use-assistant-session";
 import type { AssistantSessionPhase } from "./use-assistant-session";
 import type { ConversationsSessionRef } from "./conversations-controller";
@@ -36,7 +42,14 @@ export function AssistantPanel({
   wechatSession,
   defaultOpen = false,
 }: AssistantPanelProps) {
-  const [open, setOpen] = useState(defaultOpen);
+  const [open, setOpen] = useState(
+    () => defaultOpen || readAssistantPanelExpanded(connectionKey),
+  );
+  const toggle = () => {
+    const next = !open;
+    writeAssistantPanelExpanded(connectionKey, next);
+    setOpen(next);
+  };
   const { phase, assistantSessionId, retry } = useAssistantSession({
     open,
     accountKey: connectionKey,
@@ -48,7 +61,7 @@ export function AssistantPanel({
       open={open}
       wechatSession={wechatSession}
       phase={phase}
-      onToggle={() => setOpen((value) => !value)}
+      onToggle={toggle}
       onRetry={retry}
     >
       {sessionId === null || wechatSession === null ? null : (
