@@ -108,6 +108,11 @@ export const ALLOWED_NON_DS_VARS = [
       "The full-screen image viewer keeps a fixed dark lightbox chrome in every palette — backdrop scrim, controls bar, and focus ring travel together — so its paint is deliberately theme-independent. Tokenizing would tint the scrim and wash out image viewing.",
   },
   {
+    selector: /\.wechat-image-preview/,
+    reason:
+      "The WeChat image lightbox reuses the same fixed dark viewer chrome as the composer preview: a scrim, close control, and focus ring that stay legible over any image in every palette. Tokenizing would tint the scrim and wash out image viewing.",
+  },
+  {
     selector: /\.projects-glyph/,
     reason:
       "The glyph is the ink for the fixed project-tile palette (lib/recent-projects COLORS) that is painted inline beside it; white stays legible over every tile colour in both modes, so the ink tracks the tile, not the theme.",

@@ -563,3 +563,11 @@ Do not reuse:
   a pattern, so metacharacters match literally, and rendering stays on
   React text nodes, so a title or snippet can never inject markup. A
   blank query marks nothing; no copy or locale change is needed.
+- 2026-12-06: WeChat image messages enlarge in a local lightbox. A ready
+  image renders its bounded 320×240 thumbnail as a keyboard-reachable
+  button named by the sender; activating it opens a native modal dialog
+  with the same bounded data URL at up to the viewport size. Escape, the
+  close button, or a click on the surrounding dark area dismisses it,
+  and focus returns to the thumbnail. The lightbox issues no additional
+  media read, the service payload stays the only image source, and no
+  copy or locale keys are added.

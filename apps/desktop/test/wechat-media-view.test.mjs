@@ -10,8 +10,11 @@
  * effects, so the container's visibility arming and dispose lifecycle cannot
  * execute here; those are pinned as source-level wiring expressions against
  * the shared armed-media hook and the row's loader in the last test instead of
- * a simulated intersection. A real IntersectionObserver replay (and a browser's
- * media decode) remains an Electron-level concern.
+ * a simulated intersection. The ready image's lightbox and its focus lifecycle
+ * run only in the DOM, so the trigger markup is rendered here and the open,
+ * modal, Escape, backdrop, and focus-restore wiring is pinned at source level.
+ * A real IntersectionObserver replay (and a browser's media decode) remains an
+ * Electron-level concern.
  *
  * Only synthetic media payloads and senders; no account media, keys, paths, or
  * message bodies appear in this test.
@@ -66,21 +69,27 @@ async function withViewModules(run) {
     const { WechatMediaView } = await server.ssrLoadModule(
       "/src/features/wechat/conversations/WechatMedia.tsx",
     );
+    const { WechatImagePreview } = await server.ssrLoadModule(
+      "/src/features/wechat/conversations/WechatImage.tsx",
+    );
     const i18n = createInstance();
     await i18n.init({
       lng: "en",
       resources: { en: { translation: catalogs.en } },
       interpolation: { escapeValue: false },
     });
-    const render = (props) =>
+    const renderWith = (Component, props) =>
       renderToStaticMarkup(
         createElement(
           I18nextProvider,
           { i18n },
-          createElement(WechatMediaView, { onRetry: () => undefined, ...props }),
+          createElement(Component, props),
         ),
       );
-    return await run({ render, WechatMediaView });
+    const render = (props) =>
+      renderWith(WechatMediaView, { onRetry: () => undefined, ...props });
+    const renderPreview = (props) => renderWith(WechatImagePreview, props);
+    return await run({ render, renderPreview, WechatMediaView, WechatImagePreview });
   } finally {
     await server.close();
   }
@@ -112,9 +121,14 @@ test("an idle or loading voice row shows the voice loading copy and no source", 
   });
 });
 
-test("a ready image renders the decoded payload lazily with a sender alt", async () => {
+test("a ready image renders a lazy thumbnail button with a sender alt", async () => {
   await withViewModules(({ render }) => {
     const html = render({ kind: "image", sender: SENDER, state: READY_IMAGE });
+    const trigger = html.match(/<button([^>]*)>/);
+    assert.ok(trigger, "a ready image renders a preview trigger");
+    assert.match(trigger[1], /type="button"/);
+    assert.match(trigger[1], /class="wechat-media-image-button"/);
+    assert.match(trigger[1], /aria-label="Image from Li Wei"/);
     const img = html.match(/<img([^>]*)>/);
     assert.ok(img, "a ready image renders an <img>");
     const attrs = img[1];
@@ -123,9 +137,36 @@ test("a ready image renders the decoded payload lazily with a sender alt", async
     assert.match(attrs, /alt="Image from Li Wei"/);
     assert.match(attrs, /loading="lazy"/);
     assert.match(attrs, /decoding="async"/);
+    assert.doesNotMatch(
+      html,
+      /wechat-image-preview/,
+      "the lightbox stays unmounted until the thumbnail is activated",
+    );
     assert.doesNotMatch(html, /wechat-media-loading/);
     assert.doesNotMatch(html, /wechat-media-error/);
     assert.doesNotMatch(html, /<audio/);
+  });
+});
+
+test("the lightbox renders the same image in a labeled dialog with a close action", async () => {
+  await withViewModules(({ renderPreview }) => {
+    const html = renderPreview({
+      src: IMAGE_DATA_URL,
+      alt: "Image from Li Wei",
+      onClose: () => undefined,
+    });
+    const dialog = html.match(/<dialog([^>]*)>/);
+    assert.ok(dialog, "the preview is a native modal dialog");
+    assert.match(dialog[1], /class="wechat-image-preview"/);
+    assert.match(dialog[1], /aria-label="Image from Li Wei"/);
+    assert.match(html, new RegExp(`<img[^>]*src="${IMAGE_DATA_URL}"`));
+    assert.match(html, /<button[^>]*aria-label="Close"/);
+    assert.match(html, /<button[^>]*title="Close"/);
+    assert.doesNotMatch(
+      html,
+      /wechat-media-image-button/,
+      "the lightbox does not nest a second trigger",
+    );
   });
 });
 
@@ -234,6 +275,11 @@ test("sender text is React-escaped, never an HTML injection path", async () => {
     const hostile = 'Li <b>Wei</b> & "co"';
     const image = render({ kind: "image", sender: hostile, state: READY_IMAGE });
     assert.match(image, /alt="Image from Li &lt;b&gt;Wei&lt;\/b&gt; &amp; &quot;co&quot;"/);
+    assert.match(
+      image,
+      /aria-label="Image from Li &lt;b&gt;Wei&lt;\/b&gt; &amp; &quot;co&quot;"/,
+      "the trigger name is escaped sender text",
+    );
     assert.doesNotMatch(image, /<b>Wei<\/b>/);
 
     const voice = render({ kind: "voice", sender: hostile, state: READY_VOICE });
@@ -285,4 +331,38 @@ test("the shared hook wires visibility arming, start-after-armed, the queue, and
     "the loader maps the media id onto the typed data query",
   );
   assert.match(viewSource, /onRetry=\{retry\}/);
+
+  const imageSource = await readFile(
+    new URL("../src/features/wechat/conversations/WechatImage.tsx", import.meta.url),
+    "utf8",
+  );
+  assert.match(
+    imageSource,
+    /onClick=\{\(\) => setOpen\(true\)\}/,
+    "activating the thumbnail opens the lightbox",
+  );
+  assert.match(
+    imageSource,
+    /\{open \? \(/,
+    "the lightbox is mounted only while open",
+  );
+  assert.match(imageSource, /dialog\.showModal\(\)/, "the preview is a native modal");
+  assert.match(
+    imageSource,
+    /onCancel=\{\(event\) => \{\s*event\.preventDefault\(\);\s*onClose\(\);/,
+    "Escape dismisses the preview instead of closing the app layer",
+  );
+  assert.match(
+    imageSource,
+    /restoreFocusRef\.current\?\.focus\(\)/,
+    "closing returns focus to the thumbnail",
+  );
+  assert.match(imageSource, /useBlockingOverlay\(\)/);
+  assert.match(imageSource, /portalToBody\(/);
+  assert.match(imageSource, /autoFocus/, "the close action receives initial focus");
+  assert.equal(
+    (imageSource.match(/event\.target === event\.currentTarget/g) ?? []).length,
+    2,
+    "both the dialog and its viewport dismiss on a backdrop click",
+  );
 });
