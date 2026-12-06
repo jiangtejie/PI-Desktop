@@ -368,6 +368,36 @@ The following CSS custom properties stub is the canonical bridge between spec to
 
 Implementation note: Tailwind v4 supports CSS-first configuration. The `@theme` directive maps custom properties to utility classes (`bg-bg-primary`, `text-text-primary`, etc.). Implementation should validate naming to avoid double-prefix collision (e.g., `bg-bg` is awkward — consider aliasing to `bg-primary`, `text-primary` etc. at the Tailwind level).
 
+### 4.7 Scoped product accent (WeChat product surface)
+
+The Codex-aligned shell keeps its neutral accent. The private-domain product
+area — the 64px product rail and the pages it routes to (Conversations,
+Customers, Monitor, Data, and the WeChat settings/onboarding cards mounted
+inside that area) — is the one scoped exception: it takes the WeChat brand
+colour so the product reads as a WeChat workbench rather than a settings
+page.
+
+- Tokens: `--pd-brand`, `--pd-brand-strong`, `--pd-brand-soft`,
+  `--pd-brand-line`, `--pd-on-brand`, `--pd-brand-gradient`, and
+  `--pd-canvas-wash`, defined only in the theme-root token blocks
+  (`:root`, `:root[data-theme="dark"]`, `:root[data-theme="light"]`).
+  Dark is the tuned default (`#2ed573` family); light uses WeChat green
+  (`#07c160` family) with white ink on filled controls.
+- Consumption: rules under the product-surface shell (`.product-surface`,
+  applied only while a private-domain page is mounted) are the only
+  readers, plus the `.wechat-settings` scope on the Settings -> WeChat page,
+  which renders in the Settings modal outside the product shell. Nothing
+  else in the shell references `--pd-*`, so the neutral Codex accent
+  remains the single accent for the rest of the app.
+- Usage: selection (row and rail), primary actions, field focus rings,
+  the active rail edge marker, own-message bubbles, the voice play key,
+  the kind tags, and the product placeholder glyph. Hover stays a
+  neutral fill; glow is reserved for the focused/selected element.
+  Warning, error, and success keep their semantic tokens.
+- Guard: the style-token check allows the literal token definitions
+  because they live in theme roots; base rules must still reference the
+  tokens, never raw colours.
+
 ## 5. Typography
 
 ### 5.1 Font stacks

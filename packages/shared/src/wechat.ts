@@ -18,6 +18,13 @@ export type WechatSessionSummary = {
   kind: WechatSessionKind;
   unread: number;
   lastMessageAt: number;
+  /**
+   * Bounded preview of the conversation's last message for the session row.
+   * Absent when the data source does not retain a summary (fixture reads).
+   */
+  lastMessagePreview?: string;
+  /** Display name of the last message's sender, when the source reports it. */
+  lastSender?: string;
 };
 
 export type WechatKeyLayer = "passphrase" | "db-keys" | "none";
@@ -80,6 +87,11 @@ export type WechatMessageSummary = {
   timeText?: string;
   mediaId?: string | null;
   mediaKind?: "image" | "voice" | "video" | null;
+  /**
+   * True when the connected account itself sent the message. Absent when the
+   * source cannot tell the direction, so a renderer never guesses.
+   */
+  isSend?: boolean;
 };
 
 export type WechatMediaResult = {

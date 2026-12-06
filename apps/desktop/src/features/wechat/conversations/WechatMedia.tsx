@@ -7,6 +7,7 @@ import { wechatDataApi } from "../wechat-data-api";
 import { MediaErrorFrame } from "./media-error-frame";
 import { useArmedMedia } from "./use-armed-media";
 import { WechatImage } from "./WechatImage";
+import { WechatVoice } from "./WechatVoice";
 import type { WechatMediaState } from "./wechat-media-controller";
 
 /** Image MIME types a data-URL `<img>` is expected to decode. */
@@ -72,12 +73,20 @@ export function isRenderableMediaResult(
  */
 export type WechatMediaViewProps = {
   kind: "image" | "voice";
+  /** The row id; seeds the voice bubble's deterministic waveform. */
+  messageId: string;
   sender: string;
   state: WechatMediaState;
   onRetry: () => void;
 };
 
-export function WechatMediaView({ kind, sender, state, onRetry }: WechatMediaViewProps) {
+export function WechatMediaView({
+  kind,
+  messageId,
+  sender,
+  state,
+  onRetry,
+}: WechatMediaViewProps) {
   const { t } = useTranslation();
   if (state.phase === "ready" && state.result) {
     if (!isRenderableMediaResult(state.result, kind)) {
@@ -87,12 +96,10 @@ export function WechatMediaView({ kind, sender, state, onRetry }: WechatMediaVie
       return <WechatImage src={state.result.dataUrl} sender={sender} />;
     }
     return (
-      <audio
-        className="wechat-media-voice"
+      <WechatVoice
+        messageId={messageId}
+        sender={sender}
         src={state.result.dataUrl}
-        controls
-        preload="metadata"
-        aria-label={t("privateDomain.conversations.mediaVoiceLabel", { sender })}
       />
     );
   }
@@ -135,6 +142,7 @@ export function WechatMedia({ message }: WechatMediaProps) {
     <div ref={hostRef} className="wechat-media" data-media-kind={kind}>
       <WechatMediaView
         kind={kind}
+        messageId={message.id}
         sender={message.sender}
         state={state}
         onRetry={retry}

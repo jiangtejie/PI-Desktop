@@ -33,6 +33,7 @@ import { WechatActionErrorNotice } from "../WechatActionErrorNotice";
 import { useWechatConnectionFlow } from "../use-wechat-connection-flow";
 import type { WechatConnectionFlowState } from "../wechat-connection-flow";
 import { WechatCoverageNotice } from "../conversations/WechatCoverageNotice";
+import { conversationInitial } from "../conversations/conversation-initial";
 import { useSettingsCloseRefresh } from "../conversations/use-settings-close-refresh";
 import type { ContactsState } from "./contacts-controller";
 import { useWechatContacts } from "./use-wechat-contacts";
@@ -189,8 +190,13 @@ export function CustomersView({
         <ul className="customers-list" aria-busy={state.loading || undefined}>
           {state.contacts.map((contact) => (
             <li className="customers-row" key={contact.id}>
-              <span className="customers-row-title">{contact.displayName}</span>
-              <span className="customers-row-meta">{contactMeta(contact)}</span>
+              <span className="customers-row-avatar" aria-hidden>
+                {conversationInitial(contact.displayName)}
+              </span>
+              <span className="customers-row-body">
+                <span className="customers-row-title">{contact.displayName}</span>
+                <span className="customers-row-meta">{contactMeta(contact)}</span>
+              </span>
             </li>
           ))}
         </ul>

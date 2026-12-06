@@ -210,16 +210,26 @@ so its brand lockup never sits under the native window buttons.
 The chat home below is the Assistant destination, reached from the rail's
 Assistant item.
 
-The connected Conversations surface follows the WeChat reading model: a
-contact column on the left (a monogram avatar beside a two-line grid — title
-and last-activity time on the first line, kind and unread count on the second)
-and the selected conversation on the right (monogram avatar, sender and moment
-on a quiet head line, and the message inside a bubble; system notices center
-as one quiet row). The contact column's search field, the reading pane's title,
-and the assistant toggle share one 48px header band. The contact column's
-section heading is visually hidden because the product titlebar already names
-the page. The product titlebar is an absolute drag band, so the surface
-reserves its height and never paints under it. Selecting a contact row reuses
+The connected Conversations surface follows the WeChat reading model. The
+contact column on the left paints one raised panel of monogram rows: the
+conversation title (groups and official accounts carry a small kind tag) and
+the last-activity time on the first line, the retained last-message preview
+(group rows prefix the last sender) and the unread count on the second; a row
+without a retained preview falls back to its kind label so it never reads as
+blank. The selected conversation on the right flows inside a sunken canvas
+with a whisper of brand light: its 48px header band carries the monogram,
+title, and kind tag; the message list groups entries into time blocks (a gap
+of five minutes or more inserts a relative Today/Yesterday or absolute date
+divider); the sender line and moment appear once per sender run; own messages
+mirror to the right with a brand-tinted bubble; system notices center as one
+quiet pill; a voice message renders as a custom play/pause bubble whose
+deterministic waveform doubles as the seek bar, with a monospaced duration.
+The contact column's search field, the reading pane's title, and the assistant
+toggle share one 48px header band. The contact column's section heading is
+visually hidden because the product titlebar already names the page. The
+product titlebar is an absolute drag band, so the surface reserves its height
+and never paints under it. Selection across the product is one expression: a
+brand-tinted wash plus a 1px brand hairline. Selecting a contact row reuses
 the same controller read as before; only the presentation changed.
 
 - Empty state: a restrained hero title ("What can I help you build?" — an open

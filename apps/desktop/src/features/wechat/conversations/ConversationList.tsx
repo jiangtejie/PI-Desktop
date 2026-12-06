@@ -10,7 +10,7 @@ import { WechatActionErrorNotice } from "../WechatActionErrorNotice";
 import { wechatErrorCopyKey } from "../wechat-api";
 import { HighlightedText } from "./conversation-highlight";
 import { conversationInitial } from "./conversation-initial";
-import { wechatTimeLabel } from "./wechat-time";
+import { wechatListTimeLabel, wechatTimeLabel } from "./wechat-time";
 
 /**
  * The Conversations workbench's session column.
@@ -131,7 +131,25 @@ export function ConversationList({
   // session section must never drift on markup, badges, or the time label.
   const renderSessionRow = (session: WechatSessionSummary) => {
     const active = session.id === activeSessionId;
-    const time = wechatTimeLabel(session.lastMessageAt, locale);
+    // Today shows the clock and yesterday the localized word; anything older
+    // stays a short date, so the trailing column never crowds the title.
+    const time = wechatListTimeLabel(session.lastMessageAt, locale, {
+      yesterday: t("privateDomain.conversations.timeYesterday"),
+    });
+    const kindLabel = t(KIND_LABEL_KEYS[session.kind]);
+    const preview = session.lastMessagePreview?.trim();
+    // The second line prefers the retained last-message preview; a group row
+    // prefixes its sender. Without a preview the kind label keeps the row
+    // from reading as blank (fixture reads carry no summary).
+    const summary =
+      preview !== undefined && preview.length > 0
+        ? session.kind === "group" && session.lastSender
+          ? t("privateDomain.conversations.previewJoin", {
+              sender: session.lastSender,
+              preview,
+            })
+          : preview
+        : kindLabel;
     return (
       <li key={session.id}>
         <button
@@ -143,30 +161,41 @@ export function ConversationList({
           <span className="conversation-row-avatar" aria-hidden>
             {conversationInitial(session.title)}
           </span>
-          <span className="conversation-row-title">
-            <HighlightedText text={session.title} query={query} />
-          </span>
-          <span className="conversation-row-kind">
-            {t(KIND_LABEL_KEYS[session.kind])}
-          </span>
-          <time
-            className="conversation-row-time"
-            dateTime={
-              time === null
-                ? undefined
-                : new Date(session.lastMessageAt).toISOString()
-            }
-          >
-            {time ?? t("privateDomain.conversations.messageTimeUnknown")}
-          </time>
-          {session.unread > 0 ? (
-            <Badge className="conversation-row-unread">
-              <span className="conversation-unread-label">
-                {t("privateDomain.conversations.unread")}
+          <span className="conversation-row-main">
+            <span className="conversation-row-top">
+              <span className="conversation-row-title">
+                {session.kind === "direct" ? null : (
+                  <span className="conversation-row-kind">{kindLabel}</span>
+                )}
+                <span className="conversation-row-title-text">
+                  <HighlightedText text={session.title} query={query} />
+                </span>
               </span>
-              {session.unread}
-            </Badge>
-          ) : null}
+              <time
+                className="conversation-row-time"
+                dateTime={
+                  time === null
+                    ? undefined
+                    : new Date(session.lastMessageAt).toISOString()
+                }
+              >
+                {time ?? t("privateDomain.conversations.messageTimeUnknown")}
+              </time>
+            </span>
+            <span className="conversation-row-bottom">
+              <span className="conversation-row-summary" title={summary}>
+                {summary}
+              </span>
+              {session.unread > 0 ? (
+                <Badge className="conversation-row-unread">
+                  <span className="conversation-unread-label">
+                    {t("privateDomain.conversations.unread")}
+                  </span>
+                  {session.unread}
+                </Badge>
+              ) : null}
+            </span>
+          </span>
         </button>
       </li>
     );

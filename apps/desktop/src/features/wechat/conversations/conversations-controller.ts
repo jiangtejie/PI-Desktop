@@ -65,6 +65,7 @@ import type {
   WechatKeyCoverage,
   WechatMessageSearchHit,
   WechatMessageSummary,
+  WechatSessionKind,
   WechatSessionSummary,
 } from "@pi-desktop/shared";
 import { readWechatErrorCode } from "../wechat-api";
@@ -81,12 +82,14 @@ export const MESSAGE_PAGE_STEP = 100;
 
 /**
  * The minimum a selection needs to label the open thread. A full
- * `WechatSessionSummary` is assignable; a message-search hit supplies this
- * pair even though it is not a row of the session page.
+ * `WechatSessionSummary` is assignable; a message-search hit supplies the
+ * pair (and no kind) even though it is not a row of the session page.
  */
 export type ConversationsSessionRef = {
   id: string;
   title: string;
+  /** Present when the selection came from the session page, not a search hit. */
+  kind?: WechatSessionKind;
 };
 
 export type ConversationsState = {

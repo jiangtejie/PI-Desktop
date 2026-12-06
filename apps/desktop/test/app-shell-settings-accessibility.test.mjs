@@ -13,7 +13,7 @@ const settingsPage = await readFile(
 
 test("Settings is a modal over the chat shell, which stays mounted and visible", async () => {
   const chatShell = appShell.match(
-    /<div\s+className="app-chat-shell"[\s\S]*?>/,
+    /<div\s+className=\{cx\(\s*"app-chat-shell",[\s\S]*?\)\}\s*>/,
   )?.[0];
   const dialog = await readFile(
     new URL("../src/features/settings/SettingsDialog.tsx", import.meta.url),
@@ -74,6 +74,6 @@ test("chat code loads inside the existing route boundary and stays mounted under
   );
   assert.match(
     appShell,
-    /className="app-chat-shell"[\s\S]*?<ChatSurface visible=\{page === "chat"\} \/>/,
+    /className=\{cx\(\s*"app-chat-shell"[\s\S]*?<ChatSurface visible=\{page === "chat"\} \/>/,
   );
 });
