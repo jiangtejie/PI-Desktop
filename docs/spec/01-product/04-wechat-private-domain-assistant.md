@@ -718,3 +718,12 @@ Do not reuse:
   contract. New copy is present in all nine locales; tests cover section
   ordering, selectable detail, avatar validation, and the new channel.
   No real-account contact-page walkthrough has run.
+
+- 2026-12-06: Conversation message rows paint the account's locally cached
+  WeChat head image for the raw sender identity when the data service has
+  one. `messages.list` rows gain an optional bounded `senderUsername`
+  (display-only, additive); the renderer arms the read only as the row
+  approaches the viewport, reuses the Customers directory's cache and
+  four-slot queue, and falls back to the monogram for missing identities,
+  rows, or unsupported images. No remote avatar URL, path, or messaging
+  action ships.

@@ -508,9 +508,12 @@ P1-B extends the retained UI reads with two display-only optional fields
 (additive and backward-compatible; the model-facing tool payloads are
 unchanged): `sessions.list` rows may carry `lastMessagePreview` (bounded to
 120 characters) and `lastSender`, and `messages.list` rows may carry
-`isSend` when the reader can tell the account's own messages. An absent
-field renders as unknown: no preview falls back to the kind label, and a
-message without `isSend` stays on the received side instead of guessing.
+`isSend` when the reader can tell the account's own messages, plus
+`senderUsername` (the raw sender identity, bounded to 200 characters) so the
+renderer can address the local head-image avatar lookup. An absent field
+renders as unknown: no preview falls back to the kind label, a message
+without `isSend` stays on the received side instead of guessing, and a
+missing sender identity falls back to the monogram.
 
 ## 8. Security and privacy
 

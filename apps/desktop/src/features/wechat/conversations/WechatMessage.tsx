@@ -2,7 +2,7 @@ import { useTranslation } from "react-i18next";
 import type { WechatMessageKind, WechatMessageSummary } from "@pi-desktop/shared";
 import { WechatMedia } from "./WechatMedia";
 import { WechatVideo } from "./WechatVideo";
-import { conversationInitial } from "./conversation-initial";
+import { ConversationAvatar } from "./ConversationAvatar";
 import { wechatClockLabel } from "./wechat-time";
 
 /**
@@ -127,9 +127,11 @@ export function WechatMessage({
         <div className="wechat-message-system">{body}</div>
       ) : (
         <>
-          <span className="wechat-message-avatar" aria-hidden>
-            {conversationInitial(message.sender)}
-          </span>
+          <ConversationAvatar
+            className="wechat-message-avatar"
+            username={message.senderUsername}
+            name={message.sender}
+          />
           <div className="wechat-message-body">
             {showHead ? (
               <div className="wechat-message-head">

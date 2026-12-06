@@ -1076,6 +1076,57 @@ test("messages.list maps the reader's own-message flag without guessing", async 
 });
 
 
+test("messages.list maps the raw sender identity for avatar lookups", async () => {
+  const rows = [
+    {
+      localId: 1,
+      serverId: "21",
+      sender: "Li Wei",
+      senderRaw: "  wxid_liwei  ",
+      localType: 1,
+      content: "hi",
+      createTime: 1_796_000_001,
+    },
+    {
+      localId: 2,
+      serverId: "22",
+      sender: "Group",
+      senderRaw: "   ",
+      localType: 1,
+      content: "blank",
+      createTime: 1_796_000_002,
+    },
+    {
+      localId: 3,
+      serverId: "23",
+      sender: "No identity",
+      localType: 1,
+      content: "absent",
+      createTime: 1_796_000_003,
+    },
+    {
+      localId: 4,
+      serverId: "24",
+      sender: "Long",
+      senderRaw: "x".repeat(400),
+      localType: 1,
+      content: "long",
+      createTime: 1_796_000_004,
+    },
+  ];
+  const { handler } = await connectedMessagesHandler({ rows });
+  const page = await handler.handle({
+    method: "messages.list",
+    params: { sessionId: "session-1", limit: 10 },
+  });
+  assert.equal(page.ok, true, JSON.stringify(page));
+  const [trimmed, blank, absent, long] = page.data.messages;
+  assert.equal(trimmed.senderUsername, "wxid_liwei");
+  assert.equal("senderUsername" in blank, false, "a blank raw identity stays absent");
+  assert.equal("senderUsername" in absent, false, "a missing raw identity stays absent");
+  assert.equal(long.senderUsername.length, TOOL_TITLE_MAX, "the identity is bounded");
+});
+
 test("messages.list focus uses the around reader and marks the closest row", async () => {
   const rows = [1, 2, 3].map((index) => ({
     localId: index,

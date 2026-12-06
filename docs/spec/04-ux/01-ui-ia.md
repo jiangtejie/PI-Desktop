@@ -224,6 +224,10 @@ divider); the sender line and moment appear once per sender run; own messages
 mirror to the right with a brand-tinted bubble; system notices center as one
 quiet pill; a voice message renders as a custom play/pause bubble whose
 deterministic waveform doubles as the seek bar, with a monospaced duration.
+Message rows paint the locally cached WeChat head image for the raw sender
+identity when one exists, read lazily only as the row approaches the viewport
+and shared through one bounded queue; missing keys, rows, or unsupported
+images fall back to the monogram. No remote avatar URL is ever fetched.
 The contact column's search field, the reading pane's title, and the assistant
 toggle share one 48px header band. The contact column's section heading is
 visually hidden because the product titlebar already names the page. The

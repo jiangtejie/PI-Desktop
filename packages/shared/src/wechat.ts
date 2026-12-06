@@ -104,6 +104,11 @@ export type WechatMessageSummary = {
   id: string;
   sessionId: string;
   sender: string;
+  /**
+   * Raw sender username (wxid or group member id) for the local head-image
+   * avatar lookup. Absent on fixture reads and rows without an identity.
+   */
+  senderUsername?: string;
   kind: WechatMessageKind;
   text: string;
   createdAt: number;

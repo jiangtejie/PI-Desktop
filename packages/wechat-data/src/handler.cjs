@@ -395,6 +395,10 @@ function createHandler({
     // The reader marks the account's own messages; a row without the flag
     // keeps the field absent instead of claiming a direction.
     if (typeof row.isSend === "boolean") message.isSend = row.isSend;
+    // The raw sender identity drives the local head-image lookup; display
+    // names never address the avatar database.
+    const senderUsername = String(row.senderRaw ?? "").trim();
+    if (senderUsername) message.senderUsername = truncateText(senderUsername, TOOL_TITLE_MAX);
     return message;
   }
 

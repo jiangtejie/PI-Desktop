@@ -169,6 +169,16 @@
     color-mix(in oklab, var(--ds-text-primary) 8%, transparent);
 }
 
+/* The local head image fills the monogram plate; the plate supplies the
+   radius, ring, and fallback glyph. */
+.wechat-avatar-image {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+  object-fit: cover;
+}
+
 .conversation-row[aria-current="true"] .conversation-row-avatar {
   background: var(--pd-brand-soft);
   color: var(--pd-brand);
