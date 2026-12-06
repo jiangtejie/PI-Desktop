@@ -209,7 +209,7 @@ export const es = {
       dismiss: "No es un problema",
       reopen: "Reabrir",
       evidence: "Evidencias",
-      countLabel: "{{count}} tareas abiertas",
+      countLabel: "Tareas abiertas: {{count}}",
       type: {
         complaint: "Queja",
         aftersales: "Posventa",

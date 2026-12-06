@@ -209,7 +209,7 @@ export const fr = {
       dismiss: "Pas un problème",
       reopen: "Rouvrir",
       evidence: "Preuves",
-      countLabel: "{{count}} tâches ouvertes",
+      countLabel: "Tâches ouvertes : {{count}}",
       type: {
         complaint: "Réclamation",
         aftersales: "Après-vente",

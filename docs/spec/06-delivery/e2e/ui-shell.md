@@ -3866,3 +3866,45 @@ PowerShell-launched fixture; activation must not restore the native outline.
   `private-domain-app-shell.test.mjs`.
 - **Status**: Draft; the source and store checks run in CI, while the relaunch
   UI walk remains a manual/E2E scenario.
+
+## E2E-WECHAT-smart-issues-read-only-loop: Watch, analyse, and close an issue without sending
+
+- **Preconditions**: Windows with a connected read-only WeChat account. In
+  Settings → WeChat → Smart issues the switch is on and an analysis model is
+  configured. The chosen conversation holds at least two recent customer
+  messages about one problem.
+- **Steps**:
+  1. Open the conversation. Confirm the right rail shows the two destinations
+     with Issues active, the thread head offers "Watch this conversation",
+     and the contact row carries no issue count yet.
+  2. Watch the conversation and press "Analyse now". Confirm the action
+     switches to its analysing state, then an issue appears in the 待办 tab
+     with its type tag, title, one-line summary, and evidence rows naming the
+     sender and a bounded snippet; the contact row shows the open-issue
+     count.
+  3. Select the anchor evidence row. Confirm the reading pane opens the
+     window around that message, centers and tints the matched row, and
+     offers "Back to latest"; clear the focus.
+  4. Press "Mark done" on the issue. Confirm it leaves 待办 (which shows the
+     decremented count) and appears in 已办 with its resolved state; press
+     "Reopen" and confirm it returns to 待办.
+  5. Turn off Settings → WeChat → Smart issues and reopen the panel. Confirm
+     the panel explains that smart issues are off with a pointer to
+     Settings → WeChat → Smart issues and offers no analyse action.
+- **Expected**: The loop is read-only: no WeChat message is sent, no WeChat
+  database is written, and no issue exists for an unwatched conversation
+  until "Analyse now" runs. The rail badge counts only issues the panel can
+  present (none while the engine is off). Every call is account-scoped:
+  reconnecting the same data root keeps the watchlist and issues, and a
+  different root shows its own empty state.
+- **Specs linked**: `04-ux/01-ui-ia.md` §3.1,
+  `01-product/04-wechat-private-domain-assistant.md` §4.4,
+  `01-product/05-wechat-assistant-p1a-data-path.md` §12,
+  `03-runtime/04-data-storage.md` §4.15.
+- **Automation**: component and engine coverage exists in
+  `apps/desktop/test/wechat-issues-panel.test.mjs`,
+  `apps/desktop/test/wechat-issue-engine.test.mjs`, and the Main IPC tests;
+  the cross-process visual walk (analysis against a live provider, evidence
+  focus, count updates) is manual.
+- **Status**: Draft; run manually with an authorized test account when a real
+  analysis provider is available.

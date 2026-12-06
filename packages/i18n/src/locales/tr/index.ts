@@ -209,7 +209,7 @@ export const tr = {
       dismiss: "Sorun değil",
       reopen: "Yeniden aç",
       evidence: "Kanıtlar",
-      countLabel: "{{count}} açık görev",
+      countLabel: "Açık görevler: {{count}}",
       type: {
         complaint: "Şikayet",
         aftersales: "Satış sonrası",

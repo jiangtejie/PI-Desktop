@@ -616,7 +616,7 @@ test("an open-issue count rides the row before the unread badge", async () => {
     assert.ok(groupItem, "the group row renders");
     assert.match(
       groupItem,
-      /class="conversation-row-issue-count"><span class="conversation-issue-label">2 open issue\(s\)<\/span><span aria-hidden="true">2<\/span></,
+      /class="conversation-row-issue-count"><span class="conversation-issue-label">Open issues: 2<\/span><span aria-hidden="true">2<\/span></,
       "the indicator carries a visually hidden label beside the aria-hidden number",
     );
     assert.ok(

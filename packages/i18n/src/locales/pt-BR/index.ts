@@ -209,7 +209,7 @@ export const ptBR = {
       dismiss: "Não é um problema",
       reopen: "Reabrir",
       evidence: "Evidências",
-      countLabel: "{{count}} tarefas abertas",
+      countLabel: "Tarefas abertas: {{count}}",
       type: {
         complaint: "Reclamação",
         aftersales: "Pós-venda",

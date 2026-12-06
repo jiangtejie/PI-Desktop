@@ -1,4 +1,4 @@
-# 04. Data Storage (Schema v36)
+# 04. Data Storage (Schema v37)
 
 The Shared TypeScript schema version mirrors the current Rust storage version.
 Changing the storage schema does not by itself change the IPC protocol version.
@@ -1584,6 +1584,93 @@ CREATE INDEX idx_notifications_unread
   read is one indexed update, and clear deletes notification rows only. None of
   these operations changes sessions, turns, or transcripts.
 
+### 4.15 wechat_watch_sessions / wechat_issues / wechat_issue_evidence — smart issues (schema v37)
+
+Host-owned state for the read-only smart-issue loop (ADR 0351). All three
+tables are account-scoped by `account_key`, the `sha256` of the normalized
+WeChat data root (first 32 hex) computed in Main; the raw path never reaches
+the database.
+
+```sql
+CREATE TABLE wechat_watch_sessions (
+  account_key      TEXT NOT NULL,
+  session_id       TEXT NOT NULL,
+  session_title    TEXT NOT NULL,
+  watched          INTEGER NOT NULL DEFAULT 1,
+  watermark_ms     INTEGER NOT NULL DEFAULT 0,   -- newest processed moment
+  watermark_ids    TEXT NOT NULL DEFAULT '[]',   -- bounded JSON seen ids
+  last_analyzed_at INTEGER,
+  last_method      TEXT,                         -- 'llm' | 'rule'
+  last_error       TEXT,                         -- stable code only
+  last_coverage    TEXT,                         -- 'truncated'
+  created_at       INTEGER NOT NULL,
+  updated_at       INTEGER NOT NULL,
+  PRIMARY KEY (account_key, session_id)
+);
+
+CREATE TABLE wechat_issues (
+  id                TEXT PRIMARY KEY,            -- UUIDv4
+  account_key       TEXT NOT NULL,
+  session_id        TEXT NOT NULL,
+  session_title     TEXT NOT NULL,
+  type              TEXT NOT NULL,               -- complaint | aftersales | logistics | price | inquiry | suggestion | other
+  title             TEXT NOT NULL,
+  summary           TEXT NOT NULL,
+  status            TEXT NOT NULL,               -- open | done | stalled | archived
+  doubt             INTEGER NOT NULL DEFAULT 0,
+  severity          TEXT,                        -- high | normal | low
+  customers         TEXT NOT NULL DEFAULT '[]',  -- JSON display names
+  anchor_message_id TEXT NOT NULL,
+  anchor_at         INTEGER NOT NULL,
+  follow_up         INTEGER NOT NULL DEFAULT 0,
+  follow_up_at      INTEGER,
+  auto_done         INTEGER NOT NULL DEFAULT 0,
+  reopen_count      INTEGER NOT NULL DEFAULT 0,
+  resolved_at       INTEGER,
+  created_at        INTEGER NOT NULL,
+  updated_at        INTEGER NOT NULL
+);
+
+CREATE TABLE wechat_issue_evidence (
+  issue_id   TEXT NOT NULL,
+  message_id TEXT NOT NULL,
+  role       TEXT NOT NULL,                      -- 'anchor' | 'evidence'
+  sender     TEXT NOT NULL,
+  snippet    TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  PRIMARY KEY (issue_id, message_id)
+);
+
+CREATE INDEX wechat_issues_scope
+  ON wechat_issues (account_key, session_id, status);
+CREATE INDEX wechat_issues_recent
+  ON wechat_issues (account_key, updated_at DESC);
+```
+
+- `wechat_watch_sessions` is the watchlist plus the per-session read
+  watermark the engine polls from: `watermark_ms` and the bounded JSON
+  `watermark_ids` (the seen ids at that moment, recent 200), so a 5-minute
+  overlap re-read never re-processes a message. `last_*` columns keep the
+  most recent analysis trace: `last_error` holds a stable failure code
+  (`LLM_FAILED`, `ANALYSIS_FAILED`, `MODEL_UNAVAILABLE`) and
+  `last_coverage` holds `truncated` when the read window could not promise
+  completeness — never message bodies. A state write for an unlisted
+  conversation inserts `watched = 0`; only the watch-set path changes who
+  the user follows.
+- `wechat_issues` is the state machine (`open`, `done`, `stalled`,
+  `archived`) anchored to the message that raised it. Operator transitions
+  stamp `resolved_at` for `done`/`stalled`, leave it untouched for
+  `archived`, and clear it while bumping `reopen_count` exactly once when a
+  closed issue returns to `open`.
+- `wechat_issue_evidence` keeps the ordered anchors an issue cites with the
+  sender and a bounded snippet, so the panel needs no extra message read.
+- Retention: issues persist until archived; evidence is trimmed to the
+  newest 50 rows per issue on every upsert. Deleting a watch entry leaves
+  its issues in place.
+- The renderer reads this state only through the `wechat.issues.list` /
+  `watch.*` / `setStatus` RPC methods; `state.*` and `upsert` are
+  engine-only (see [P1-A data path](../01-product/05-wechat-assistant-p1a-data-path.md) §12).
+
 ### Dropped from v1
 
 | v1 table | v2 home |
@@ -1863,6 +1950,11 @@ truncating at a guessed position.
   multiple completion receipts to share one turn. Migration backs up v35 and
   registers existing receipts as singletons without rewriting transcript text,
   changing queue identities, or replaying settled work.
+- **Schema v37 is additive.** It adds the read-only smart-issue tables
+  `wechat_watch_sessions`, `wechat_issues`, and `wechat_issue_evidence`
+  (ADR 0351, § 4.15). No existing table is touched; the migration keeps a v36
+  backup and only creates the new tables and indexes, so a pre-v37 database
+  upgrades in place with its watchlist and issues starting empty.
 - **Schema v14 is additive.** It adds nullable `sessions.deleted_at`, the
   partial deletion index, and `session_import_origins`. Existing sessions stay
   active and have no origin rows. The migration runs in the same guarded
@@ -1894,6 +1986,8 @@ destructive migration or a second settings store.
 - notifications: enforce the newest-200 global cap after every insert and at
   boot as a defensive repair; rows otherwise survive restart until cleared,
   pruned, or cascade-deleted with their session.
+- wechat_issue_evidence: trimmed to the newest 50 rows per issue on every
+  upsert; issues themselves persist until archived (§ 4.15).
 - transcript files: user data, never pruned or swept — removed only with
   their session (delete or scheduled-run cleanup). Orphan files (session row
   gone, file present) are preserved, not garbage-collected: the file is the

@@ -209,7 +209,7 @@ export const zhCN = {
       dismiss: "不是问题",
       reopen: "重开",
       evidence: "证据",
-      countLabel: "{{count}} 条待办",
+      countLabel: "待办：{{count}}",
       type: {
         complaint: "客诉",
         aftersales: "售后",

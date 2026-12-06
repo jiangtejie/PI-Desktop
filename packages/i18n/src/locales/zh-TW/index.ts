@@ -209,7 +209,7 @@ export const zhTW = {
       dismiss: "不是問題",
       reopen: "重開",
       evidence: "證據",
-      countLabel: "{{count}} 則待辦",
+      countLabel: "待辦：{{count}}",
       type: {
         complaint: "客訴",
         aftersales: "售後",

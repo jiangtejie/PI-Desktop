@@ -250,7 +250,9 @@ Main to the data service:
 
 The product path removes `files.read` and the plugin-tool probe. The
 retained UI data channels are typed, sender-asserted, and unused by
-P1-A's Settings page except for status.
+P1-A's Settings page except for status. L1 adds the smart-issue
+renderer channels, the engine-only host methods, and the
+`messages.since` service read documented in §12.
 
 ## 5. Tool contracts
 
@@ -284,7 +286,7 @@ P1-A's Settings page except for status.
 
 P1-A shipped the first three tools; `wechat_list_contacts` and
 `wechat_search_messages` joined on 2026-12-06 through the same
-host-owned provider path (see §12).
+host-owned provider path (see §13).
 
 `wechat_list_sessions` text example:
 
@@ -603,7 +605,122 @@ Open follow-ups:
   native branding.
 - Real-mode packaging, clean-VM validation, and S7 performance.
 
-## 12. Change log
+## 12. L1 smart-issue data path (read-only)
+
+The L1 issue loop ([product spec](04-wechat-private-domain-assistant.md)
+§4.4) reuses the P1-A connection. It adds one data-service read, one
+host RPC family, one settings object, and one renderer/engine split; it
+adds no WeChat write, no second database, and no parallel provider
+path.
+
+### 12.1 Data service: `messages.since`
+
+Main-to-service read, used only by the issue engine (no renderer IPC
+channel):
+
+```ts
+wechat.messages.since({ sessionId, sinceMs, limit? }) → {
+  messages: WechatMessageSummary[],   // oldest → newest
+  truncated: boolean,
+  nextCursor: null,
+}
+```
+
+- Strict `>` semantics: a row with `createdAt === sinceMs` counts as
+  already seen; only strictly newer rows are returned.
+- The engine passes `watermark_ms - 5 min` (clamped to the epoch) and
+  drops already-seen message ids, so a backfilled older row is still
+  read while a seen row never becomes a duplicate issue.
+- `limit` defaults to 200 and clamps to 1..500.
+- Reads are served from the reader's latest bounded 500-row window and
+  filtered in the service; the vendor reader SQL is unchanged.
+  `truncated: true` means the caller must cycle again: unseen rows
+  remain beyond the page, or the bounded window starts after
+  `sinceMs` and older unseen rows may have fallen out of it. The engine
+  then records coverage and advances its watermark to the oldest
+  returned row instead of leaving a silent gap.
+- The message key gate matches `messages.list`
+  (`WECHAT_KEY_INVALID` / `WECHAT_KEY_PARTIAL`); an invalid
+  `sinceMs` is `INVALID_ARGUMENT`.
+
+### 12.2 Host RPC: `wechat.issues.*`
+
+Host-core owns three issue tables (schema v37). The caller split is
+the trust boundary:
+
+| Method | Caller | Purpose |
+| --- | --- | --- |
+| `wechat.issues.list` | renderer, engine | Issues plus per-status counts for the derived account, optionally scoped to one session and a status whitelist; the list limit clamps to 1..500 |
+| `wechat.issues.watch.list` | renderer, engine | Watch rows with the stored watermark and last analysis stamps |
+| `wechat.issues.watch.set` | renderer | Watch or unwatch one conversation |
+| `wechat.issues.setStatus` | renderer, engine | Operator transitions through the renderer (`open`, `done`, `archived`); the engine supplies the settle-managed flags and `stalled` |
+| `wechat.issues.state.get` / `state.set` | engine only | Read or write the watermark (`watermarkMs` + bounded `watermarkIds`) and the last analysis trace |
+| `wechat.issues.upsert` | engine only | Create or merge one issue and replace its evidence |
+
+- Renderer channels are `pi-desktop/wechat/issues.list`,
+  `pi-desktop/wechat/issues.watch.list`,
+  `pi-desktop/wechat/issues.watch.set`,
+  `pi-desktop/wechat/issues.status`, and
+  `pi-desktop/wechat/issues.analyze`. Each asserts the main-window
+  sender, rejects fields outside the channel's allowlist, and derives
+  `accountKey` in Main from the live connection (`sha256` of the
+  normalized data root, first 32 hex); the renderer never supplies it,
+  and an unconfigured or disconnected connection fails the channel
+  closed with `WECHAT_NOT_CONNECTED`.
+- `issues.analyze` runs the engine's manual pass, not a host method; it
+  fails closed while the engine is unavailable (`WECHAT_RESTARTING`).
+- `stalled` transitions, auto-done flags, follow-up stamps, and every
+  upsert stay on the Main-to-host path the engine owns; the renderer
+  cannot write them.
+- Host validation bounds every payload: issue type, status, severity,
+  evidence role, analysis method, and coverage enums; title ≤ 120 and
+  summary ≤ 400 characters; evidence rows ≤ 50, each with sender ≤ 100
+  and snippet ≤ 400 characters; watermark ids ≤ 200 entries of ≤ 64
+  characters; upsert rejects unknown fields.
+
+### 12.3 Settings: `wechatIssues`
+
+`AppSettings.wechatIssues` is one normalized object:
+
+```json
+{
+  "enabled": false,
+  "providerId": "<provider>",
+  "modelId": "<model>",
+  "autoCloseHours": 72,
+  "stalledDays": 14
+}
+```
+
+- `enabled` defaults to false; an absent or malformed value normalizes
+  to `{ "enabled": false }`.
+- Engine off means zero model calls: both timer passes exit before any
+  issue read or provider resolution, the issues panel renders its
+  settings pointer, and a manual analyse fails closed with
+  `WECHAT_UNSUPPORTED`. Manual analysis requires the switch.
+- `providerId` / `modelId` pin the analysis model; absent means the
+  default chat provider/model through the same provider resolution and
+  usage accounting as the assistant.
+- `autoCloseHours` floors to 1..720 and `stalledDays` to 1..365; the
+  engine falls back to 72 h / 14 days when a stored value is not
+  positive.
+- The section renders on the existing Settings → WeChat page below the
+  connection card; it is a settings-gated destination, not part of the
+  product surface.
+
+### 12.4 Account scope and retention
+
+- `account_key` is `sha256` of the normalized WeChat data root (first
+  32 hex), computed in Main. The raw path never reaches host-core or
+  the renderer, and reconnecting the same root keeps the same scope;
+  a replaced root starts a new scope.
+- Watch rows keep `watermark_ms` plus a bounded JSON seen-id set
+  (recent 200 ids); the engine advances it only after a fully
+  successful pass.
+- Evidence is trimmed to the newest 50 rows per issue on every upsert.
+  Unwatching a conversation does not delete its issues.
+
+## 13. Change log
 
 - 2026-12-04: Initial P1-A data-path design.
 - 2026-12-06: The two remaining product-contract read-only tools joined
@@ -624,3 +741,16 @@ Open follow-ups:
   Plan/Goal media denial are unchanged. `truncated` flags a saturated
   window or a text-budget shrink, with `deliveredCount` whenever it is
   set.
+- 2026-12-06: L1 smart-issue data path added (read-only; §12). One new
+  service read, `messages.since`, returns mapped messages strictly
+  newer than a watermark with a `truncated` coverage flag. One host
+  RPC family, `wechat.issues.*`, splits renderer methods (`list`,
+  `watch.list`, `watch.set`, `setStatus` with operator statuses only)
+  from engine-only methods (`state.get` / `state.set` / `upsert`). One
+  settings object, `AppSettings.wechatIssues`, keeps the engine off by
+  default — zero model calls while off and manual analyse fails closed
+  with `WECHAT_UNSUPPORTED` — and configures the analysis model plus
+  the auto-close and stalled thresholds. Every renderer channel
+  asserts the main-window sender and derives the account scope in Main;
+  no key, path, or message body crosses that boundary, and no WeChat
+  write, send, or UI automation is added.

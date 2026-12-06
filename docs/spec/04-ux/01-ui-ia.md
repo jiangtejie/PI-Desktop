@@ -232,6 +232,32 @@ and never paints under it. Selection across the product is one expression: a
 brand-tinted wash plus a 1px brand hairline. Selecting a contact row reuses
 the same controller read as before; only the presentation changed.
 
+The reading pane's right side is a two-destination side panel: **Issues**
+(the default destination when the panel opens) and **Assistant**. Collapsed,
+it is an icon rail with one button per destination, and the Issues button
+carries the open-issue count as a badge; open, a tab strip names both
+destinations and shows the same count beside the Issues tab, and the body
+renders only the active destination. The Issues destination groups the
+account's or the open conversation's issues into **Open / Done / Stalled**
+tabs (待办 / 已办 / 异常; stored `open` / `done` / `stalled`; archived issues
+leave all three tabs), each tab printing its own count, with the panel head
+fixed and carrying the analysis action in the conversation scope. The panel
+scopes to the open conversation and
+shows the account's issues across conversations when none is open; a card in
+the all scope names its conversation. The thread head carries the watch toggle
+(Watch this conversation / Stop watching) beside the kind chip once the stored
+watch flag is known, and a watched contact row with open issues shows a quiet
+count in its trailing column without displacing the unread badge. An issue
+card renders its type tag, title, one-line summary, doubt / awaiting-reply /
+auto-closed flags, its anchor moment, Mark done or Reopen, Not an issue for a
+doubt hit, and its evidence rows (sender plus bounded snippet); selecting an
+evidence row focuses that message through the same centered, tinted,
+Back-to-latest path as a message-search hit. The panel explains the engine-off
+state with a pointer to Settings → WeChat → Smart issues, renders a loading
+state for its first unanswered refresh, and keeps scope-aware empty states: not
+watched (with Watch and Analyse now actions), watched but empty (with the last
+analysed moment), and neutral per-tab or global copy in the all scope.
+
 - Empty state: a restrained hero title ("What can I help you build?" — an open
   project turns its name into a dotted-underline
   switcher that lists the sidebar's open projects, can search them, can

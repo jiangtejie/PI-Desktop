@@ -1105,7 +1105,7 @@ test("the view threads the issue props to the session column and the thread", as
       html.match(/<section class="conversation-list"[\s\S]*?<\/section>/)?.[0] ?? "";
     assert.match(
       list,
-      /class="conversation-row-issue-count"><span class="conversation-issue-label">3 open issue\(s\)<\/span><span aria-hidden="true">3<\/span></,
+      /class="conversation-row-issue-count"><span class="conversation-issue-label">Open issues: 3<\/span><span aria-hidden="true">3<\/span></,
       "the active row carries its open-issue count",
     );
     assert.match(html, /<button[^>]*>Stop watching<\/button>/, "the thread head shows the watched state");

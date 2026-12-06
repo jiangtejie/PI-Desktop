@@ -112,6 +112,40 @@ Do not maintain two product IAs. Pruned surfaces are removed from the
 product build once the new IA is stable; the fork does not ship a hidden
 coding mode.
 
+### 4.4 Smart issues (L1, read-only loop)
+
+The product ships an opt-in, read-only issue loop for a user-curated
+watchlist. It tells the operator what needs action without ever
+writing to WeChat or sending a message:
+
+- **Watchlist.** Nothing is analysed by default. The operator watches
+  or unwatches a conversation from the thread head (Watch this
+  conversation / Stop watching) or from the issues panel's empty
+  state, and only watched conversations are polled. Manual "Analyse
+  now" covers a one-off read of the open conversation.
+- **Extraction.** Every 60 s the Main-owned engine reads messages
+  strictly newer than the stored watermark (a 5-minute overlap re-read
+  deduped by message id) and extracts actionable issues through the
+  operator's configured provider, with a deterministic keyword
+  fallback when the model fails. A rule-only settlement pass runs
+  every 2 minutes and never calls a model.
+- **State machine.** Issues start `open` (a weak rule-only hit carries
+  a doubt flag that needs confirmation) and move to `done` (operator,
+  or rule-based auto-close after 72 h of customer silence following a
+  reply), `stalled` (anchor older than 14 days with no reply), or
+  `archived` (dismissed; not shown in the panel tabs). Reopening
+  returns an issue to `open` and counts the reopen once.
+- **Evidence.** Every issue keeps bounded evidence anchored to the
+  message that raised it, with sender and snippet, so the detail view
+  can jump to the original message through the existing focus path.
+- **No sending, no UIA, no WeChat writes.** The loop only reads WeChat
+  data and writes its own host-owned issue state; the WeChat data
+  service contract grows by one read.
+- **Off by default.** The global switch lives in Settings → WeChat →
+  Smart issues; while off the engine makes zero model calls, the panel
+  points at that section, and a manual analysis fails closed
+  (`WECHAT_UNSUPPORTED`).
+
 ## 5. Architecture
 
 ```text
@@ -631,3 +665,29 @@ Do not reuse:
   contracts are unchanged; no new IPC channel, tool, or stored value
   ships. The monogram is the first glyph of the displayed title/sender
   because the read-only data path carries no avatar image.
+- 2026-12-06: Smart issues (L1, read-only) implemented. A user-curated
+  watchlist feeds a Main-owned engine that reads messages strictly
+  newer than a per-session watermark through the new `messages.since`
+  service read, extracts issues with the operator's configured
+  provider plus a deterministic keyword fallback, and persists them in
+  host-core schema v37 (`wechat_watch_sessions`, `wechat_issues`,
+  `wechat_issue_evidence`; evidence rows carry sender and snippet and
+  are trimmed to the newest 50 per issue). Rule-only settlement
+  records follow-up, auto-closes after customer silence (72 h
+  default), and stalls anchors older than 14 days; the model never
+  closes an issue. The right rail becomes a two-destination panel
+  (Issues default, Assistant); the issues destination groups Open /
+  Done / Stalled issues with per-tab counts and offers Mark done,
+  Reopen, Not an issue, and evidence jumps through the existing
+  message-focus path, and a watched contact row with open issues
+  shows a quiet count whose assistive label reads "Open issues:
+  {{count}}" in all nine locales. The renderer calls only `list`,
+  `watch.list`, `watch.set`, and `setStatus` with operator statuses
+  through sender-asserted channels that derive the account key in Main
+  (`sha256` of the normalized data root, first 32 hex); `state.*` and
+  `upsert` stay engine-only. The engine is off by default — zero model
+  calls while off, and manual analysis fails closed with
+  `WECHAT_UNSUPPORTED` — and is configured in Settings → WeChat →
+  Smart issues (`AppSettings.wechatIssues`). No sending, UI
+  automation, or WeChat write ships, and no real-account visual pass
+  has run.

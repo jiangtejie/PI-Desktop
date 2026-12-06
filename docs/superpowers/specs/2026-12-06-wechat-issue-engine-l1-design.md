@@ -1,6 +1,7 @@
 # WeChat Smart Issues (L1) — Design
 
-- Status: Draft for review
+- Status: Implemented (L1, read-only); this document is synced to the
+  shipped code — see §16 for the implementation sync notes
 - Date: 2026-12-06
 - Scope: L1 only — read-only extraction, issue state machine, and the
   right-rail issues panel. Automation, approvals, and outbound sending are
@@ -49,15 +50,19 @@ user-curated watchlist of conversations:
 | Panel | The right rail becomes a two-tab panel: **Issues** (default when the panel opens) and **Assistant**. Collapsed rail keeps both destinations. |
 | Ownership | Issue persistence lives in host-core SQLite (schema v37) per the frozen persistence model; the data service remains the only WeChat reader; Electron Main orchestrates the engine; `@pi-desktop/agent-runtime` performs the one-shot model call; the renderer only presents and issues operator actions. |
 | Extraction | LLM extraction with a strict JSON output, plus a deterministic rule fallback. LLM never decides closure; rules own follow-up, auto-close, and stalling (the `syd` split). |
-| Watermark | Per watched conversation: `watermark_ms` plus the bounded set of message ids seen at that millisecond; a read window overlaps 5 minutes before the watermark to catch backfilled rows, deduped by message id. |
+| Watermark | Per watched conversation: `watermark_ms` plus the bounded set of message ids seen at that millisecond (recent 200 ids); a read window overlaps 5 minutes before the watermark to catch backfilled rows, deduped by message id. |
 | State model | `open` / `done` (auto or manual, recorded) / `stalled` / `archived`, plus a `doubt` flag for rule-only weak hits that require confirmation. |
-| Evidence | Every issue keeps bounded evidence message ids (max 50) with an anchor message; the detail view reuses the existing search-jump focus path to locate the message. |
+| Evidence | Every issue keeps bounded evidence rows (max 50, each with sender and a bounded snippet) with an anchor message; the detail view reuses the existing search-jump focus path to locate the message. |
 | Safety | Read-only; engine off by default; message bodies of **watched** conversations only; the same provider boundary as the assistant; no keys, paths, or hidden telemetry in logs. |
 
 ## 4. Data model (host-core schema v37)
 
-All tables are account-scoped by `account_key` (the existing connection
-identity used to scope the assistant and panel memory).
+All tables are account-scoped by `account_key`: the `sha256` of the
+normalized WeChat data root (separators unified, trailing slashes
+dropped), first 32 hex characters, computed in Main from the live
+connection. The renderer never supplies it, and the raw path never
+reaches host-core or the renderer; reconnecting the same root keeps the
+same scope.
 
 ```sql
 CREATE TABLE wechat_watch_sessions (
@@ -66,7 +71,7 @@ CREATE TABLE wechat_watch_sessions (
   session_title TEXT NOT NULL,
   watched INTEGER NOT NULL DEFAULT 1,
   watermark_ms INTEGER NOT NULL DEFAULT 0,
-  watermark_ids TEXT NOT NULL DEFAULT '[]', -- bounded JSON array
+  watermark_ids TEXT NOT NULL DEFAULT '[]', -- bounded JSON, recent 200 ids
   last_analyzed_at INTEGER,
   last_method TEXT,                        -- 'llm' | 'rule'
   last_error TEXT,                         -- stable code only
@@ -103,6 +108,8 @@ CREATE TABLE wechat_issue_evidence (
   issue_id TEXT NOT NULL,
   message_id TEXT NOT NULL,
   role TEXT NOT NULL,                      -- 'anchor' | 'evidence'
+  sender TEXT NOT NULL,                    -- sender display name
+  snippet TEXT NOT NULL,                   -- bounded message text
   created_at INTEGER NOT NULL,
   PRIMARY KEY (issue_id, message_id)
 );
@@ -132,16 +139,19 @@ wechat.messages.since({ sessionId, sinceMs, limit? }) → {
 }
 ```
 
-- Chronological window of messages with `createdAt > sinceMs` (strictly newer;
-  a row exactly at the watermark counts as already seen), served from the
-  latest bounded reader window (500 rows) and filtered in the service; no
-  vendor SQL change.
+- Strict `>` semantics: only rows with `createdAt > sinceMs` are returned; a
+  row exactly at the watermark counts as already seen. A non-negative
+  `sinceMs` is required and an invalid one is `INVALID_ARGUMENT`.
+- Chronological window served from the latest bounded reader window
+  (500 rows) and filtered in the service; no vendor SQL change. `limit`
+  defaults to 200 and clamps to 1..500.
 - The engine passes `watermark_ms - 5min` and dedupes by message id, so a
   backfilled older row is still read while an already-seen row never creates
   a duplicate issue.
-- When the reader's 500-row window starts after `sinceMs`, the service sets
-  `truncated: true`; the engine records coverage and advances the watermark
-  to the oldest returned row (no silent gap).
+- When the reader's 500-row window starts after `sinceMs`, or unseen rows
+  remain beyond the page, the service sets `truncated: true`; the engine
+  records coverage and advances the watermark to the oldest returned row
+  (no silent gap).
 
 ### 5.2 Host-core RPC
 
@@ -151,8 +161,8 @@ New family `wechat.issues.*` (host-core owns the tables):
 | --- | --- | --- |
 | `wechat.issues.watch.list` | renderer, engine | Watched sessions for the account |
 | `wechat.issues.watch.set` | renderer | Watch / unwatch one conversation |
-| `wechat.issues.list` | renderer | Issues by account, optional session and status filter, plus counts |
-| `wechat.issues.setStatus` | renderer | Operator transitions: done / reopen / archive |
+| `wechat.issues.list` | renderer, engine | Issues by account, optional session and status filter, plus counts |
+| `wechat.issues.setStatus` | renderer, engine | Operator transitions (done / reopen / archive); the engine supplies the settle flags |
 | `wechat.issues.state.get` / `set` | engine only | Watermarks and analysis stamps |
 | `wechat.issues.upsert` | engine only | Issue create/merge with evidence |
 
@@ -183,14 +193,17 @@ poll (60s) ─▶ for each watched session with new rows:
               ─▶ advance watermark (only on success)
 settle (2min) ─▶ rule-only follow-up / auto-close / stalled for open issues
 manual ─▶ "Analyse now" runs the same extraction path once for the open
-          session (watched or not), with visible progress
+          session (watched or not), with visible progress; the global
+          switch must be on — while it is off the request fails closed
+          with WECHAT_UNSUPPORTED and no model call or issue read happens
 ```
 
 - **Batching**: one session per pass, global concurrency 1, at most 3 LLM
   batches per cycle; messages split by ≥15-minute gaps, ≤200 rows per batch;
-  leftover rows continue next cycle. A batch failure is recorded on the
-  session stamp and does not advance the watermark; three consecutive
-  failures pause that session until the next manual analysis.
+  leftover rows continue next cycle. A batch failure runs the keyword
+  fallback exactly once, records the stable code on the session stamp, and
+  does not advance the watermark, so the next poll retries; L1 has no
+  consecutive-failure circuit breaker.
 - **Prompt**: system prompt describes a private-domain issue extractor and
   returns strict JSON: `issues[] { type, title, summary, customers,
   severity?, anchorMessageId, evidenceMessageIds }` and
@@ -198,23 +211,28 @@ manual ─▶ "Analyse now" runs the same extraction path once for the open
   each open issue's id, type, title, and anchor line so the model can point
   at an existing issue. No free-form HTML; titles and summaries are plain
   text and bounded (title ≤ 120, summary ≤ 400).
-- **Rules fallback** (also the only closure authority): typed keyword hits
-  grouped by same customer + type within 60 minutes; a trailing customer
-  message with no attributable reply becomes a `doubt` issue.
+- **Rules fallback** (also the only closure authority): a keyword table maps
+  typed words to issue types. When the model path fails, the newest message
+  from anyone but the connected account is inspected and a hit becomes one
+  low-confidence `doubt` draft anchored at that message. Rules own follow-up,
+  auto-close, and stalling.
 - **Dedupe (three layers)**: model `sameAs` → merge into the existing issue
-  (keep the earliest anchor, union evidence); title bigram similarity
-  ≥0.40 within the same session/customer/type → merge; otherwise create.
-- **Settle rules** (`syd` proven semantics): attribute every own/team message
-  to the issue's customer; an issue is followed up when an attributable
-  reply exists after the anchor; auto-done after 72h of customer silence
-  after that reply (configurable, 0 disables); `stalled` when the anchor is
-  older than 14 days and no closure can be decided (configurable). LLM never
-  closes an issue.
+  (keep the earliest anchor, replace evidence with the newest 50 rows);
+  title bigram similarity ≥0.40 with an open issue of the same type in the
+  same session → merge; otherwise create.
+- **Settle rules** (`syd` proven semantics): a reply is any message the
+  connected account sent after the issue's anchor, and the customer tail is
+  every customer message after the last reply (or after the anchor when no
+  reply is known). An issue is followed up once such a reply exists;
+  auto-done after 72h of customer silence following the newest reply, and
+  `stalled` when the anchor is 14 days old and no reply was ever sent (both
+  configurable; a non-positive stored threshold falls back to its default).
+  LLM never closes an issue.
 - **Model call**: `completeOneShot` from `@pi-desktop/agent-runtime` with
-  the same provider binding used by the assistant (default chat model, or a
-  dedicated automation model from settings). Usage is recorded through the
-  existing accounting path. Deterministic parameters (low temperature) and
-  a bounded output.
+  the same provider binding used by the assistant (an explicit automation
+  model from settings, or the default chat model). Thinking is off, the
+  output is bounded (2048 tokens), and the strict JSON contract bounds the
+  payload. Usage is recorded through the existing accounting path.
 - **Clocks and tests**: the engine takes injected `now`, data reader, model
   client, and store client, so orchestration and every rule are unit
   testable without a provider, network, or real account.
@@ -224,33 +242,41 @@ manual ─▶ "Analyse now" runs the same extraction path once for the open
 ```
 create (rule or LLM) ─▶ open [doubt?]
 open ──operator done──▶ done(manual)
-open ──silence 72h──▶ done(auto)
-open ──anchor >14d──▶ stalled
-doubt ──operator confirm──▶ open
-doubt ──operator dismiss──▶ archived
+open ──silence 72h after reply──▶ done(auto)
+open ──anchor >14d, no reply──▶ stalled
+open [doubt] ──operator "Not an issue"──▶ archived
 done/stalled/archived ──operator reopen──▶ open (reopen_count++)
 ```
 
-Counts: 待办 = `open` including `doubt`; 已办 = `done`; 异常 = `stalled`
-plus per-session extraction failure stamps (shown as a status line, never as
-an issue). Archived issues are not counted.
+Counts: 待办 = `open` including `doubt`; 已办 = `done`; 异常 = `stalled`.
+Archived issues are not counted. A doubt issue is already `open`; the panel
+offers Mark done and "Not an issue" for it — there is no separate confirm
+step that clears the flag. A failed analysis or action is shown as a
+stable-code status line in the panel, never as an issue.
 
 ## 8. UI
 
 - **Right rail**: two destinations — Issues (badge = open count) and
   Assistant. Opening the panel defaults to Issues; the assistant keeps its
-  current transcript/composer. Panel mode is remembered per connection in
-  renderer memory (not persisted), matching the assistant expansion rule.
-- **Issues panel** (no conversation selected): all watched conversations,
-  grouped by tab 待办 / 已办 / 异常; each card shows type tag, title,
-  one-line summary, customer names, age, and a doubt/follow-up flag.
+  current transcript/composer. The expanded/collapsed state is remembered
+  per connection in renderer memory (not persisted), matching the assistant
+  expansion rule; the active destination starts at Issues for each mount so
+  a launch or connection switch never lands on Assistant unasked.
+- **Issues panel** (no conversation selected): the account's issues across
+  conversations, grouped by tab 待办 / 已办 / 异常; each card shows type tag,
+  title, one-line summary, its conversation title, anchor moment, and
+  doubt/follow-up/auto-closed flags plus the evidence rows and actions.
 - **Current conversation scope**: when a conversation is open, the panel
-  scopes to it by default with a "All watched" toggle in the panel header.
+  scopes to it; with none selected it shows the account's issues and each
+  card names its conversation. The scope follows the selection, so there is
+  no separate "All watched" switch.
 - **Issue detail**: summary, evidence timeline (sender, moment, snippet),
   and actions 已办 / 重开 / 不是问题. Selecting evidence jumps to the
   message via the existing `messages.list` focus window and tint.
-- **Watch control**: a 关注本群 / 忽略本群 action in the thread header
-  overflow menu, and the same action in the panel's empty state.
+- **Watch control**: a watch toggle (Watch this conversation / Stop
+  watching) in the thread header beside the kind chip, shown once the
+  stored watch flag is known; the panel's not-watched empty state carries
+  the same watch action plus Analyse now.
 - **Session list indicator**: a quiet count dot on watched rows with open
   issues, placed in the trailing column; it never replaces the unread
   badge and adds no new column.
@@ -262,12 +288,18 @@ an issue). Archived issues are not counted.
 
 ## 9. Settings
 
-Settings → WeChat gains an "Smart issues" section (outside the product
-surface, so it keeps the neutral Settings look):
+Settings → WeChat gains a "Smart issues" section below the connection card
+(inside the settings-gated destination, outside the product surface, so it
+keeps the neutral Settings look):
 
-- Global switch, default **off** (opt-in).
-- Automation model: default chat model, or an explicit provider/model.
-- Auto-close hours (default 72, 0 disables) and stalled days (default 14).
+- Global switch, default **off** (opt-in). While off, both engine timer
+  passes exit before any issue read or provider resolution, and manual
+  analysis fails closed with `WECHAT_UNSUPPORTED`.
+- Automation model: default chat model, or an explicit provider/model
+  (`providerId` / `modelId`; enabled providers only).
+- Auto-close hours (default 72, floored to 1..720) and stalled days
+  (default 14, floored to 1..365); a non-positive stored value falls back
+  to the default in the engine.
 - Poll cadence stays fixed at 60s in L1; the engine skips when the list is
   empty, so an idle watchlist costs no model calls.
 
@@ -357,3 +389,52 @@ surface, so it keeps the neutral Settings look):
 - Default automation model = current default chat model, overridable.
 - Auto-close 72h, stalled 14 days, poll 60s, 200 messages/batch — all
   configurable later if evidence shows different needs.
+
+## 16. Implementation sync notes
+
+The L1 implementation landed on `feat/wechat-issue-engine-l1`; the
+sections above are already updated where the shipped code differs from
+the reviewed draft. This section records the sync points:
+
+- **Evidence rows carry text.** `wechat_issue_evidence` gained `sender`
+  and `snippet` columns (§4) so the panel renders an evidence timeline
+  without a second message read; snippets are bounded to 400 characters
+  and the newest 50 rows per issue are kept on upsert.
+- **Account key.** The scope is `sha256` of the normalized data root
+  (first 32 hex) computed in Main (§4); the renderer never supplies it,
+  and a reconnect of the same root keeps the same scope.
+- **Watermark.** `watermark_ms` plus a bounded seen-id set (recent 200)
+  with a 5-minute overlap re-read (§4 and §6); the watermark advances
+  only after a fully successful pass, and a truncated window whose page
+  is entirely seen jumps to its oldest row with `lastCoverage =
+  "truncated"`.
+- **Strict `>` in `messages.since`.** A row exactly at the watermark
+  counts as seen; `limit` defaults to 200 and clamps to 1..500 (§5.1).
+- **Manual analysis needs the switch.** `analyse now` runs the engine
+  pass, and with the global switch off it fails closed with
+  `WECHAT_UNSUPPORTED` before any issue read or model call (§6).
+- **Settings placement.** The Smart issues section renders on the
+  existing Settings → WeChat page below the connection card — a
+  settings-gated destination, not part of the product surface (§9).
+- **Executable stale-answer guard.** The implementation plan pinned the
+  hook's race behavior with a `/generation/` text match. That text pin
+  was superseded by the executable request-gate helper
+  (`apps/desktop/src/features/wechat/issues/wechat-issues-request-gate.ts`
+  with its own tests); a text pin is not behavior coverage.
+- **Panel scope.** The draft's "All watched" header toggle was not
+  shipped; the panel scope follows the open conversation and shows the
+  account's issues when none is open. The thread-head watch toggle replaced
+  the draft's overflow-menu action.
+- **Operator statuses only.** The renderer `setStatus` channel accepts
+  `open` / `done` / `archived`; `stalled`, auto-done flags, follow-up
+  stamps, and upserts stay on the engine-only host path (§5.2).
+- **Narrower rule fallback.** The shipped fallback inspects only the newest
+  non-own message of the failing batch and produces at most one `doubt`
+  draft from a keyword hit; the draft's 60-minute grouping rule was not
+  implemented. A failed batch therefore runs one rule pass, records the
+  stable code, and retries on the next poll — there is no
+  consecutive-failure pause.
+- **Model-call bounds.** The one-shot call runs with thinking off and a
+  2048-token output cap; no explicit temperature is set, so "deterministic
+  parameters" means the strict JSON contract and the bounded output, not a
+  temperature floor.

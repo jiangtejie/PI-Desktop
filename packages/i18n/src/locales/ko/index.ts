@@ -209,7 +209,7 @@ export const ko = {
       dismiss: "문제 아님",
       reopen: "다시 열기",
       evidence: "근거",
-      countLabel: "열린 할 일 {{count}}개",
+      countLabel: "열린 할 일: {{count}}",
       type: {
         complaint: "불만",
         aftersales: "AS",
