@@ -1,17 +1,14 @@
 <div align="center">
 
-<img src="docs/public/readme/logo.png" alt="SY-Agent" width="108" />
+<img src="docs/public/readme/logo.png" alt="PI-Desktop" width="108" />
 
-# SY-Agent
+# PI-Desktop
 
 ### A modular desktop workspace for AI agents
 
 **Bring projects, agents, models, plugins, and workflows into one persistent desktop environment.**
 
 Local-first · Model-agnostic · Plugin-powered · macOS / Windows / Linux
-
-> **Product name:** SY-Agent. Repository, package, executable, app ID, and
-> release identifiers remain `PI-Desktop` until the rename migration ships.
 
 <br />
 

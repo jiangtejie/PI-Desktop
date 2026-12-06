@@ -2,15 +2,13 @@
 
 - Status: Draft for approval
 - Date: 2026-12-04
-- Product line: standalone WeChat private-domain assistant, delivered as a thin
-  fork of SY-Agent
-- Base: SY-Agent `0.25.0-beta.2` (repository/package identifiers: PI-Desktop;
-  host protocol v11, storage schema v36)
+- Product line: standalone WeChat private-domain assistant, delivered as a thin fork of PI-Desktop
+- Base: PI-Desktop `0.25.0-beta.2` (host protocol v11, storage schema v36)
 - Source domain project: `syd` (`wechat-cs-desktop`), a separate local-first WeChat operations assistant
 - Scope: P0 decisions, product UX and architecture boundaries, data-service contract draft, spike checklist. This document does not implement production code.
 
 > This is a fork product specification. It is not part of the upstream
-> SY-Agent baseline and does not change the frozen decisions in
+> PI-Desktop baseline and does not change the frozen decisions in
 > [00-baseline.md](../00-baseline.md). Any conflict with the frozen process,
 > data-ownership, or security model is resolved by an ADR before code lands.
 
@@ -18,9 +16,9 @@
 
 1. The product is a **native thin fork**. The first screen, primary
    navigation, onboarding, settings, and branding present a WeChat
-   private-domain assistant. A plugin page inside SY-Agent does not
+   private-domain assistant. A plugin page inside PI-Desktop does not
    satisfy this requirement.
-2. **AI remains SY-Agent's agent stack**: `pi-ai` / `pi-agent-core`,
+2. **AI remains PI-Desktop's agent stack**: `pi-ai` / `pi-agent-core`,
    provider and model settings, sessions, tools, permissions, approvals,
    notifications, and context compaction. No second AI SDK, provider
    store, or agent loop is introduced.
@@ -316,8 +314,7 @@ Do not reuse:
 
 ## 12. Open questions
 
-1. Product name and brand. Resolved: **SY-Agent**; the WeChat surface is the
-   private-domain shell rather than a separate product name.
+1. Product name and brand. Working title: WeChat Private-Domain Assistant.
 2. Whether existing `syd` users need a `cs.db` migration in P1. Default
    is a fresh store.
 3. Whether P1 ships Monitor and Customers as placeholders or only
@@ -615,8 +612,3 @@ Do not reuse:
   product rail footer. A later launch remembers whether the user last used
   Conversations or the Assistant and reopens that shell's unpersisted home;
   first launch stays on Conversations, and no transcript is restored.
-- 2026-12-06: Product display name unified to SY-Agent. `app.shellName`,
-  the tagline, tray/menu/notification/window-title copy, and user-facing
-  diagnostics use SY-Agent in every locale. The installer, executable, app
-  ID, user-data path, and updater keep PI-Desktop until a signed rename
-  migration ships.

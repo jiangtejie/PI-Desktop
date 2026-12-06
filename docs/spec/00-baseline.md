@@ -1,4 +1,4 @@
-# SY-Agent Baseline Freeze
+# PI-Desktop Baseline Freeze
 
 > [Session-owned Plan approval permissions](../adr/plan-approval-session-permission.md)
 > makes the Plan/legacy Goal approval default follow the owning Session's effective
@@ -138,8 +138,7 @@
 
 ## Frozen Decisions
 
-1. Product name: **SY-Agent** (display name; repository, package, executable,
-   app ID, and updater identifiers stay `PI-Desktop` for compatibility)
+1. Product name: **PI-Desktop**
 2. Desktop shell: **Electron**
 3. UI: **React + TypeScript + Vite + Tailwind**
 4. UI language default: **English**

@@ -1,16 +1,14 @@
 <div align="center">
 
-<img src="docs/public/readme/logo.png" alt="SY-Agent" width="108" />
+<img src="docs/public/readme/logo.png" alt="PI-Desktop" width="108" />
 
-# SY-Agent
+# PI-Desktop
 
 ### 可拆卸的 AI Agent 桌面工作台
 
 **把项目、Agent、模型、插件和工作流，装进一个长期可用的桌面环境。**
 
 本地优先 · 模型自由 · 插件驱动 · macOS / Windows / Linux
-
-> **产品名：SY-Agent。** 仓库、包名、可执行文件、应用 ID 与发布标识在改名迁移完成前仍为 `PI-Desktop`。
 
 <br />
 
