@@ -1164,6 +1164,32 @@ test("messages.since flags a reader window that starts after the watermark", asy
   );
 });
 
+test("messages.since truncates a full page when the reader window misses the watermark", async () => {
+  const rows = Array.from({ length: 500 }, (_, index) => ({
+    localId: index + 1,
+    serverId: String(index + 1),
+    sender: "peer",
+    localType: 1,
+    content: "x",
+    createTime: 1_796_100_000 + index, // all newer than the requested watermark
+  }));
+  const { handler, calls } = await connectedMessagesHandler({ rows });
+  const page = await handler.handle({
+    method: "messages.since",
+    params: { sessionId: "session-1", sinceMs: 1_796_000_000_000, limit: 500 },
+  });
+  assert.equal(page.ok, true, JSON.stringify(page));
+  assert.deepEqual(calls.listMessages, [["session-1", 500]], "the saturated reader window is read");
+  assert.equal(page.data.messages.length, 500, "the page itself fits the limit");
+  assert.equal(
+    page.data.truncated,
+    true,
+    "only the reader cut can flag truncation; no unseen row remains beyond the page",
+  );
+  assert.equal(page.data.messages.at(0).id, "srv:1", "the window's oldest row opens the page");
+  assert.equal(page.data.messages.at(-1).id, "srv:500", "the window's newest row closes the page");
+});
+
 test("messages.since reads the fixture window strictly newer than the watermark", async () => {
   const handler = createHandler();
   await handler.handle({ method: "connection.connect", params: { fixture: true } });

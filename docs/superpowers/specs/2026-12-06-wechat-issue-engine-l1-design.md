@@ -132,9 +132,10 @@ wechat.messages.since({ sessionId, sinceMs, limit? }) → {
 }
 ```
 
-- Chronological window of messages with `createdAt >= sinceMs`, served from
-  the latest bounded reader window (500 rows) and filtered in the service;
-  no vendor SQL change.
+- Chronological window of messages with `createdAt > sinceMs` (strictly newer;
+  a row exactly at the watermark counts as already seen), served from the
+  latest bounded reader window (500 rows) and filtered in the service; no
+  vendor SQL change.
 - The engine passes `watermark_ms - 5min` and dedupes by message id, so a
   backfilled older row is still read while an already-seen row never creates
   a duplicate issue.
