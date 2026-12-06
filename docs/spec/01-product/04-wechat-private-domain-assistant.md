@@ -612,3 +612,22 @@ Do not reuse:
   product rail footer. A later launch remembers whether the user last used
   Conversations or the Assistant and reopens that shell's unpersisted home;
   first launch stays on Conversations, and no transcript is restored.
+- 2026-12-06: Conversations surface follows the WeChat reading model. The
+  product rail narrows to 64px and renders every destination as one
+  aligned 44px square hit target with a shared hover wash and press
+  squeeze; the current destination adds a 3px edge marker, and the
+  More/Settings footer sits below a divider. The connected workbench
+  reserves the product titlebar's height (the absolute drag band used to
+  cover the list and thread headers) and puts the contact column's
+  search, the reading pane's title, and the assistant toggle on one 48px
+  header band. The contact column uses 36px rounded-square monogram
+  avatars, a two-line grid (title plus last-activity time over kind plus
+  unread), and a count-only soft status badge whose localized word stays
+  in the markup for assistive tech. The reading pane renders each
+  message as a monogram avatar, a sender/moment line, and a 15px chat
+  bubble with one small corner; system/`other` notices center as one
+  quiet pill instead of a bubble. The data path, selection behavior,
+  search, paging, media boundaries, errors, and Assistant panel
+  contracts are unchanged; no new IPC channel, tool, or stored value
+  ships. The monogram is the first glyph of the displayed title/sender
+  because the read-only data path carries no avatar image.

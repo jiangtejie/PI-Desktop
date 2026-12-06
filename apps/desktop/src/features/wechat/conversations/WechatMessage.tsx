@@ -2,23 +2,26 @@ import { useTranslation } from "react-i18next";
 import type { WechatMessageKind, WechatMessageSummary } from "@pi-desktop/shared";
 import { WechatMedia } from "./WechatMedia";
 import { WechatVideo } from "./WechatVideo";
+import { conversationInitial } from "./conversation-initial";
 import { wechatTimeLabel } from "./wechat-time";
 
 /**
  * One message row in the conversation thread.
  *
- * Text bodies render as text, system/`other` notices keep their text when
- * there is one, and media kinds render the message text (a file name) first.
- * An image or voice row that carries a media id mounts the per-row media
- * boundary (`WechatMedia`), and a video row with a media id mounts the video
- * boundary (`WechatVideo`); both own the visibility-armed read and paint the
- * loading, ready (image preview, voice player, or cached-video player), or
- * failed frame. The same kinds without an id keep the pending placeholder, and
- * file rows stay placeholders until a later phase. The row itself never reads a
- * payload and never injects HTML: an image/voice source is only ever the
- * service's bounded data URL on the boundary's element, a video source is only
- * the host-minted `pi-wechat-media` token URL, and every message field renders
- * through React text nodes.
+ * The row paints a WeChat-style entry: a monogram avatar, the sender and moment
+ * on a quiet head line, and the message itself inside a bubble. Text bodies
+ * render as text, system/`other` notices collapse to one centered notice
+ * instead of a sender row, and media kinds render the message text (a file
+ * name) first. An image or voice row that carries a media id mounts the
+ * per-row media boundary (`WechatMedia`), and a video row with a media id
+ * mounts the video boundary (`WechatVideo`); both own the visibility-armed
+ * read and paint the loading, ready (image preview, voice player, or cached
+ * video player), or failed frame. The same kinds without an id keep the
+ * pending placeholder, and file rows stay placeholders until a later phase.
+ * The row itself never reads a payload and never injects HTML: an image/voice
+ * source is only ever the service's bounded data URL on the boundary's
+ * element, a video source is only the host-minted `pi-wechat-media` token URL,
+ * and every message field renders through React text nodes.
  *
  * The time label prefers WeChat's own string (`timeText`, trimmed) and falls
  * back to the formatted `createdAt`; a corrupt or missing moment reads as the
@@ -61,6 +64,44 @@ export function WechatMessage({
   const providedTime = message.timeText?.trim();
   const timeLabel = providedTime || wechatTimeLabel(message.createdAt, locale);
   const hasText = message.text.trim().length > 0;
+  // A system notice is a centered row of its own: it has no sender row to
+  // speak of and no bubble to reply into.
+  const isSystem = message.kind === "other";
+
+  const body =
+    message.kind === "text" ? (
+      <p className="wechat-message-text">{message.text}</p>
+    ) : message.kind === "image" ||
+      message.kind === "voice" ||
+      message.kind === "video" ? (
+      <>
+        {hasText ? <p className="wechat-message-text">{message.text}</p> : null}
+        {message.mediaId ? (
+          message.kind === "video" ? (
+            <WechatVideo message={message} />
+          ) : (
+            <WechatMedia message={message} />
+          )
+        ) : (
+          <p className="wechat-message-pending">
+            {t("privateDomain.conversations.mediaPending")}
+          </p>
+        )}
+      </>
+    ) : MEDIA_KINDS.has(message.kind) ? (
+      <>
+        {hasText ? <p className="wechat-message-text">{message.text}</p> : null}
+        <p className="wechat-message-pending">
+          {t("privateDomain.conversations.mediaPending")}
+        </p>
+      </>
+    ) : hasText ? (
+      <p className="wechat-message-text">{message.text}</p>
+    ) : (
+      <p className="wechat-message-pending">
+        {t("privateDomain.conversations.mediaPending")}
+      </p>
+    );
 
   return (
     <li
@@ -68,44 +109,23 @@ export function WechatMessage({
       className={highlighted ? "wechat-message wechat-message-focus" : "wechat-message"}
       data-message-id={message.id}
     >
-      <div className="wechat-message-head">
-        <span className="wechat-message-sender">{message.sender}</span>
-        <time className="wechat-message-time" dateTime={machineTime}>
-          {timeLabel ?? t("privateDomain.conversations.messageTimeUnknown")}
-        </time>
-      </div>
-      {message.kind === "text" ? (
-        <p className="wechat-message-text">{message.text}</p>
-      ) : message.kind === "image" ||
-        message.kind === "voice" ||
-        message.kind === "video" ? (
-        <>
-          {hasText ? <p className="wechat-message-text">{message.text}</p> : null}
-          {message.mediaId ? (
-            message.kind === "video" ? (
-              <WechatVideo message={message} />
-            ) : (
-              <WechatMedia message={message} />
-            )
-          ) : (
-            <p className="wechat-message-pending">
-              {t("privateDomain.conversations.mediaPending")}
-            </p>
-          )}
-        </>
-      ) : MEDIA_KINDS.has(message.kind) ? (
-        <>
-          {hasText ? <p className="wechat-message-text">{message.text}</p> : null}
-          <p className="wechat-message-pending">
-            {t("privateDomain.conversations.mediaPending")}
-          </p>
-        </>
-      ) : hasText ? (
-        <p className="wechat-message-text">{message.text}</p>
+      {isSystem ? (
+        <div className="wechat-message-system">{body}</div>
       ) : (
-        <p className="wechat-message-pending">
-          {t("privateDomain.conversations.mediaPending")}
-        </p>
+        <>
+          <span className="wechat-message-avatar" aria-hidden>
+            {conversationInitial(message.sender)}
+          </span>
+          <div className="wechat-message-body">
+            <div className="wechat-message-head">
+              <span className="wechat-message-sender">{message.sender}</span>
+              <time className="wechat-message-time" dateTime={machineTime}>
+                {timeLabel ?? t("privateDomain.conversations.messageTimeUnknown")}
+              </time>
+            </div>
+            <div className="wechat-message-bubble">{body}</div>
+          </div>
+        </>
       )}
     </li>
   );

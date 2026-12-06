@@ -148,6 +148,16 @@ test("a selected session heads the thread and text rows carry sender, text, and 
 
     assert.match(items[0], /Li Wei/, "the sender is visible on the row");
     assert.match(items[0], /See you at six\./);
+    assert.match(
+      items[0],
+      /class="wechat-message-avatar" aria-hidden="true">L</,
+      "the row paints the sender's monogram",
+    );
+    assert.match(
+      items[0],
+      /class="wechat-message-bubble"/,
+      "the message text sits inside the chat bubble",
+    );
     const firstTime = items[0].match(/<time([^>]*)>([^<]*)<\/time>/i);
     assert.ok(firstTime, "each row carries a <time> label");
     assert.equal(
@@ -455,6 +465,16 @@ test("system notices render their text and an empty row falls back to the pendin
     const items = [...html.matchAll(/<li[^>]*>([\s\S]*?)<\/li>/g)].map((match) => match[1]);
     assert.equal(items.length, 2);
     assert.match(items[0], /You joined the group\./);
+    assert.match(
+      items[0],
+      /class="wechat-message-system"/,
+      "a system notice centers as its own notice row",
+    );
+    assert.doesNotMatch(
+      items[0],
+      /wechat-message-bubble/,
+      "a system notice has no reply bubble",
+    );
     assert.doesNotMatch(items[0], /Media preview is not available yet/);
     assert.match(items[1], /Media preview is not available yet/);
   });

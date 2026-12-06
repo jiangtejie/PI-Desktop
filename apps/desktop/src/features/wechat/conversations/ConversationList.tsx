@@ -9,6 +9,7 @@ import { IconRefresh } from "../../../components/icons";
 import { WechatActionErrorNotice } from "../WechatActionErrorNotice";
 import { wechatErrorCopyKey } from "../wechat-api";
 import { HighlightedText } from "./conversation-highlight";
+import { conversationInitial } from "./conversation-initial";
 import { wechatTimeLabel } from "./wechat-time";
 
 /**
@@ -139,27 +140,33 @@ export function ConversationList({
           aria-current={active ? "true" : undefined}
           onClick={() => onSelect(session.id)}
         >
+          <span className="conversation-row-avatar" aria-hidden>
+            {conversationInitial(session.title)}
+          </span>
           <span className="conversation-row-title">
             <HighlightedText text={session.title} query={query} />
           </span>
-          <span className="conversation-row-meta">
-            <Badge>{t(KIND_LABEL_KEYS[session.kind])}</Badge>
-            {session.unread > 0 ? (
-              <Badge>
-                {t("privateDomain.conversations.unread")} {session.unread}
-              </Badge>
-            ) : null}
-            <time
-              className="conversation-row-time"
-              dateTime={
-                time === null
-                  ? undefined
-                  : new Date(session.lastMessageAt).toISOString()
-              }
-            >
-              {time ?? t("privateDomain.conversations.messageTimeUnknown")}
-            </time>
+          <span className="conversation-row-kind">
+            {t(KIND_LABEL_KEYS[session.kind])}
           </span>
+          <time
+            className="conversation-row-time"
+            dateTime={
+              time === null
+                ? undefined
+                : new Date(session.lastMessageAt).toISOString()
+            }
+          >
+            {time ?? t("privateDomain.conversations.messageTimeUnknown")}
+          </time>
+          {session.unread > 0 ? (
+            <Badge className="conversation-row-unread">
+              <span className="conversation-unread-label">
+                {t("privateDomain.conversations.unread")}
+              </span>
+              {session.unread}
+            </Badge>
+          ) : null}
         </button>
       </li>
     );

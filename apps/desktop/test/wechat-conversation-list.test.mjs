@@ -507,7 +507,7 @@ test("a message search with nothing retained yet shows its loading note", async 
   });
 });
 
-test("rows render title, kind badge, unread count, and the last-activity time in service order", async () => {
+test("rows render title, kind label, unread count, and the last-activity time in service order", async () => {
   await withListModules(({ render, ConversationList }) => {
     const html = render(
       ConversationList,
@@ -530,11 +530,26 @@ test("rows render title, kind badge, unread count, and the last-activity time in
     assert.match(html, />Group<\/span>/);
     assert.match(html, />Official<\/span>/);
 
-    assert.match(html, /Unread 3/);
-    assert.match(html, /Unread 12/);
-    assert.doesNotMatch(html, /Unread 0/, "a read conversation shows no unread badge");
-
     const items = [...html.matchAll(/<li>([\s\S]*?)<\/li>/g)].map((match) => match[1]);
+
+    // The data path carries no avatar image, so the row paints a monogram.
+    assert.match(
+      html,
+      /class="conversation-row-avatar" aria-hidden="true">L</,
+      "the direct row's monogram is the contact's first glyph",
+    );
+
+    // The visible unread affordance is the count inside the badge; the
+    // localized word stays in the markup for assistive tech.
+    assert.match(html, /class="conversation-unread-label">Unread<\/span>3/);
+    assert.match(html, /class="conversation-unread-label">Unread<\/span>12/);
+    const readRow = items.find((item) => item.includes("Li Wei"));
+    assert.doesNotMatch(
+      readRow,
+      /conversation-unread-label/,
+      "a read conversation shows no unread badge",
+    );
+
     const groupItem = items.find((item) => item.includes("Studio group"));
     assert.ok(groupItem, "the group row renders");
     const time = groupItem.match(

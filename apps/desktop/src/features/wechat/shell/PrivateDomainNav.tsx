@@ -61,7 +61,7 @@ export function PrivateDomainNav({
               data-nav={target}
               onClick={() => onNavigate(target)}
             >
-              <Icon size={18} aria-hidden />
+              <Icon size={20} aria-hidden />
             </TooltipButton>
           );
         })}
@@ -78,7 +78,7 @@ export function PrivateDomainNav({
           data-nav="assistant"
           onClick={() => onNavigate("chat")}
         >
-          <IconSparkles size={18} aria-hidden />
+          <IconSparkles size={20} aria-hidden />
         </TooltipButton>
         <TooltipButton
           type="button"
@@ -89,7 +89,7 @@ export function PrivateDomainNav({
           data-nav="more"
           onClick={onMore}
         >
-          <IconMore size={18} aria-hidden />
+          <IconMore size={20} aria-hidden />
         </TooltipButton>
         <TooltipButton
           type="button"
@@ -98,7 +98,7 @@ export function PrivateDomainNav({
           data-nav="settings"
           onClick={onOpenSettings}
         >
-          <IconSettings size={18} aria-hidden />
+          <IconSettings size={20} aria-hidden />
         </TooltipButton>
       </div>
     </nav>

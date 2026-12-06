@@ -183,7 +183,7 @@ test("the non-product chrome keeps a visible return to Conversations", () => {
 
 test("the macOS rail starts below the native traffic lights", () => {
   /*
-   * The 72px product rail reaches the window's left edge, where macOS paints
+   * The 64px product rail reaches the window's left edge, where macOS paints
    * the traffic-light cluster (x16–76, y16). The rail must start its column
    * below that band, and fullscreen (no native lights) must collapse back.
    */
@@ -193,10 +193,23 @@ test("the macOS rail starts below the native traffic lights", () => {
   );
   assert.match(
     privateDomainStyles,
-    /:root\[data-platform="darwin"\]\[data-fullscreen="true"\] \.private-domain-nav \{\s*padding-top: 16px;\s*\}/,
+    /:root\[data-platform="darwin"\]\[data-fullscreen="true"\] \.private-domain-nav \{\s*padding-top: 12px;\s*\}/,
   );
   // The brand lockup and the icons stay inside that padded column.
-  assert.match(privateDomainStyles, /\.private-domain-nav \{\s*display: flex;[\s\S]*?padding: 16px 8px;/);
+  assert.match(
+    privateDomainStyles,
+    /\.private-domain-nav \{\s*display: flex;[\s\S]*?width: 64px;[\s\S]*?padding: 12px 6px 14px;/,
+  );
+  // One square hit target per destination, centered on the rail's axis.
+  assert.match(
+    privateDomainStyles,
+    /\.private-domain-nav \[data-nav\] \{\s*position: relative;\s*display: grid;\s*width: 44px;\s*height: 44px;\s*place-items: center;/,
+  );
+  // The active destination sits on the window edge, level with its icon.
+  assert.match(
+    privateDomainStyles,
+    /\.private-domain-nav \[data-nav\]\.active::before \{[\s\S]*?width: 3px;[\s\S]*?background: var\(--ds-accent\);/,
+  );
 });
 
 test("the product titlebar shows the page label with a branded return", async () => {

@@ -2,7 +2,7 @@ import { useCallback, useLayoutEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import type { WechatMessageSummary } from "@pi-desktop/shared";
 import { Button } from "../../../components/ui";
-import { IconRefresh } from "../../../components/icons";
+import { IconChat, IconRefresh } from "../../../components/icons";
 import { wechatErrorCopyKey } from "../wechat-api";
 import { WechatActionErrorNotice } from "../WechatActionErrorNotice";
 import { WechatMessage } from "./WechatMessage";
@@ -184,6 +184,9 @@ export function ConversationThread({
     return (
       <section className="conversation-thread" aria-labelledby={TITLE_ID}>
         <div className="conversation-thread-select">
+          <span className="conversation-thread-select-glyph" aria-hidden>
+            <IconChat size={22} />
+          </span>
           <h2 className="conversation-thread-title" id={TITLE_ID}>
             {t("privateDomain.conversations.selectTitle")}
           </h2>

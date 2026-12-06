@@ -192,15 +192,16 @@ are reached from the product rail's More menu.
 ### 3.1 Conversations (default) and chat home
 
 The app's default home is the Conversations product page inside the
-private-domain shell: a 72px navigation rail lists Conversations, Monitor,
-Customers, and Data, with Assistant, More, and Settings in its footer.
-Product pages render
-with that rail and never mount the PI session sidebar; the legacy session
-sidebar is the navigation of the PI routes. More is the secondary destination
-menu: Scheduled and Plugins, plus Settings, which opens the same modal as the
-sidebar footer. The Assistant footer item opens the chat home described below;
-because the two shells are alternatives, activating it replaces this rail with
-the PI session sidebar. Activating a
+private-domain shell: a 64px navigation rail lists Conversations, Monitor,
+Customers, and Data as one aligned column of 44px square destinations, with
+Assistant, More, and Settings in its footer below a divider. The current
+destination takes the rail's tonal pill plus a 3px edge marker level with its
+icon. Product pages render with that rail and never mount the PI session
+sidebar; the legacy session sidebar is the navigation of the PI routes. More
+is the secondary destination menu: Scheduled and Plugins, plus Settings, which
+opens the same modal as the sidebar footer. The Assistant footer item opens
+the chat home described below; because the two shells are alternatives,
+activating it replaces this rail with the PI session sidebar. Activating a
 brand/return control — the product titlebar control, the conversation top
 bar's Conversations control, or the Scheduled/Extensions titlebar band —
 returns to Conversations. The rail starts below the macOS traffic-light band,
@@ -208,6 +209,18 @@ so its brand lockup never sits under the native window buttons.
 
 The chat home below is the Assistant destination, reached from the rail's
 Assistant item.
+
+The connected Conversations surface follows the WeChat reading model: a
+contact column on the left (a monogram avatar beside a two-line grid — title
+and last-activity time on the first line, kind and unread count on the second)
+and the selected conversation on the right (monogram avatar, sender and moment
+on a quiet head line, and the message inside a bubble; system notices center
+as one quiet row). The contact column's search field, the reading pane's title,
+and the assistant toggle share one 48px header band. The contact column's
+section heading is visually hidden because the product titlebar already names
+the page. The product titlebar is an absolute drag band, so the surface
+reserves its height and never paints under it. Selecting a contact row reuses
+the same controller read as before; only the presentation changed.
 
 - Empty state: a restrained hero title ("What can I help you build?" — an open
   project turns its name into a dotted-underline
