@@ -149,14 +149,13 @@ test("conversation search sections and the index hint are cataloged in every loc
   assert.equal(english[hint], "Message search is unavailable on this account.");
   assert.equal(flattenCatalog(zhCN)[hint], "此账号暂不支持消息搜索。");
   assert.equal(flattenCatalog(zhTW)[hint], "此帳號暫不支援訊息搜尋。");
-  // Six non-zh locales carry the English copy for now, like the rest of the
-  // message-search keys this slice added.
+  // The six non-zh locales translate the hint with the rest of the WeChat
+  // surfaces; none may silently fall back to English.
   for (const id of ["de", "es", "fr", "ko", "pt-BR", "tr"]) {
-    assert.equal(
-      flattenCatalog(catalogs[id])[hint],
-      english[hint],
-      `${id} intentionally falls back to English for the new hint`,
-    );
+    const value = flattenCatalog(catalogs[id])[hint];
+    assert.equal(typeof value, "string", `${id} ${hint}`);
+    assert.ok(value.trim(), `${id} ${hint} must not be blank`);
+    assert.notEqual(value, english[hint], `${id} localizes the hint`);
   }
 });
 
