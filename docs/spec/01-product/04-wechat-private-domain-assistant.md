@@ -579,3 +579,10 @@ Do not reuse:
   memory is renderer-only (never written to storage or restored at
   boot), so a launch never activates an assistant session unasked. No
   copy or locale change is needed.
+- 2026-12-06: Six non-zh locales now translate the WeChat surfaces. The
+  `privateDomain` shell (navigation, onboarding, Customers,
+  Conversations, media, and the Assistant panel) and the WeChat
+  connection, consent, picker, status, and error catalogs for de, es,
+  fr, ko, pt-BR, and tr no longer fall back to English. Keys and
+  interpolation variables are unchanged; zh-CN and zh-TW remain the
+  source copy.
