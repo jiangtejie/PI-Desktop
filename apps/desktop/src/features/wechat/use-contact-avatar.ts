@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import type { WechatContactAvatar } from "@pi-desktop/shared";
-import { wechatDataApi, type WechatDataApi } from "../wechat-data-api";
+import { wechatDataApi, type WechatDataApi } from "./wechat-data-api";
 
 const AVATAR_MAX_BYTES = 512 * 1024;
 const AVATAR_MIMES = new Set([

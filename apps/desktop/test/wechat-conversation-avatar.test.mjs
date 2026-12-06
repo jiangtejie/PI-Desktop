@@ -2,11 +2,11 @@
  * Conversation avatar rendering and wiring.
  *
  * The reading pane's message rows show the locally cached head image when the
- * data service has one for the raw sender identity, and the existing monogram
- * otherwise. The presentational view is rendered through Vite's SSR graph so
- * both branches are reachable without the preload bridge; the container's
- * visibility arming and read queue are the Customers directory's hooks,
- * pinned at source level.
+ * data service has one for the raw sender identity, and the shared monogram
+ * fallback otherwise. The presentational seam is rendered through Vite's SSR
+ * graph so both branches are reachable without the preload bridge; the
+ * container's visibility arming and read queue are the shared WeChat avatar
+ * unit's hooks, pinned at source level.
  */
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
@@ -36,7 +36,7 @@ async function withAvatarModules(run) {
   });
   try {
     const { ConversationAvatarView, ConversationAvatar } = await server.ssrLoadModule(
-      "/src/features/wechat/conversations/ConversationAvatar.tsx",
+      "/src/features/wechat/conversations/conversation-avatar.tsx",
     );
     return await run({ ConversationAvatarView, ConversationAvatar });
   } finally {
@@ -49,12 +49,15 @@ test("a resolved head image fills the avatar plate", async () => {
     const html = renderToStaticMarkup(
       createElement(ConversationAvatarView, {
         avatar: AVATAR,
-        name: "Li Wei",
+        title: "Li Wei",
         className: "wechat-message-avatar",
       }),
     );
     assert.match(html, /^<span class="wechat-message-avatar" aria-hidden="true">/);
-    assert.match(html, /<img class="wechat-avatar-image" src="data:image\/png;base64,iVBORw0KGgo=" alt=""\/><\/span>$/);
+    assert.match(
+      html,
+      /<img class="conversation-avatar-image" src="data:image\/png;base64,iVBORw0KGgo=" alt="" draggable="false"\/><\/span>$/,
+    );
     assert.doesNotMatch(html, /Li Wei|>L</, "the monogram yields to the image");
   });
 });
@@ -64,7 +67,7 @@ test("without an avatar the row keeps the monogram", async () => {
     const missing = renderToStaticMarkup(
       createElement(ConversationAvatarView, {
         avatar: null,
-        name: "Li Wei",
+        title: "Li Wei",
         className: "wechat-message-avatar",
       }),
     );
@@ -75,7 +78,7 @@ test("without an avatar the row keeps the monogram", async () => {
     // head-image read arms only after the row approaches the viewport.
     const fallback = renderToStaticMarkup(
       createElement(ConversationAvatarView, {
-        name: "Chen Yu",
+        title: "Chen Yu",
         className: "wechat-message-avatar",
       }),
     );
@@ -90,17 +93,22 @@ test("the message row asks for the avatar by raw sender identity", async () => {
   );
   assert.match(
     source,
-    /import \{ ConversationAvatar \} from "\.\/ConversationAvatar"/,
+    /import \{ ConversationAvatar \} from "\.\/conversation-avatar"/,
     "the row uses the shared avatar component",
   );
   assert.match(
     source,
-    /username=\{message\.senderUsername\}/,
+    /username=\{message\.senderUsername \?\? ""\}/,
     "the avatar is addressed by the raw sender identity, never the display name",
   );
   assert.match(
     source,
-    /name=\{message\.sender\}/,
+    /title=\{message\.sender\}/,
     "the monogram falls back to the display name",
+  );
+  assert.match(
+    source,
+    /className="wechat-message-avatar"[\s\S]*?lazy/,
+    "a message row arms its avatar read only near the viewport",
   );
 });

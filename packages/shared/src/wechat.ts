@@ -100,6 +100,17 @@ export type WechatContactsQuery = { query?: string; limit?: number };
 
 export type WechatMessageKind = "text" | "image" | "voice" | "video" | "file" | "other";
 
+/**
+ * One official-account/link app message parsed from the raw appmsg XML: the
+ * title and the body stay separate instead of one flattened `[链接] title ·
+ * description` line, so a notice with its own line structure reads as a card.
+ * Only link cards (appmsg type 5/49) carry one.
+ */
+export type WechatMessageCard = {
+  title: string;
+  description?: string;
+};
+
 export type WechatMessageSummary = {
   id: string;
   sessionId: string;
@@ -120,6 +131,8 @@ export type WechatMessageSummary = {
    * source cannot tell the direction, so a renderer never guesses.
    */
   isSend?: boolean;
+  /** Present for link/app cards; the row renders it instead of `text`. */
+  card?: WechatMessageCard;
 };
 
 export type WechatMediaResult = {

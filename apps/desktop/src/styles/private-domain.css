@@ -134,11 +134,19 @@
   align-items: center;
   gap: 4px;
   padding: 4px 0 8px;
+  border: 0;
+  background: transparent;
   color: var(--ds-text-secondary);
+  cursor: pointer;
+  font-family: inherit;
   font-size: var(--text-3xs);
   font-weight: var(--font-weight-semibold);
   line-height: var(--leading-tight);
   text-align: center;
+}
+
+.private-domain-brand:hover {
+  color: var(--ds-text-primary);
 }
 
 /* One line, ellipsized: the rail stays a fixed column and the shell name is a
@@ -239,21 +247,13 @@
 /*
   Product titlebar — the product pages' chrome band. It reuses the legacy
   `main-titlebar` drag contract (opaque band, drag region) and only adds the
-  leading brand return and the page label; window controls stay in
-  `WindowControls`.
+  page label; the rail owns the destinations, so no second brand or home
+  button repeats here, and window controls stay in `WindowControls`.
 */
 
 .product-titlebar {
   justify-content: flex-start;
   gap: 6px;
-}
-
-.product-titlebar-brand {
-  /* The band is pointer-events: none so it can stay one drag surface; the
-     brand return opts back in like every other titlebar control. */
-  pointer-events: auto;
-  -webkit-app-region: no-drag;
-  app-region: no-drag;
 }
 
 .product-titlebar-title {

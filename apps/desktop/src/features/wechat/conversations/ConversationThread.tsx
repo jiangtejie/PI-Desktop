@@ -1,12 +1,17 @@
 import { useCallback, useLayoutEffect, useMemo, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import type { WechatMessageSummary, WechatSessionKind } from "@pi-desktop/shared";
-import { Button } from "../../../components/ui";
-import { IconChat, IconRefresh } from "../../../components/icons";
+import { Button, TooltipButton } from "../../../components/ui";
+import {
+  IconChat,
+  IconPanel,
+  IconRefresh,
+  IconStar,
+} from "../../../components/icons";
 import { wechatErrorCopyKey } from "../wechat-api";
 import { WechatActionErrorNotice } from "../WechatActionErrorNotice";
 import { WechatMessage } from "./WechatMessage";
-import { conversationInitial } from "./conversation-initial";
+import { ConversationAvatar } from "./conversation-avatar";
 import { groupWechatMessages } from "./wechat-message-groups";
 import { wechatDividerParts } from "./wechat-time";
 import type { ConversationsSessionRef } from "./conversations-controller";
@@ -59,9 +64,13 @@ const WATCH_LABEL_KEYS = {
  * keyboard focus.
  *
  * When the caller wires the smart-issue watch pair, the head carries the
- * watch toggle beside the kind chip: it shows the stored flag and forwards
- * the open session's pair with the inverted flag. Without that callback the
- * pane stays purely presentational and renders no toggle.
+ * watch chip beside the kind chip: it shows the stored flag with a star and
+ * forwards the open session's pair with the inverted flag. The head's
+ * trailing cluster also carries one side-panel toggle — the open
+ * conversation's issue count rides it as a badge — so the panel opens from
+ * the conversation it describes; the panel's own tab strip is the single
+ * switch between its issues and assistant destinations. Without those
+ * callbacks the pane stays purely presentational and renders none of them.
  *
  * Rows render their text and, for image and voice kinds that carry a media
  * id, the per-row media boundary; video and file kinds stay placeholders until
@@ -101,6 +110,12 @@ export type ConversationThreadProps = {
    * inverted flag. Absent (no issues destination wired) hides the toggle.
    */
   onSetWatch?: (sessionId: string, sessionTitle: string, watched: boolean) => void;
+  /** Open smart issues of the open conversation; zero hides the badge. */
+  issueCount?: number;
+  /** The side panel is open; its tab strip owns the destination switch. */
+  sidePanelOpen?: boolean;
+  /** Opens or closes the side panel (the last destination is remembered). */
+  onToggleSidePanel?: () => void;
 };
 
 const TITLE_ID = "wechat-conversation-thread-title";
@@ -120,6 +135,9 @@ export function ConversationThread({
   onRetry,
   watched = false,
   onSetWatch,
+  issueCount = 0,
+  sidePanelOpen = false,
+  onToggleSidePanel,
 }: ConversationThreadProps) {
   const { t, i18n } = useTranslation();
   const locale = i18n.resolvedLanguage ?? i18n.language;
@@ -247,9 +265,11 @@ export function ConversationThread({
   return (
     <section className="conversation-thread" aria-labelledby={TITLE_ID}>
       <header className="conversation-thread-head">
-        <span className="conversation-thread-avatar" aria-hidden>
-          {conversationInitial(session.title)}
-        </span>
+        <ConversationAvatar
+          className="conversation-thread-avatar"
+          username={session.id}
+          title={session.title}
+        />
         <h2 className="conversation-thread-title" id={TITLE_ID}>
           {session.title}
         </h2>
@@ -258,16 +278,42 @@ export function ConversationThread({
             {t(KIND_LABEL_KEYS[session.kind])}
           </span>
         ) : null}
-        {onSetWatch ? (
-          <Button
-            size="sm"
-            variant="ghost"
-            className="conversation-thread-watch"
-            onClick={() => onSetWatch(session.id, session.title, !watched)}
-          >
-            {t(watched ? WATCH_LABEL_KEYS.watched : WATCH_LABEL_KEYS.unwatched)}
-          </Button>
-        ) : null}
+        <div className="conversation-thread-actions">
+          {onSetWatch ? (
+            <Button
+              size="sm"
+              variant="ghost"
+              className={
+                watched
+                  ? "conversation-thread-watch is-watched"
+                  : "conversation-thread-watch"
+              }
+              aria-pressed={watched}
+              title={t(watched ? WATCH_LABEL_KEYS.watched : WATCH_LABEL_KEYS.unwatched)}
+              onClick={() => onSetWatch(session.id, session.title, !watched)}
+            >
+              <IconStar size={14} aria-hidden />
+              {t(watched ? WATCH_LABEL_KEYS.watched : WATCH_LABEL_KEYS.unwatched)}
+            </Button>
+          ) : null}
+          {onToggleSidePanel ? (
+            <TooltipButton
+              type="button"
+              className="conversation-thread-panel-toggle"
+              tooltip={t("privateDomain.issues.panelLabel")}
+              ariaLabel={t("privateDomain.issues.panelLabel")}
+              aria-expanded={sidePanelOpen}
+              onClick={onToggleSidePanel}
+            >
+              <IconPanel size={17} aria-hidden />
+              {issueCount > 0 ? (
+                <span className="conversation-thread-count" aria-hidden>
+                  {issueCount}
+                </span>
+              ) : null}
+            </TooltipButton>
+          ) : null}
+        </div>
       </header>
       {errorCode === null ? null : (
         <WechatActionErrorNotice

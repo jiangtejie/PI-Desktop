@@ -112,9 +112,9 @@ test("an idle or loading video row shows the video loading copy and no source", 
 test("a failed video row shows the stable code, the WeChat copy, and Retry without a source", async () => {
   await withViewModules(({ render }) => {
     const html = render({ sender: SENDER, state: errorState("WECHAT_MEDIA_UNAVAILABLE") });
-    assert.match(html, /class="wechat-media-error" role="alert"/);
-    assert.match(html, /<code>WECHAT_MEDIA_UNAVAILABLE<\/code>/);
+    assert.match(html, /class="wechat-media-error" role="alert" title="WECHAT_MEDIA_UNAVAILABLE"/);
     assert.match(html, /That media item is no longer available\./);
+    assert.doesNotMatch(html, /<code>/, "the raw code stays on the tooltip, not the body");
     assert.match(html, /<button[^>]*>Retry<\/button>/);
     assert.doesNotMatch(html, /src=/, "a failed read must never carry a src");
     assert.doesNotMatch(html, /<video/);
@@ -124,7 +124,7 @@ test("a failed video row shows the stable code, the WeChat copy, and Retry witho
 test("a failure without a code falls back to the stable media-unavailable copy", async () => {
   await withViewModules(({ render }) => {
     const html = render({ sender: SENDER, state: errorState(null) });
-    assert.match(html, /<code>WECHAT_MEDIA_UNAVAILABLE<\/code>/);
+    assert.match(html, /title="WECHAT_MEDIA_UNAVAILABLE"/);
     assert.match(html, /That media item is no longer available\./);
     assert.match(html, /<button[^>]*>Retry<\/button>/);
     assert.doesNotMatch(html, /src=/);
@@ -170,8 +170,8 @@ test("a ready payload outside the token contract shows the unsupported fallback"
     for (const { case: name, state } of unsafeStates) {
       assert.equal(isRenderableVideoResult(state.result), false, name);
       const html = render({ sender: SENDER, state });
-      assert.match(html, /class="wechat-media-error" role="alert"/, name);
-      assert.match(html, /<code>WECHAT_MEDIA_UNSUPPORTED<\/code>/, name);
+      assert.match(html, /class="wechat-media-error" role="alert" title="WECHAT_MEDIA_UNSUPPORTED"/, name);
+      assert.doesNotMatch(html, /<code>/, name);
       assert.match(
         html,
         /This media type is not supported and is not delivered\./,
@@ -192,8 +192,7 @@ test("a ready payload outside the token contract shows the unsupported fallback"
 test("a ready row whose player failed shows the unavailable frame with Retry and no source", async () => {
   await withViewModules(({ render }) => {
     const html = render({ sender: SENDER, state: READY_VIDEO, playbackFailed: true });
-    assert.match(html, /class="wechat-media-error" role="alert"/);
-    assert.match(html, /<code>WECHAT_MEDIA_UNAVAILABLE<\/code>/);
+    assert.match(html, /class="wechat-media-error" role="alert" title="WECHAT_MEDIA_UNAVAILABLE"/);
     assert.match(html, /That media item is no longer available\./);
     assert.match(html, /<button[^>]*>Retry<\/button>/);
     assert.doesNotMatch(html, /src=/, "a failed playback must not keep the stale source");

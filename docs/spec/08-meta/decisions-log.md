@@ -467,6 +467,7 @@ section mirrors only marketplace/catalog items still blocking nothing.
 | D684 | One settings destination owns one subject | **Amend D143 / D166 / D678: the Settings rail is fifteen single-subject destinations in four clusters, retiring `general` and `ai` into Appearance, Conversation, Behavior, and System.** | Two destinations had become mixed landing places. See ADR 0345. |
 | D685 | Composer model picker: text rail and segmented reasoning | **Amend D458: the reasoning control in the combined Composer model menu is a segmented track with a raised pill under the selected level, placed in the menu footer, instead of a rail with track dots. The native range input, its column geometry, latest-wins commits and keyboard ownership are unchanged. The model list uses a text-only source rail with one sliding marker; Escape clears a typed search before closing the menu. Renderer only. See `04-ux/08-component-spec.md` and E2E-050.** | The dot rail and colored source tiles read heavy next to compact model rows; a segmented pill and a text rail match the rest of the menu chrome. |
 | D690 | Differing spellings of one tool argument are rejected | **Amend D273: when a `Read`/`Write`/`Edit`/`BrowserPreview`/`Glob`/`Grep` call names one argument under several accepted spellings with different values, the runtime fails it with `INVALID_ARGUMENT` before execution and quotes every value; identical values still fold to one. The canonical name no longer silently wins. Runtime only: no IPC, storage, host-protocol, or schema change.** | Issue #2552: calls stored `path` with conversational junk (`Wizard.tsx here?`, `Wizard.tsx:{`) beside a clean `file_path`. Canonical-wins ran the junk path every time, and host-core never saw the clean value. Picking either spelling is a guess; naming both lets the next call send one. |
+| D691 | Product-shell chrome drops duplicated entries | **Amend D357 and the product-titlebar return: the viewport-fixed work-panel toggle belongs to the chat shell — private-domain product pages hide it while no work panel is open, and keep it only while an open panel still needs its close control. The product titlebar carries only the page label; the product rail's Conversations destination is the single return.** | Two stacked brand marks and a chat-only toggle repeated the rail's own entries. See ADR 0195 (amended). |
 
 ## R. Decision rules going forward
 
@@ -5460,3 +5461,12 @@ See ADR 0344.
   every spelling and asks for `path` alone. Identical values still fold.
 - Transcripts recorded earlier keep their meaning: the compaction file-op
   collector still reads `path` first, which is how those calls ran.
+
+## 2026-12-06 — Product-shell chrome drops duplicated entries (D691)
+
+- Amend D357: the viewport-fixed work-panel toggle belongs to the chat shell.
+  Private-domain product pages hide it while no work panel is open, and keep
+  it only while an already-open panel still needs its close control.
+- The product titlebar drops its brand/home button. The product rail's
+  Conversations destination is the single return, so the drag band carries
+  only the page label. See ADR 0195 (amended) and the product IA.

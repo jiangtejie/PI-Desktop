@@ -23,7 +23,10 @@
  * when the scope holds issues elsewhere, a wholly empty scope explains how to
  * start, and a card names its own conversation. The session scope's
  * watched-empty state also repeats when this conversation was last analysed,
- * from the same watch row the thread head's toggle reads.
+ * from the same watch row the thread head's toggle reads. Watching is the
+ * reading pane head's chip — the panel's not-watched state explains it and
+ * keeps only the one-off Analyse now action, so the watch intent has a single
+ * entry point.
  *
  * An evidence point is a button: selecting one asks the workbench to open
  * that message through the message-search focus path, which centers and tints
@@ -89,7 +92,6 @@ export function IssuesPanel({
   state,
   engineEnabled,
   onAnalyze,
-  onSetWatch,
   onSetStatus,
   onJump,
 }: {
@@ -97,7 +99,6 @@ export function IssuesPanel({
   state: WechatIssuesState;
   engineEnabled: boolean;
   onAnalyze: (sessionId: string, sessionTitle: string) => void;
-  onSetWatch: (sessionId: string, sessionTitle: string, watched: boolean) => void;
   onSetStatus: (issueId: string, status: "open" | "done" | "archived") => void;
   onJump: (issue: WechatIssue, messageId: string) => void;
 }) {
@@ -158,13 +159,6 @@ export function IssuesPanel({
               <Button
                 size="sm"
                 variant="secondary"
-                onClick={() => onSetWatch(scope.sessionId, scope.sessionTitle, true)}
-              >
-                {t("privateDomain.issues.watch")}
-              </Button>
-              <Button
-                size="sm"
-                variant="ghost"
                 disabled={state.analyzing}
                 onClick={() => onAnalyze(scope.sessionId, scope.sessionTitle)}
               >
@@ -240,7 +234,9 @@ export function IssuesPanel({
         ) : null}
       </header>
       <div
-        className="issues-body"
+        className={
+          groups[tab].length === 0 ? "issues-body is-empty" : "issues-body"
+        }
         id={BODY_ID}
         role="tabpanel"
         aria-labelledby={TAB_IDS[tab]}

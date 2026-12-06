@@ -149,7 +149,7 @@ async function withWorkbenchModules(run) {
     optimizeDeps: { noDiscovery: true, include: [] },
   });
   try {
-    const { ConversationsWorkbench, ConversationsWorkbenchView, deriveCanLoadOlder, deriveIssueCounts, deriveRailIssueCount, deriveWatchToggleAvailable } =
+    const { ConversationsWorkbench, ConversationsWorkbenchView, deriveCanLoadOlder, deriveIssueCounts, deriveIssueBadgeCount, deriveWatchToggleAvailable } =
       await server.ssrLoadModule(
         "/src/features/wechat/conversations/ConversationsWorkbench.tsx",
       );
@@ -175,7 +175,7 @@ async function withWorkbenchModules(run) {
       ConversationsWorkbenchView,
       deriveCanLoadOlder,
       deriveIssueCounts,
-      deriveRailIssueCount,
+      deriveIssueBadgeCount,
       deriveWatchToggleAvailable,
       conversationsConnectionKey,
       WechatCoverageNotice,
@@ -344,13 +344,13 @@ test("the assistant slot closes the panes row, after the reading pane", async ()
   });
 });
 
-test("the container mounts the collapsed side panel rail beside the panes", async () => {
+test("the container starts with no side panel and no permanent rail", async () => {
   await withWorkbenchModules(({ render, ConversationsWorkbench }) => {
     // Server rendering runs no effects: this is the container's first frame
     // with a fake data API and an explicit connection identity. The side panel
-    // starts collapsed, so the rail — both of its destinations — is the whole
-    // panel on screen, and it must already sit inside the panes row the narrow
-    // overlay anchors to.
+    // starts closed and renders nothing; the destinations live in context —
+    // the reading pane's head for an open conversation, the session column's
+    // head (the all-scope issues entry) while none is open.
     const calls = [];
     const fakeApi = {
       ensureConnected: async () => {
@@ -369,21 +369,13 @@ test("the container mounts the collapsed side panel rail beside the panes", asyn
     const html = render(ConversationsWorkbench, { connectionKey: "acct:1", api: fakeApi });
     assert.match(html, /class="conversations-workbench"/);
     assert.match(html, /class="conversation-thread/);
-    assert.match(
-      html,
-      /<aside class="assistant-panel-rail" aria-label="Smart issues">/,
-      "the two-destination panel starts collapsed",
-    );
-    assert.match(html, /aria-label="Issues"/, "the rail offers the issues destination");
-    assert.match(html, /aria-label="Assistant"/, "the rail offers the assistant destination");
-    assert.match(html, /aria-expanded="false"/);
-    assert.doesNotMatch(html, /class="assistant-panel"/, "no open panel before the user asks");
+    assert.doesNotMatch(html, /assistant-panel-rail/, "no permanent rail exists");
+    assert.doesNotMatch(html, /class="assistant-panel/, "no open panel before the user asks");
     assert.doesNotMatch(html, /role="tablist"/, "the tabs only exist while the panel is open");
-    assert.ok(
-      html.indexOf('class="conversation-thread') <
-        html.indexOf('class="assistant-panel-rail"'),
-      "the rail closes the panes row after the reading pane",
-    );
+    // With no open conversation the session column's head carries the
+    // all-scope issues entry instead.
+    assert.match(html, /class="conversation-list-issues-toggle"/);
+    assert.match(html, /aria-label="Smart issues"/);
     assert.deepEqual(calls, [], "server rendering never reaches the data API");
   });
 });
@@ -955,13 +947,28 @@ test("the container hands the side panel the connection identity and the active 
   );
   assert.match(
     source,
-    /const railIssueCount = deriveRailIssueCount\(engineEnabled, issuesState\.counts\);/,
-    "the rail count is derived through the exported boundary helper",
+    /const issueBadgeCount = deriveIssueBadgeCount\(engineEnabled, issuesState\.counts\);/,
+    "the badge count is derived through the exported boundary helper",
   );
   assert.match(
     source,
-    /issueCount=\{railIssueCount\}/,
-    "the rail badge reads the engine-gated count",
+    /issueCount=\{issueBadgeCount\}/,
+    "the panel tab count reads the engine-gated count",
+  );
+  assert.match(
+    source,
+    /threadIssueCount=\{[\s\S]*?issueCounts\[activeWechat\.id\][\s\S]*?\}/,
+    "the head badge reads the open conversation's own open issues",
+  );
+  assert.match(
+    source,
+    /sidePanelOpen=\{sidePanelOpen\}[\s\S]*?onToggleSidePanel=\{toggleSidePanel\}/,
+    "the reading pane's head opens and closes the panel",
+  );
+  assert.match(
+    source,
+    /allIssuesAction=\{\s*activeWechat === null/,
+    "the all-scope entry exists only while no conversation is open",
   );
 });
 
@@ -1047,12 +1054,12 @@ test("the rail count and the thread toggle respect the engine switch and the fir
   // explanation, so a stale count would advertise hidden issues), and the
   // toggle stays hidden while the first watch answer is unresolved.
   await withWorkbenchModules(
-    ({ deriveRailIssueCount, deriveWatchToggleAvailable }) => {
+    ({ deriveIssueBadgeCount, deriveWatchToggleAvailable }) => {
       const counts = { open: 3, done: 1, stalled: 0, archived: 0 };
-      assert.equal(deriveRailIssueCount(true, counts), 3, "an enabled engine counts its open issues");
-      assert.equal(deriveRailIssueCount(true, null), 0, "an unresolved count is zero");
-      assert.equal(deriveRailIssueCount(false, counts), 0, "a disabled engine hides the badge");
-      assert.equal(deriveRailIssueCount(false, null), 0);
+      assert.equal(deriveIssueBadgeCount(true, counts), 3, "an enabled engine counts its open issues");
+      assert.equal(deriveIssueBadgeCount(true, null), 0, "an unresolved count is zero");
+      assert.equal(deriveIssueBadgeCount(false, counts), 0, "a disabled engine hides the badge");
+      assert.equal(deriveIssueBadgeCount(false, null), 0);
 
       assert.equal(
         deriveWatchToggleAvailable({ loading: true, loadedOnce: false, sessions: [] }),
@@ -1108,7 +1115,11 @@ test("the view threads the issue props to the session column and the thread", as
       /class="conversation-row-issue-count"><span class="conversation-issue-label">Open issues: 3<\/span><span aria-hidden="true">3<\/span></,
       "the active row carries its open-issue count",
     );
-    assert.match(html, /<button[^>]*>Stop watching<\/button>/, "the thread head shows the watched state");
+    assert.match(
+      html,
+      /class="[^"]*conversation-thread-watch is-watched[^"]*"[^>]*aria-pressed="true"[^>]*>[\s\S]*?Stop watching<\/button>/,
+      "the thread head shows the watched state",
+    );
     const bare = render(
       ConversationsWorkbenchView,
       viewProps(
@@ -1145,7 +1156,13 @@ test("the workbench owns the side panel's open and mode state", async () => {
     /useState\(\(\) =>\s*readAssistantPanelExpanded\(sidePanelMemoryKey\),?\s*\)/,
     "a remount restores the connection's remembered expansion",
   );
-  assert.match(source, /const next = !sidePanelOpen/);
+  assert.match(
+    source,
+    /const setPanelExpanded = \(next: boolean\) => \{[\s\S]*?writeAssistantPanelExpanded\(sidePanelMemoryKey, next\);[\s\S]*?setSidePanelOpen\(next\);/,
+    "each toggle records the new expansion and applies it",
+  );
+  assert.match(source, /const toggleSidePanel = \(\) => setPanelExpanded\(!sidePanelOpen\)/);
+  assert.match(source, /const toggleAllIssues = \(\) => \{/);
   assert.match(
     source,
     /writeAssistantPanelExpanded\(sidePanelMemoryKey, next\)/,

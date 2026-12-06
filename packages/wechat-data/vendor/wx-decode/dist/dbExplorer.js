@@ -254,6 +254,7 @@ async function getMessagesAroundData(options, sessionId, focusSec, limit = 100) 
             localType: message.localType,
             typeLabel: (0, watch_1.getMessageTypeLabel)(message.localType),
             content: message.content,
+            rawContent: message.rawContent || null,
             mediaPath: message.mediaPath || null,
             mediaKind: message.mediaKind || null,
             createTime: message.createTime,
@@ -1394,6 +1395,9 @@ async function getContactsData(options) {
         const sourceDb = (0, dbSession_1.findContactDb)(state);
         if (!sourceDb)
             return [];
+        // Resolved names before the row query: a chatroom whose own row has no
+        // name can still carry one in the stranger table.
+        const contactNames = (0, dbSession_1.loadContactMetaMap)(state);
         return (0, dbSession_1.withPlainDb)(state, sourceDb, (db) => {
             const tableName = (0, dbSession_1.resolveContactTableName)(db);
             if (!tableName)
@@ -1416,7 +1420,11 @@ async function getContactsData(options) {
             ])} FROM ${(0, dbSession_1.quoteIdentifier)(tableName)} ${where} ORDER BY ${orderBy}`);
             return rows.map((row) => {
                 const username = String(row.username || '');
-                const displayName = String(row.remark || row.nick_name || row.alias || username);
+                const ownName = String(row.remark || row.nick_name || row.alias || '').trim();
+                const fallbackName = contactNames.get(username)?.displayName ?? '';
+                const displayName = ownName ||
+                    (fallbackName && fallbackName !== username ? fallbackName : '') ||
+                    username;
                 const kind = (0, dbSession_1.classifySession)(username, {
                     username,
                     displayName,
@@ -1505,6 +1513,7 @@ async function getMessagesData(options, sessionId, limit = 200) {
             localType: message.localType,
             typeLabel: (0, watch_1.getMessageTypeLabel)(message.localType),
             content: message.content,
+            rawContent: message.rawContent || null,
             mediaPath: message.mediaPath || null,
             mediaKind: message.mediaKind || null,
             createTime: message.createTime,

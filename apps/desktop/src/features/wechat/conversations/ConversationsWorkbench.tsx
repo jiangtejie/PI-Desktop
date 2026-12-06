@@ -137,11 +137,11 @@ export function deriveIssueCounts(
 }
 
 /**
- * The rail's open-issue badge mirrors the issues panel: a disabled engine
+ * The open-issue badge count mirrors the issues panel: a disabled engine
  * shows the settings explanation instead of tabs, so a stale stored count
  * must not advertise issues the panel cannot present.
  */
-export function deriveRailIssueCount(
+export function deriveIssueBadgeCount(
   engineEnabled: boolean,
   counts: WechatIssueCounts | null,
 ): number {
@@ -199,6 +199,14 @@ export type ConversationsWorkbenchViewProps = {
   watched?: boolean;
   /** The thread head's watch toggle, forwarded from the container. */
   onSetWatch?: (sessionId: string, sessionTitle: string, watched: boolean) => void;
+  /** Open smart issues of the open conversation; zero hides the badge. */
+  threadIssueCount?: number;
+  /** The side panel is open; its tab strip owns the destination switch. */
+  sidePanelOpen?: boolean;
+  /** Opens or closes the side panel (the last destination is remembered). */
+  onToggleSidePanel?: () => void;
+  /** The all-scope issues entry, shown only while no conversation is open. */
+  allIssuesAction?: { count: number; pressed: boolean; onToggle: () => void };
 };
 
 export function ConversationsWorkbenchView({
@@ -217,6 +225,10 @@ export function ConversationsWorkbenchView({
   issueCounts,
   watched = false,
   onSetWatch,
+  threadIssueCount = 0,
+  sidePanelOpen = false,
+  onToggleSidePanel,
+  allIssuesAction,
 }: ConversationsWorkbenchViewProps) {
   // The list can be filtered to rows that no longer contain the open session
   // (search changes only the list), so the thread follows the state's summary,
@@ -250,6 +262,7 @@ export function ConversationsWorkbenchView({
           messageSearchErrorCode={state.messageSearchErrorCode}
           onSelectMessageHit={onSelectMessageHit}
           issueCounts={issueCounts}
+          allIssuesAction={allIssuesAction}
         />
         <ConversationThread
           session={active}
@@ -266,6 +279,9 @@ export function ConversationsWorkbenchView({
           onRetry={retryThread}
           watched={watched}
           onSetWatch={onSetWatch}
+          issueCount={threadIssueCount}
+          sidePanelOpen={sidePanelOpen}
+          onToggleSidePanel={onToggleSidePanel}
         />
         {assistant}
       </div>
@@ -344,11 +360,11 @@ export function ConversationsWorkbench({
       (row) => row.sessionId === activeWechat.id && row.watched,
     );
   const issueCounts = deriveIssueCounts(issuesState.issues);
-  // The rail badge counts only what the panel can present: a disabled engine
-  // shows its settings explanation, never a stored count. The thread toggle
-  // waits for the first watch answer, so it never offers to watch a
-  // conversation whose stored flag is still unknown.
-  const railIssueCount = deriveRailIssueCount(engineEnabled, issuesState.counts);
+  // The badge counts only what the panel can present: a disabled engine shows
+  // its settings explanation, never a stored count. The thread toggle waits
+  // for the first watch answer, so it never offers to watch a conversation
+  // whose stored flag is still unknown.
+  const issueBadgeCount = deriveIssueBadgeCount(engineEnabled, issuesState.counts);
   const watchFromThread = deriveWatchToggleAvailable(issuesState)
     ? (sessionId: string, sessionTitle: string, nextWatched: boolean) => {
         void issues.setWatch(sessionId, sessionTitle, nextWatched);
@@ -387,10 +403,21 @@ export function ConversationsWorkbench({
     readAssistantPanelExpanded(sidePanelMemoryKey),
   );
   const [sideMode, setSideMode] = useState<SidePanelMode>("issues");
-  const toggleSidePanel = () => {
-    const next = !sidePanelOpen;
+  const setPanelExpanded = (next: boolean) => {
     writeAssistantPanelExpanded(sidePanelMemoryKey, next);
     setSidePanelOpen(next);
+  };
+  const toggleSidePanel = () => setPanelExpanded(!sidePanelOpen);
+  // The session column's all-scope entry is the panel's only control while no
+  // conversation is open, so it toggles: an open issues destination closes,
+  // anything else opens (or switches to) the issues destination.
+  const toggleAllIssues = () => {
+    if (sidePanelOpen && sideMode === "issues") {
+      setPanelExpanded(false);
+      return;
+    }
+    setSideMode("issues");
+    setPanelExpanded(true);
   };
   return (
     <ConversationsWorkbenchView
@@ -408,12 +435,25 @@ export function ConversationsWorkbench({
       issueCounts={issueCounts}
       watched={watched}
       onSetWatch={watchFromThread}
+      threadIssueCount={
+        activeWechat === null ? 0 : issueCounts[activeWechat.id] ?? 0
+      }
+      sidePanelOpen={sidePanelOpen}
+      onToggleSidePanel={toggleSidePanel}
+      allIssuesAction={
+        activeWechat === null
+          ? {
+              count: issueBadgeCount,
+              pressed: sidePanelOpen && sideMode === "issues",
+              onToggle: toggleAllIssues,
+            }
+          : undefined
+      }
       assistant={
         <WorkbenchSidePanelView
           open={sidePanelOpen}
           mode={sideMode}
-          issueCount={railIssueCount}
-          onToggle={toggleSidePanel}
+          issueCount={issueBadgeCount}
           onModeChange={setSideMode}
           assistant={
             <AssistantPanel
@@ -429,9 +469,6 @@ export function ConversationsWorkbench({
               engineEnabled={engineEnabled}
               onAnalyze={(sessionId, sessionTitle) =>
                 void issues.analyze(sessionId, sessionTitle)
-              }
-              onSetWatch={(sessionId, sessionTitle, nextWatched) =>
-                void issues.setWatch(sessionId, sessionTitle, nextWatched)
               }
               onSetStatus={(issueId, status) =>
                 void issues.setStatus(issueId, status)

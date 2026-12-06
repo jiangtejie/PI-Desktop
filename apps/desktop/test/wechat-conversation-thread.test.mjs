@@ -746,7 +746,7 @@ test("a focused search hit swaps older paging for a banner and tints its row", a
   });
 });
 
-test("the thread head carries the watch toggle for the open conversation", async () => {
+test("the thread head carries the watch chip for the open conversation", async () => {
   await withThreadModules(({ render, ConversationThread }) => {
     const noop = () => undefined;
     const unwatched = render(ConversationThread, threadProps({ onSetWatch: noop }));
@@ -755,19 +755,23 @@ test("the thread head carries the watch toggle for the open conversation", async
     assert.ok(head, "the thread head renders");
     assert.match(
       head,
-      /<button[^>]*>Watch this conversation<\/button>/,
-      "an unwatched thread offers watching",
+      /<button[^>]*class="[^"]*conversation-thread-watch[^"]*"[^>]*aria-pressed="false"[^>]*>[\s\S]*?Watch this conversation<\/button>/,
+      "an unwatched thread offers watching with its state exposed",
     );
     assert.ok(
-      head.indexOf("conversation-thread-kind") < head.indexOf("Watch this conversation"),
-      "the toggle sits beside the kind chip",
+      head.indexOf("conversation-thread-kind") < head.indexOf("conversation-thread-watch"),
+      "the chip sits beside the kind chip",
     );
 
     const watched = render(
       ConversationThread,
       threadProps({ watched: true, onSetWatch: noop }),
     );
-    assert.match(watched, /<button[^>]*>Stop watching<\/button>/, "a watched thread offers the inverse");
+    assert.match(
+      watched,
+      /<button[^>]*class="[^"]*conversation-thread-watch is-watched[^"]*"[^>]*aria-pressed="true"[^>]*>[\s\S]*?Stop watching<\/button>/,
+      "a watched thread tints the chip and offers the inverse",
+    );
     assert.doesNotMatch(watched, />Watch this conversation</);
 
     // Without the caller's callback the pane stays presentational: no toggle.
@@ -793,6 +797,50 @@ test("the thread head carries the watch toggle for the open conversation", async
     /onClick=\{\(\) => onSetWatch\(session\.id, session\.title, !watched\)\}/,
     "the toggle forwards the session pair and the inverted watch flag",
   );
+});
+
+test("the thread head carries one side-panel toggle and its badge", async () => {
+  await withThreadModules(({ render, ConversationThread }) => {
+    const noop = () => undefined;
+    const closed = render(
+      ConversationThread,
+      threadProps({ onToggleSidePanel: noop, issueCount: 3 }),
+    );
+    const head =
+      closed.match(/<header class="conversation-thread-head">([\s\S]*?)<\/header>/)?.[1] ?? "";
+    assert.ok(head, "the thread head renders");
+    assert.match(head, /class="conversation-thread-actions"/);
+    assert.match(
+      head,
+      /aria-expanded="false"[^>]*class="[^"]*conversation-thread-panel-toggle[^"]*"/,
+      "the toggle exposes the panel's closed state",
+    );
+    assert.match(head, /aria-label="Smart issues"/);
+    assert.match(head, /class="conversation-thread-count"[^>]*>3</);
+    assert.equal(
+      (head.match(/conversation-thread-panel-toggle/g) ?? []).length,
+      1,
+      "one panel toggle, not one per destination",
+    );
+    // The destination switch lives in the panel's tab strip, not the head.
+    assert.doesNotMatch(head, /aria-label="Assistant"/);
+    assert.doesNotMatch(head, /aria-label="Issues"/);
+
+    const open = render(
+      ConversationThread,
+      threadProps({ onToggleSidePanel: noop, sidePanelOpen: true }),
+    );
+    assert.match(open, /aria-expanded="true"/, "an open panel is reflected on the toggle");
+
+    // Zero open issues hides the badge; no callback hides the toggle.
+    const zero = render(
+      ConversationThread,
+      threadProps({ onToggleSidePanel: noop, issueCount: 0 }),
+    );
+    assert.doesNotMatch(zero, /conversation-thread-count/);
+    const bare = render(ConversationThread, threadProps());
+    assert.doesNotMatch(bare, /conversation-thread-panel-toggle/);
+  });
 });
 
 test("the source keeps the shared notice, the mount scroll, and the catalog time label", async () => {
@@ -872,7 +920,7 @@ test("the source keeps the shared notice, the mount scroll, and the catalog time
   );
   assert.match(
     threadSource,
-    /import \{ Button \} from "\.\.\/\.\.\/\.\.\/components\/ui"/,
+    /import \{ Button, TooltipButton \} from "\.\.\/\.\.\/\.\.\/components\/ui"/,
     "the older action uses the shared Button primitive",
   );
   assert.match(
@@ -916,4 +964,49 @@ test("the source keeps the shared notice, the mount scroll, and the catalog time
   );
   assert.match(messageSource, /<WechatVideo message=\{message\} \/>/);
   assert.doesNotMatch(messageSource, /dangerouslySetInnerHTML/);
+});
+
+test("a parsed app card renders its title and preserves the body lines", async () => {
+  await withThreadModules(({ render, ConversationThread }) => {
+    const html = render(
+      ConversationThread,
+      threadProps({
+        messages: [
+          message({
+            id: "card-1",
+            sender: "重庆市医疗保障局",
+            kind: "other",
+            text: "[链接] 医保账户变动提醒 · 变动类型：医保消费",
+            card: {
+              title: "医保账户变动提醒",
+              description:
+                "变动类型：医保消费\n变动原因：关联账户支付 32.80 元\n变动时间：2026-11-23 15:29:24",
+            },
+          }),
+        ],
+      }),
+    );
+    assert.match(html, /class="wechat-message-card"/);
+    assert.match(html, /class="wechat-message-card-title">医保账户变动提醒</);
+    assert.match(html, /变动类型：医保消费\n变动原因：关联账户支付 32\.80 元/);
+    assert.doesNotMatch(html, /\[链接\]/, "the flattened text is replaced by the card");
+    assert.doesNotMatch(html, /CDATA/);
+    assert.doesNotMatch(html, /wechat-message-text/);
+    assert.doesNotMatch(html, /wechat-message-pending/);
+  });
+});
+
+test("the reading pane head reads the conversation avatar immediately", async () => {
+  const source = await readFile(
+    new URL(
+      "../src/features/wechat/conversations/ConversationThread.tsx",
+      import.meta.url,
+    ),
+    "utf8",
+  );
+  const call = source.match(/<ConversationAvatar[\s\S]*?\/>/)?.[0] ?? "";
+  assert.ok(call, "the head renders the conversation avatar");
+  assert.match(call, /className="conversation-thread-avatar"/);
+  assert.match(call, /username=\{session\.id\}/);
+  assert.doesNotMatch(call, /lazy/, "the head is already visible, so it reads at once");
 });

@@ -5,7 +5,6 @@ import {
   IconMonitor,
   IconMore,
   IconSettings,
-  IconSparkles,
   IconUser,
 } from "../../../components/icons";
 import { BrandLogo } from "../../../components/BrandLogo";
@@ -43,10 +42,19 @@ export function PrivateDomainNav({
   const { t } = useTranslation();
   return (
     <nav className="private-domain-nav" aria-label={t("privateDomain.nav.label")}>
-      <div className="private-domain-brand">
+      {/* The brand is the return path to the PI Assistant shell. The
+          conversation workbench's own assistant lives in its reading-pane
+          head, so the rail no longer carries a second assistant icon. */}
+      <TooltipButton
+        type="button"
+        className="private-domain-brand"
+        tooltip={t("privateDomain.more.assistant")}
+        ariaLabel={t("privateDomain.more.assistant")}
+        onClick={() => onNavigate("chat")}
+      >
         <BrandLogo size={22} />
         <span>{t("app.shellName")}</span>
-      </div>
+      </TooltipButton>
       <div className="private-domain-items">
         {items.map(({ page: target, label, Icon }) => {
           const active = isPrivateDomainPage(page) && page === target;
@@ -67,19 +75,6 @@ export function PrivateDomainNav({
         })}
       </div>
       <div className="private-domain-footer">
-        {/* The PI Assistant is a first-class entry: it no longer lives behind
-            More, so the default product page cannot hide it. Activating it
-            replaces this rail with the PI session sidebar, so it is a shell
-            switch rather than a current destination on this rail. */}
-        <TooltipButton
-          type="button"
-          tooltip={t("privateDomain.more.assistant")}
-          ariaLabel={t("privateDomain.more.assistant")}
-          data-nav="assistant"
-          onClick={() => onNavigate("chat")}
-        >
-          <IconSparkles size={20} aria-hidden />
-        </TooltipButton>
         <TooltipButton
           type="button"
           tooltip={t("privateDomain.nav.more")}

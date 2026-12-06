@@ -1,11 +1,12 @@
 /*
- * The Conversations workbench's right rail: a two-destination side panel.
+ * The Conversations workbench's right side panel.
  *
- * Collapsed it is a slim rail with one button per destination — Issues, with
- * the open-issue count as a badge, and Assistant. Open it is a bounded column
- * whose tab strip names both destinations, shows the open-issue count beside
- * the Issues tab, and carries the single collapse control; the body renders
- * only the active destination's subtree.
+ * Closed it renders nothing: the destinations live in the reading pane's head
+ * (one side-panel toggle with the open conversation's issue count) and, while
+ * no conversation is open, in the session column's head (the all-scope issues
+ * entry). Open it is a bounded column whose tab strip is the single switch
+ * between its issues and assistant destinations; it carries no collapse
+ * control of its own — the same toggle that opened it closes it.
  *
  * The view owns no state: `open` and `mode` arrive as props (the workbench
  * holds them, because its ReactNode children cannot react to a mode held
@@ -17,8 +18,6 @@
  */
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { IconListChecks, IconPanel, IconSparkles } from "../../../components/icons";
-import { TooltipButton } from "../../../components/ui";
 
 export type SidePanelMode = "issues" | "assistant";
 
@@ -36,7 +35,6 @@ export function WorkbenchSidePanelView({
   issueCount,
   assistant,
   issues,
-  onToggle,
   onModeChange,
 }: {
   open: boolean;
@@ -44,48 +42,10 @@ export function WorkbenchSidePanelView({
   issueCount: number;
   assistant: ReactNode;
   issues: ReactNode;
-  onToggle: () => void;
   onModeChange: (mode: SidePanelMode) => void;
 }) {
   const { t } = useTranslation();
-  if (!open) {
-    return (
-      <aside
-        className="assistant-panel-rail"
-        aria-label={t("privateDomain.issues.panelLabel")}
-      >
-        <TooltipButton
-          type="button"
-          className="assistant-panel-toggle"
-          tooltip={t("privateDomain.issues.tabIssues")}
-          ariaLabel={t("privateDomain.issues.tabIssues")}
-          aria-expanded={false}
-          onClick={() => {
-            onModeChange("issues");
-            onToggle();
-          }}
-        >
-          <IconListChecks size={18} />
-          {issueCount > 0 ? (
-            <span className="workbench-side-rail-badge">{issueCount}</span>
-          ) : null}
-        </TooltipButton>
-        <TooltipButton
-          type="button"
-          className="assistant-panel-toggle"
-          tooltip={t("privateDomain.issues.tabAssistant")}
-          ariaLabel={t("privateDomain.issues.tabAssistant")}
-          aria-expanded={false}
-          onClick={() => {
-            onModeChange("assistant");
-            onToggle();
-          }}
-        >
-          <IconSparkles size={18} />
-        </TooltipButton>
-      </aside>
-    );
-  }
+  if (!open) return null;
   return (
     <aside
       className="assistant-panel workbench-side-panel"
@@ -117,15 +77,6 @@ export function WorkbenchSidePanelView({
             {t("privateDomain.issues.tabAssistant")}
           </button>
         </div>
-        <TooltipButton
-          type="button"
-          className="assistant-panel-collapse"
-          tooltip={t("privateDomain.assistant.collapse")}
-          ariaLabel={t("privateDomain.assistant.collapse")}
-          onClick={onToggle}
-        >
-          <IconPanel size={16} />
-        </TooltipButton>
       </header>
       <div
         className="workbench-side-body"

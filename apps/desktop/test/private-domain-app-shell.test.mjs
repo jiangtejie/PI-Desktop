@@ -134,15 +134,11 @@ test("product pages route to the Conversations and Customers surfaces and the re
   assert.match(appShell, /<ChatSurface visible=\{page === "chat"\} \/>/);
 });
 
-test("More opens the existing PI destinations and the brand returns to Conversations", () => {
+test("More opens the existing PI destinations and the sidebar brand returns to Conversations", () => {
   assert.match(appShell, /\{productPage && moreOpen \? \(\s*<MoreMenu/);
   assert.match(appShell, /moreOpen=\{moreOpen\}/);
   assert.match(appShell, /onNavigate=\{\(target\) => setPage\(target\)\}/);
   assert.match(appShell, /onMore=\{\(\) => setMoreOpen\(\(open\) => !open\)\}/);
-  assert.match(
-    appShell,
-    /onReturnToConversations=\{\(\) => setPage\("conversations"\)\}/,
-  );
   // The legacy Sidebar brand is the way back from the More destinations.
   assert.match(sidebar, /data-nav="home"[\s\S]*?onClick=\{\(\) => setPage\("conversations"\)\}/);
 
@@ -212,15 +208,14 @@ test("the macOS rail starts below the native traffic lights", () => {
   );
 });
 
-test("the product titlebar shows the page label with a branded return", async () => {
+test("the product titlebar shows only the page label", async () => {
   await withShell(({ render, ProductTitlebar }) => {
-    const html = render(ProductTitlebar, {
-      page: "monitor",
-      onReturnToConversations: noop,
-    });
+    const html = render(ProductTitlebar, { page: "monitor" });
     assert.match(html, /class="main-titlebar product-titlebar"/);
-    assert.match(html, /data-nav="product-home"/);
-    assert.match(html, /aria-label="Conversations"/);
+    // The rail already owns the destinations; the bar repeats no brand or
+    // second home button.
+    assert.doesNotMatch(html, /data-nav="product-home"/);
+    assert.doesNotMatch(html, /product-titlebar-brand/);
     assert.match(html, /class="product-titlebar-title"[^>]*>Monitor</);
     assert.match(html, /class="window-chrome-drag"/);
     // Window controls stay in WindowControls; the product bar never copies
@@ -229,11 +224,10 @@ test("the product titlebar shows the page label with a branded return", async ()
   });
 });
 
-test("More lists the secondary PI destinations and Settings", async () => {
+test("More lists the secondary PI destinations and no Settings duplicate", async () => {
   await withShell(({ render, MoreMenu }) => {
     const html = render(MoreMenu, {
       onNavigate: noop,
-      onOpenSettings: noop,
       onClose: noop,
     });
     assert.match(html, /class="private-domain-more-menu"[^>]*role="menu"/);
@@ -241,23 +235,27 @@ test("More lists the secondary PI destinations and Settings", async () => {
     const items = [...html.matchAll(/role="menuitem"[^>]*>([^<]+)</g)].map(
       (match) => match[1],
     );
-    assert.deepEqual(items, ["Scheduled", "Plugins", "Settings"]);
+    assert.deepEqual(items, ["Scheduled", "Plugins"]);
     // Stable automation hooks for the destinations behind More, so E2E probes
     // never have to match localized labels.
-    for (const hook of ["more-scheduled", "more-plugins", "more-settings"]) {
+    for (const hook of ["more-scheduled", "more-plugins"]) {
       assert.match(html, new RegExp(`data-nav="${hook}"`));
     }
+    // Settings stays the rail gear's single entry.
+    assert.doesNotMatch(html, /more-settings/);
     assert.doesNotMatch(html, /more-assistant/);
   });
 });
 
-test("the Assistant is a rail destination, not a More item", () => {
-  assert.match(privateDomainNav, /data-nav="assistant"/);
+test("the brand is the return path to the PI Assistant, not a More item", () => {
+  assert.match(privateDomainNav, /className="private-domain-brand"/);
   assert.match(
     privateDomainNav,
     /onClick=\{\(\) => onNavigate\("chat"\)\}/,
-    "the rail item opens the PI Assistant shell",
+    "the brand opens the PI Assistant shell",
   );
+  assert.doesNotMatch(privateDomainNav, /data-nav="assistant"/);
+  assert.doesNotMatch(privateDomainNav, /IconSparkles/);
   assert.doesNotMatch(moreMenu, /more-assistant/);
   assert.doesNotMatch(moreMenu, /privateDomain\.more\.assistant/);
 });

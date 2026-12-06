@@ -4,12 +4,12 @@ import type {
   WechatSessionKind,
   WechatSessionSummary,
 } from "@pi-desktop/shared";
-import { Badge, Button, Input } from "../../../components/ui";
-import { IconRefresh } from "../../../components/icons";
+import { Badge, Button, Input, TooltipButton } from "../../../components/ui";
+import { IconListChecks, IconRefresh } from "../../../components/icons";
 import { WechatActionErrorNotice } from "../WechatActionErrorNotice";
 import { wechatErrorCopyKey } from "../wechat-api";
 import { HighlightedText } from "./conversation-highlight";
-import { conversationInitial } from "./conversation-initial";
+import { ConversationAvatar } from "./conversation-avatar";
 import { wechatListTimeLabel, wechatTimeLabel } from "./wechat-time";
 
 /**
@@ -88,6 +88,13 @@ export type ConversationListProps = {
    * hook's open rows. A missing entry (or zero) shows no indicator.
    */
   issueCounts?: Record<string, number>;
+  /**
+   * The all-scope issues entry offered while no conversation is open. The
+   * reading pane's head owns the conversation-scoped entry, so the two never
+   * coexist: this one appears only when there is no open conversation, and it
+   * toggles the panel because the panel itself carries no close control.
+   */
+  allIssuesAction?: { count: number; pressed: boolean; onToggle: () => void };
 };
 
 /** Literal catalog keys per kind, so the parity scan sees every key. */
@@ -115,6 +122,7 @@ export function ConversationList({
   messageSearchErrorCode,
   onSelectMessageHit,
   issueCounts,
+  allIssuesAction,
 }: ConversationListProps) {
   const { t, i18n } = useTranslation();
   const locale = i18n.resolvedLanguage ?? i18n.language;
@@ -173,9 +181,12 @@ export function ConversationList({
           aria-current={active ? "true" : undefined}
           onClick={() => onSelect(session.id)}
         >
-          <span className="conversation-row-avatar" aria-hidden>
-            {conversationInitial(session.title)}
-          </span>
+          <ConversationAvatar
+            className="conversation-row-avatar"
+            username={session.id}
+            title={session.title}
+            lazy
+          />
           <span className="conversation-row-main">
             <span className="conversation-row-top">
               <span className="conversation-row-title">
@@ -231,14 +242,33 @@ export function ConversationList({
         <h2 className="conversation-list-title" id={TITLE_ID}>
           {t("privateDomain.conversations.title")}
         </h2>
-        <Input
-          className="conversation-search"
-          type="search"
-          value={query}
-          placeholder={t("privateDomain.conversations.searchPlaceholder")}
-          aria-label={t("privateDomain.conversations.searchLabel")}
-          onChange={(event) => onQueryChange(event.target.value)}
-        />
+        <div className="conversation-list-head-row">
+          <Input
+            className="conversation-search"
+            type="search"
+            value={query}
+            placeholder={t("privateDomain.conversations.searchPlaceholder")}
+            aria-label={t("privateDomain.conversations.searchLabel")}
+            onChange={(event) => onQueryChange(event.target.value)}
+          />
+          {allIssuesAction ? (
+            <TooltipButton
+              type="button"
+              className="conversation-list-issues-toggle"
+              tooltip={t("privateDomain.issues.panelLabel")}
+              ariaLabel={t("privateDomain.issues.panelLabel")}
+              aria-pressed={allIssuesAction.pressed}
+              onClick={allIssuesAction.onToggle}
+            >
+              <IconListChecks size={16} aria-hidden />
+              {allIssuesAction.count > 0 ? (
+                <span className="conversation-list-issues-badge" aria-hidden>
+                  {allIssuesAction.count}
+                </span>
+              ) : null}
+            </TooltipButton>
+          ) : null}
+        </div>
       </header>
       {errorCode === null ? null : (
         <WechatActionErrorNotice

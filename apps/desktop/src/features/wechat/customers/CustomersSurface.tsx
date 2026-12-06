@@ -36,6 +36,7 @@ import type { WechatConnectionFlowState } from "../wechat-connection-flow";
 import { WechatCoverageNotice } from "../conversations/WechatCoverageNotice";
 import { useSettingsCloseRefresh } from "../conversations/use-settings-close-refresh";
 import { ContactDetail, ContactListAvatar } from "./ContactDetail";
+import { contactTitle } from "./contact-name";
 import type { ContactsState } from "./contacts-controller";
 import { buildContactSections } from "./contact-sections";
 import { useWechatContacts } from "./use-wechat-contacts";
@@ -140,8 +141,11 @@ export type CustomersViewProps = {
  * them as chat handles.
  */
 function contactMeta(contact: WechatContactSummary): string {
+  // The title already carries the display name; the meta adds the other
+  // identifiers and always keeps the username (the stable WeChat ID).
   return [contact.remark, contact.nickname, contact.username]
     .filter((part): part is string => Boolean(part))
+    .filter((part) => part !== contact.displayName || part === contact.username)
     .join(" · ");
 }
 
@@ -248,7 +252,12 @@ export function CustomersView({
                         >
                           <ContactListAvatar contact={contact} />
                           <span className="customers-row-body">
-                            <span className="customers-row-title">{contact.displayName}</span>
+                            <span className="customers-row-title">
+                              {contactTitle(
+                                contact,
+                                t("privateDomain.conversations.group"),
+                              )}
+                            </span>
                             <span className="customers-row-meta">{contactMeta(contact)}</span>
                           </span>
                         </button>

@@ -16,16 +16,15 @@ function returnFocusToTrigger() {
 
 /**
  * The More popover: the PI destinations that live outside the four product
- * pages. Picking one leaves the private-domain shell; Settings opens as the
- * modal the sidebar footer reaches from the same menu.
+ * pages. Picking one leaves the private-domain shell. Settings is not listed
+ * here — the rail's gear is its single entry — so the menu stays a pure
+ * destination list.
  */
 export function MoreMenu({
   onNavigate,
-  onOpenSettings,
   onClose,
 }: {
   onNavigate: (page: AppState["page"]) => void;
-  onOpenSettings: () => void;
   onClose: () => void;
 }) {
   const { t } = useTranslation();
@@ -103,21 +102,6 @@ export function MoreMenu({
         onClick={() => go("plugins")}
       >
         {t("privateDomain.more.plugins")}
-      </Button>
-      <Button
-        variant="ghost"
-        size="sm"
-        role="menuitem"
-        data-nav="more-settings"
-        onClick={() => {
-          onOpenSettings();
-          onClose();
-          // Settings restores focus to whatever was focused when it opened;
-          // returning it to the trigger keeps the rail cycle intact.
-          returnFocusToTrigger();
-        }}
-      >
-        {t("nav.settings")}
       </Button>
     </div>
   );
