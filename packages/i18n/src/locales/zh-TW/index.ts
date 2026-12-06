@@ -140,6 +140,8 @@ export const zhTW = {
       messageLoading: "正在載入訊息…",
       messagesEmptyTitle: "沒有訊息",
       messagesEmptyBody: "這個對話沒有已載入的訊息。",
+      loadOlder: "載入更早的訊息",
+      loadingOlder: "正在載入更早的訊息…",
       selectTitle: "選擇一個對話",
       selectBody: "從左側選擇一個對話來檢視訊息。",
       messageTimeUnknown: "時間未知",

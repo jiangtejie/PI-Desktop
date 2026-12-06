@@ -840,6 +840,96 @@ test("clamps message tool limits and truncates each message", async () => {
   assert.equal(missing.error.code, "INVALID_ARGUMENT");
 });
 
+function messagesPreflight() {
+  return {
+    layer: "db-keys",
+    matched: 3,
+    total: 3,
+    missing: [],
+    invalid: [],
+    skipped: [],
+    required: { session: true, contact: true, message: true },
+    ok: true,
+    partial: false,
+  };
+}
+
+/** Real-shaped adapter for `messages.list`: records the reader's limit. */
+async function connectedMessagesHandler({ rows = [] } = {}) {
+  const calls = { listMessages: [] };
+  const { instance } = fakeReal({
+    preflight: messagesPreflight,
+    async listMessages(sessionId, limit) {
+      calls.listMessages.push([sessionId, limit]);
+      return rows.slice(0, limit);
+    },
+  });
+  const handler = createHandler({ realFactory: () => instance });
+  const connected = await handler.handle({
+    method: "connection.connect",
+    params: connectionPayload(),
+  });
+  assert.equal(connected.ok, true, JSON.stringify(connected));
+  return { handler, calls };
+}
+
+test("messages.list accepts a 500-message window while the tool path keeps 50", async () => {
+  const rows = Array.from({ length: 600 }, (_, index) => ({
+    localId: index + 1,
+    serverId: String(index + 1),
+    sender: "peer",
+    localType: 1,
+    content: `message ${index}`,
+    createTime: 1_796_000_000 + index,
+  }));
+  const { handler, calls } = await connectedMessagesHandler({ rows });
+
+  const wide = await handler.handle({
+    method: "messages.list",
+    params: { sessionId: "session-1", limit: 500 },
+  });
+  assert.equal(wide.ok, true, JSON.stringify(wide));
+  assert.equal(wide.data.messages.length, 500);
+
+  const clamped = await handler.handle({
+    method: "messages.list",
+    params: { sessionId: "session-1", limit: 999 },
+  });
+  assert.equal(clamped.ok, true, JSON.stringify(clamped));
+  assert.equal(clamped.data.messages.length, 500);
+
+  const fifty = await handler.handle({
+    method: "messages.list",
+    params: { sessionId: "session-1", limit: 50 },
+  });
+  assert.equal(fifty.ok, true, JSON.stringify(fifty));
+  assert.equal(fifty.data.messages.length, 50);
+
+  const fallback = await handler.handle({
+    method: "messages.list",
+    params: { sessionId: "session-1" },
+  });
+  assert.equal(fallback.ok, true, JSON.stringify(fallback));
+  assert.equal(fallback.data.messages.length, 10);
+
+  assert.deepEqual(calls.listMessages, [
+    ["session-1", 500],
+    ["session-1", 500],
+    ["session-1", 50],
+    ["session-1", 10],
+  ]);
+
+  // The model-facing tool path shares the reader but keeps its own 50 cap.
+  const tool = toolPayload(
+    await handler.handle({
+      method: "tools.get_messages",
+      params: { sessionId: "session-1", limit: 500 },
+    }),
+  );
+  assert.equal(tool.messages.length, 50);
+  assert.deepEqual(calls.listMessages.at(-1), ["session-1", 50]);
+});
+
 test("caps tool text at 64 KiB with truncated and deliveredCount", async () => {
   const { handler } = await connectedToolHandler({
     async listMessages(_sessionId, limit) {

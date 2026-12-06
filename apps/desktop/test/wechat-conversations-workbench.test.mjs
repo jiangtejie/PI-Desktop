@@ -114,6 +114,9 @@ function conversationsState(overrides = {}) {
     messageHits: [],
     messageSearchLoading: false,
     messageSearchErrorCode: null,
+    messageLimit: 100,
+    loadingOlder: false,
+    olderErrorCode: null,
     ...overrides,
   };
 }
@@ -126,6 +129,10 @@ function viewProps(state) {
     onSelect: () => undefined,
     onSelectMessageHit: () => undefined,
     onRetry: () => undefined,
+    canLoadOlder: false,
+    loadingOlder: false,
+    olderErrorCode: null,
+    onLoadOlder: () => undefined,
   };
 }
 
@@ -140,7 +147,7 @@ async function withWorkbenchModules(run) {
     optimizeDeps: { noDiscovery: true, include: [] },
   });
   try {
-    const { ConversationsWorkbench, ConversationsWorkbenchView } =
+    const { ConversationsWorkbench, ConversationsWorkbenchView, deriveCanLoadOlder } =
       await server.ssrLoadModule(
         "/src/features/wechat/conversations/ConversationsWorkbench.tsx",
       );
@@ -164,6 +171,7 @@ async function withWorkbenchModules(run) {
       render,
       ConversationsWorkbench,
       ConversationsWorkbenchView,
+      deriveCanLoadOlder,
       conversationsConnectionKey,
       WechatCoverageNotice,
     });
@@ -541,6 +549,143 @@ test("each pane renders only its own failure through the shared notice with Retr
       "the thread failure renders in the reading pane, not the session column",
     );
     assert.match(threadFailure, /See you at six\./, "a failed refresh keeps the retained row");
+  });
+});
+
+test("the view threads the container's load-older fields into the reading pane", async () => {
+  await withWorkbenchModules(({ render, ConversationsWorkbenchView }) => {
+    const state = conversationsState({
+      sessions: [DIRECT],
+      activeSessionId: DIRECT.id,
+      activeSession: DIRECT,
+      messages: [MESSAGE_DIRECT],
+    });
+
+    const wide = render(ConversationsWorkbenchView, {
+      ...viewProps(state),
+      canLoadOlder: true,
+    });
+    assert.match(wide, /Load older messages/);
+    assert.ok(
+      wide.indexOf("Load older messages") < wide.indexOf("See you at six."),
+      "the action sits above the thread rows",
+    );
+
+    // The view renders only what the container derived: the snapshot alone is
+    // not enough to offer a wider window.
+    const exhausted = render(ConversationsWorkbenchView, viewProps(state));
+    assert.doesNotMatch(exhausted, /Load older messages/);
+    assert.match(exhausted, /See you at six\./);
+
+    const busy = render(ConversationsWorkbenchView, {
+      ...viewProps(state),
+      canLoadOlder: true,
+      loadingOlder: true,
+    });
+    assert.match(busy, /Loading older messages…/);
+    assert.match(busy, /<button[^>]*disabled[^>]*>[\s\S]*?Load older messages/);
+    assert.match(busy, /See you at six\./, "a busy older read keeps the retained rows");
+
+    const failed = render(ConversationsWorkbenchView, {
+      ...viewProps(state),
+      canLoadOlder: true,
+      olderErrorCode: "WECHAT_TIMEOUT",
+    });
+    assert.match(failed, /<code>WECHAT_TIMEOUT<\/code>/);
+    assert.match(failed, /<button[^>]*>[\s\S]*?Retry/);
+    assert.equal(
+      (failed.match(/role="alert"/g) ?? []).length,
+      0,
+      "an older failure never paints the pane alert",
+    );
+    assert.match(failed, /See you at six\./);
+  });
+});
+
+test("the container derives the load-older flag and threads the paging fields", async () => {
+  // The flag is a derivation, not controller state: it reads the snapshot's
+  // window, the service cap, and the pane's and list's loading flags. The
+  // wiring check is a source check for the same reason as the other event
+  // wiring in this file; the derivation itself is exercised by the next test.
+  const source = await readFile(
+    new URL(
+      "../src/features/wechat/conversations/ConversationsWorkbench.tsx",
+      import.meta.url,
+    ),
+    "utf8",
+  );
+  assert.match(
+    source,
+    /import \{\s*MESSAGE_MAX_LIMIT,\s*type ConversationsState,\s*\} from "\.\/conversations-controller";/,
+    "the derivation shares the controller's window cap",
+  );
+  assert.match(
+    source,
+    /const \{ state, selectSession, search, refresh, loadOlder \} =\s*useWechatConversations\(api\);/,
+    "the container takes the controller's paging action",
+  );
+  assert.match(
+    source,
+    /const canLoadOlder = deriveCanLoadOlder\(state\);/,
+    "the container derives the action through the exported boundary helper",
+  );
+  assert.match(
+    source,
+    /<ConversationsWorkbenchView[\s\S]*?canLoadOlder=\{canLoadOlder\}[\s\S]*?loadingOlder=\{state\.loadingOlder\}[\s\S]*?olderErrorCode=\{state\.olderErrorCode\}[\s\S]*?onLoadOlder=\{\(\) => void loadOlder\(\)\}/,
+    "the container hands the view the derived flag and the controller paging fields",
+  );
+  assert.match(
+    source,
+    /<ConversationThread[\s\S]*?canLoadOlder=\{canLoadOlder\}[\s\S]*?loadingOlder=\{loadingOlder\}[\s\S]*?olderErrorCode=\{olderErrorCode\}[\s\S]*?onLoadOlder=\{onLoadOlder\}/,
+    "the view threads the paging fields into the reading pane",
+  );
+});
+
+test("the load-older derivation requires a full window on an idle pane and an idle list", async () => {
+  // The container itself is not server-renderable with a meaningful paging
+  // state, so the snapshot grid runs against the exported derivation the
+  // container calls on every render.
+  await withWorkbenchModules(({ deriveCanLoadOlder }) => {
+    const fullWindow = Array.from({ length: 100 }, (_, index) => ({
+      ...MESSAGE_DIRECT,
+      id: `direct-1:${index + 1}`,
+    }));
+    const base = conversationsState({
+      sessions: [DIRECT],
+      activeSessionId: DIRECT.id,
+      activeSession: DIRECT,
+      messages: fullWindow,
+    });
+    assert.equal(
+      deriveCanLoadOlder(base),
+      true,
+      "a full 100-row window below the cap on an idle pane is loadable",
+    );
+    assert.equal(
+      deriveCanLoadOlder({ ...base, sessionsLoading: true }),
+      false,
+      "a list refresh in flight hides the action, matching loadOlder's guard",
+    );
+    assert.equal(
+      deriveCanLoadOlder({ ...base, messagesLoading: true }),
+      false,
+      "an initial or selection read hides the action",
+    );
+    assert.equal(
+      deriveCanLoadOlder({ ...base, loadingOlder: true }),
+      true,
+      "the busy flag keeps the action row mounted (and disabled) while the older read runs",
+    );
+    assert.equal(
+      deriveCanLoadOlder({ ...base, messageLimit: 500 }),
+      false,
+      "the service cap has no wider read",
+    );
+    assert.equal(
+      deriveCanLoadOlder({ ...base, messages: fullWindow.slice(0, 99) }),
+      false,
+      "fewer rows than the window means the history is exhausted",
+    );
   });
 });
 

@@ -536,3 +536,23 @@ Do not reuse:
   ships, media risk and the Plan/Goal media denial are unchanged, and
   no real-account tool execution or model turn has exercised the two
   new tools.
+- 2026-12-06: Conversations bounded older-message loading implemented.
+  The message thread can grow its latest-message window from 100 to 500
+  in 100-message steps through a "Load older messages" action shown
+  above the list while the current page fills the window; an in-flight
+  older read keeps the rows on screen, shows loading copy, and disables
+  the action. The typed data-service `messages.list` keeps its default
+  of 10 for callers that omit the limit but raises its clamp maximum to
+  500, while the model-facing `wechat_get_messages` tool keeps its own
+  50-message cap. A successful older read retains the reading position
+  by adding the list's height delta to the scroll offset once the
+  larger page renders; a fresh thread still pins to its newest row. An
+  older-read failure keeps the rows, reports its stable code with Retry
+  on the older row itself, and never paints the main thread alert,
+  which stays reserved for initial and selection reads. A session
+  switch or a full load resets the window to 100 and discards a
+  pending older read. Messages beyond 500, true cursor paging,
+  jump-to-message, and search-hit highlighting remain later work. Six
+  non-zh locales (de, es, fr, ko, pt-BR, tr) currently carry English
+  copy for the two new thread keys; translation is a recorded deferred
+  minor.

@@ -58,6 +58,28 @@ test("omitted limits default to the initial workbench page", async () => {
   }
 });
 
+test("messages forwards a wider window for older-message loading", async () => {
+  const calls = [];
+  globalThis.window = {
+    piDesktop: {
+      invoke: async (channel, params) => {
+        calls.push([channel, params]);
+        return { ok: true, data: { messages: [], nextCursor: null } };
+      },
+    },
+  };
+  try {
+    await wechatDataApi.messages({ sessionId: "group-1", limit: 200 });
+    await wechatDataApi.messages({ sessionId: "group-1", limit: 500 });
+    assert.deepEqual(calls, [
+      [IPC.invoke.wechatMessagesList, { sessionId: "group-1", limit: 200 }],
+      [IPC.invoke.wechatMessagesList, { sessionId: "group-1", limit: 500 }],
+    ]);
+  } finally {
+    delete globalThis.window;
+  }
+});
+
 test("sessions forwards an optional search query", async () => {
   const calls = [];
   globalThis.window = {

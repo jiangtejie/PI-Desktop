@@ -50,6 +50,16 @@
  * hit row passes its ref explicitly and the thread still opens. Resolution
  * order is: the explicit summary, then the row in the current list, then the
  * open summary when its id matches (the thread retry).
+ *
+ * The thread's latest-message window starts at `MESSAGE_INITIAL_LIMIT` and
+ * grows by `MESSAGE_PAGE_STEP` on demand up to `MESSAGE_MAX_LIMIT`, the widest
+ * single read the data service serves. An older read retains the rows and the
+ * open session, owns `loadingOlder`, and reports failure on its own
+ * `olderErrorCode` — the main `messagesErrorCode` stays reserved for initial
+ * and selection reads, so an older Retry never repaints the thread alert. A
+ * newer load or selection supersedes a pending older read and resets the
+ * window; a disposed controller drops it with everything else. History beyond
+ * the maximum stays unavailable until true cursor paging lands.
  */
 import type {
   WechatKeyCoverage,
@@ -59,6 +69,15 @@ import type {
 } from "@pi-desktop/shared";
 import { readWechatErrorCode } from "../wechat-api";
 import type { WechatDataApi } from "../wechat-data-api";
+
+/**
+ * The thread opens on the latest 100 messages and grows its window by one
+ * 100-message step per older read. The data service caps a single
+ * latest-message read at 500, so older history stays unavailable beyond it.
+ */
+export const MESSAGE_INITIAL_LIMIT = 100;
+export const MESSAGE_MAX_LIMIT = 500;
+export const MESSAGE_PAGE_STEP = 100;
 
 /**
  * The minimum a selection needs to label the open thread. A full
@@ -96,12 +115,26 @@ export type ConversationsState = {
   messageSearchLoading: boolean;
   /** The message search's own failure code; never set by a session failure. */
   messageSearchErrorCode: string | null;
+  /**
+   * The open thread's current latest-message window. Starts at
+   * `MESSAGE_INITIAL_LIMIT`, grows by `MESSAGE_PAGE_STEP` per `loadOlder` up
+   * to `MESSAGE_MAX_LIMIT`, and resets with every load or selection.
+   */
+  messageLimit: number;
+  /** An older-page read is in flight; the rows stay on screen. */
+  loadingOlder: boolean;
+  /**
+   * An older-page read failed. Kept apart from `messagesErrorCode` so the
+   * thread alert never paints an older-read failure (and vice versa).
+   */
+  olderErrorCode: string | null;
 };
 
 export type ConversationsController = {
   subscribe(listener: () => void): () => void;
   getState(): ConversationsState;
   load(): Promise<void>;
+  loadOlder(): Promise<void>;
   search(query: string): Promise<void>;
   selectSession(sessionId: string, summary?: ConversationsSessionRef): Promise<void>;
   refresh(): Promise<void>;
@@ -125,6 +158,9 @@ export function createConversationsController(api: WechatDataApi): Conversations
     messageHits: [],
     messageSearchLoading: false,
     messageSearchErrorCode: null,
+    messageLimit: MESSAGE_INITIAL_LIMIT,
+    loadingOlder: false,
+    olderErrorCode: null,
   };
   let generation = 0;
   let listGeneration = 0;
@@ -135,23 +171,46 @@ export function createConversationsController(api: WechatDataApi): Conversations
     state = { ...state, ...patch };
     for (const listener of listeners) listener();
   };
-  const loadMessages = async (sessionId: string, token: number) => {
+  const loadMessages = async (
+    sessionId: string,
+    token: number,
+    limit: number,
+    preserve: boolean,
+  ) => {
+    // A preserve read grows the same window, so the rows stay on screen and
+    // only the older flags move; an initial/selection read still starts from a
+    // blank thread and owns the main loading flag and failure. Either way the
+    // previous older failure belongs to the read this one supersedes.
     publish({
-      messagesLoading: true,
+      messagesLoading: !preserve,
+      loadingOlder: preserve,
+      olderErrorCode: null,
       activeSessionId: sessionId,
-      messages: [],
-      messagesErrorCode: null,
+      ...(preserve ? {} : { messages: [], messagesErrorCode: null }),
     });
     try {
-      const page = await api.messages({ sessionId, limit: 100 });
+      const page = await api.messages({ sessionId, limit });
       if (disposed || token !== generation) return;
       publish({
         messages: page.messages,
         coverage: page.coverage ?? state.coverage,
+        messageLimit: limit,
         messagesLoading: false,
+        loadingOlder: false,
+        messagesErrorCode: null,
+        olderErrorCode: null,
       });
     } catch (error) {
       if (disposed || token !== generation) return;
+      if (preserve) {
+        // An older read keeps the rows it was growing and reports on its own
+        // field, so the thread alert never paints over a readable thread.
+        publish({
+          loadingOlder: false,
+          olderErrorCode: readWechatErrorCode(error) ?? "WECHAT_CONNECTION_INVALID",
+        });
+        return;
+      }
       publish({
         messagesLoading: false,
         messages: [],
@@ -171,7 +230,9 @@ export function createConversationsController(api: WechatDataApi): Conversations
     // would otherwise stay raised forever: the superseded answers fail the
     // generation check and never publish again. Both panes' failures belong to
     // the superseded reads, so the load start clears them together. The
-    // message search is a read of the list, so its fields reset with it.
+    // message search is a read of the list, so its fields reset with it. The
+    // thread reopens on the initial window, so a pending older read's window
+    // and failure reset with it too.
     publish({
       sessionsLoading: true,
       messagesLoading: false,
@@ -180,6 +241,9 @@ export function createConversationsController(api: WechatDataApi): Conversations
       messageHits: [],
       messageSearchLoading: false,
       messageSearchErrorCode: null,
+      messageLimit: MESSAGE_INITIAL_LIMIT,
+      loadingOlder: false,
+      olderErrorCode: null,
     });
     try {
       const status = await api.ensureConnected();
@@ -218,7 +282,7 @@ export function createConversationsController(api: WechatDataApi): Conversations
         // thread and its loading flag must not survive on screen.
         ...(next === null ? { messages: [], messagesLoading: false } : {}),
       });
-      if (next) await loadMessages(next.id, token);
+      if (next) await loadMessages(next.id, token, MESSAGE_INITIAL_LIMIT, false);
     } catch (error) {
       if (disposed || token !== generation) return;
       if (listToken !== listGeneration) return;
@@ -314,8 +378,27 @@ export function createConversationsController(api: WechatDataApi): Conversations
       summary ??
       state.sessions.find((session) => session.id === sessionId) ??
       (state.activeSession?.id === sessionId ? state.activeSession : null);
-    publish({ activeSession: resolved });
-    await loadMessages(sessionId, token);
+    // The thread reopens on the initial window; the paging fields belong to
+    // the superseded thread, so they reset with it.
+    publish({
+      activeSession: resolved,
+      messageLimit: MESSAGE_INITIAL_LIMIT,
+      loadingOlder: false,
+      olderErrorCode: null,
+    });
+    await loadMessages(sessionId, token, MESSAGE_INITIAL_LIMIT, false);
+  };
+  const loadOlder = async () => {
+    const activeId = state.activeSessionId;
+    // Growing the open thread needs a thread and an idle pane: an initial
+    // load, a selection read, or another older read in flight owns the
+    // message fields, and the ceiling has no wider page to ask for.
+    if (activeId === null) return;
+    if (state.sessionsLoading || state.messagesLoading || state.loadingOlder) return;
+    if (state.messageLimit >= MESSAGE_MAX_LIMIT) return;
+    const token = ++generation;
+    const nextLimit = Math.min(MESSAGE_MAX_LIMIT, state.messageLimit + MESSAGE_PAGE_STEP);
+    await loadMessages(activeId, token, nextLimit, true);
   };
   return {
     subscribe(listener) {
@@ -324,6 +407,7 @@ export function createConversationsController(api: WechatDataApi): Conversations
     },
     getState: () => state,
     load,
+    loadOlder,
     search,
     selectSession,
     refresh: load,

@@ -2,7 +2,8 @@
  * The Conversations workbench: session column, reading pane, and assistant.
  *
  * `ConversationsWorkbench` owns the controller hook: it loads on mount,
- * disposes on unmount, and forwards row selection and Retry. The two panes
+ * disposes on unmount, and forwards row selection, Retry, and the thread's
+ * load-older action. The two panes
  * retry at different scopes. The list's Retry repeats the current query
  * (a failed search has no other way back) and falls back
  * to the whole workbench reload — connect, the session page, then the active
@@ -39,7 +40,10 @@
  * without the preload bridge. The session column also renders the snapshot's
  * message-body hits with their own loading and hint fields; a hit is not a
  * row of the session page, so selecting one asks the container to open its
- * session with the hit's own title. Each pane takes its own failure field, so
+ * session with the hit's own title. The container derives the thread's
+ * load-older flag (a full window below the service cap on an idle pane and an
+ * idle list) and threads the controller's paging fields through the view.
+ * Each pane takes its own failure field, so
  * a failed thread never paints as a failed list, and the partial-key coverage
  * banner renders once here above both panes instead of once per pane. The
  * `assistant` slot is the panes' last child, which is the anchor the
@@ -47,7 +51,10 @@
  */
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { WechatMessageSearchHit } from "@pi-desktop/shared";
-import type { ConversationsState } from "./conversations-controller";
+import {
+  MESSAGE_MAX_LIMIT,
+  type ConversationsState,
+} from "./conversations-controller";
 import { AssistantPanel } from "./AssistantPanel";
 import { ConversationList } from "./ConversationList";
 import { ConversationThread } from "./ConversationThread";
@@ -57,6 +64,24 @@ import type { WechatDataApi } from "../wechat-data-api";
 
 /** How long typing settles before a query reaches the data service. */
 const SEARCH_DEBOUNCE_MS = 200;
+
+/**
+ * A wider window is only worth offering while the current page fills it:
+ * fewer rows than the window means the history is exhausted, the cap has no
+ * wider read, an initial or selection read owns the pane, and a list refresh
+ * owns the whole workbench — the controller's `loadOlder` refuses during
+ * `sessionsLoading` too, so an action shown then would silently no-op and
+ * leave a stray scroll anchor. The controller enforces the same guards again;
+ * this derivation only decides whether the action is shown.
+ */
+export function deriveCanLoadOlder(state: ConversationsState): boolean {
+  return (
+    state.messages.length >= state.messageLimit &&
+    state.messageLimit < MESSAGE_MAX_LIMIT &&
+    !state.messagesLoading &&
+    !state.sessionsLoading
+  );
+}
 
 export type ConversationsWorkbenchViewProps = {
   state: ConversationsState;
@@ -70,6 +95,17 @@ export type ConversationsWorkbenchViewProps = {
    */
   onSelectMessageHit: (hit: WechatMessageSearchHit) => void;
   onRetry: () => void;
+  /**
+   * A wider latest-message window is possible. Derived by the container from
+   * the snapshot's window, the service cap, and the pane's and list's loading
+   * flags; the view only threads it to the reading pane.
+   */
+  canLoadOlder: boolean;
+  /** An older-page read is in flight; the thread keeps its rows. */
+  loadingOlder: boolean;
+  /** An older-page read failed; kept apart from the pane's own failure. */
+  olderErrorCode: string | null;
+  onLoadOlder: () => void;
   /** Assistant column slot; the panes' last child below the reading pane. */
   assistant?: ReactNode;
 };
@@ -81,6 +117,10 @@ export function ConversationsWorkbenchView({
   onSelect,
   onSelectMessageHit,
   onRetry,
+  canLoadOlder,
+  loadingOlder,
+  olderErrorCode,
+  onLoadOlder,
   assistant,
 }: ConversationsWorkbenchViewProps) {
   // The list can be filtered to rows that no longer contain the open session
@@ -120,6 +160,10 @@ export function ConversationsWorkbenchView({
           messages={state.messages}
           loading={state.messagesLoading}
           errorCode={state.messagesErrorCode}
+          canLoadOlder={canLoadOlder}
+          loadingOlder={loadingOlder}
+          olderErrorCode={olderErrorCode}
+          onLoadOlder={onLoadOlder}
           onRetry={retryThread}
         />
         {assistant}
@@ -143,7 +187,8 @@ export function ConversationsWorkbench({
   connectionKey,
   api,
 }: ConversationsWorkbenchProps) {
-  const { state, selectSession, search, refresh } = useWechatConversations(api);
+  const { state, selectSession, search, refresh, loadOlder } =
+    useWechatConversations(api);
   const [query, setQuery] = useState("");
   const lastRequested = useRef("");
   // The hook's mount load already asked for the empty query, so the effect
@@ -174,6 +219,7 @@ export function ConversationsWorkbench({
   // The list can be filtered to rows that no longer contain the open session,
   // so the panel reads the controller's summary of the thread on screen.
   const activeWechat = state.activeSession;
+  const canLoadOlder = deriveCanLoadOlder(state);
   return (
     <ConversationsWorkbenchView
       state={state}
@@ -184,6 +230,10 @@ export function ConversationsWorkbench({
         void selectSession(hit.sessionId, { id: hit.sessionId, title: hit.sessionTitle })
       }
       onRetry={retry}
+      canLoadOlder={canLoadOlder}
+      loadingOlder={state.loadingOlder}
+      olderErrorCode={state.olderErrorCode}
+      onLoadOlder={() => void loadOlder()}
       assistant={
         <AssistantPanel connectionKey={connectionKey} wechatSession={activeWechat} />
       }
