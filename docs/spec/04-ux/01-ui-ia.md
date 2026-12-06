@@ -54,7 +54,7 @@ are reached from the product rail's More menu.
   Collapsible to an icon rail (Cmd/Ctrl+B). Its expanded column is user-resizable
   from 240px to 520px (default 275px); dragging below 160px collapses it.
 - **Product identity**: runtime shell copy uses the resolved product brand
-  (`app.shellName`: `Private-Domain Assistant` / `私域助手`); the home hero and
+  (`app.shellName`: `SY-Agent` in every locale); the home hero and
   sidebar reuse the derived `src/assets/brand/logo-*.png` marks, while composer prompt
   rows have no leading brand icon and session-creation controls use a dedicated
   message-plus icon. On

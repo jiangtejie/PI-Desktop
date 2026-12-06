@@ -114,16 +114,19 @@ test("the private-domain shell rail and placeholders are cataloged in every loca
 
   assert.equal(english["privateDomain.nav.label"], "Private-domain navigation");
   assert.equal(english["privateDomain.nav.conversations"], "Conversations");
-  assert.equal(english["app.shellName"], "Private-Domain Assistant");
+  assert.equal(english["app.shellName"], "SY-Agent");
 
   const chinese = flattenCatalog(zhCN);
   const traditional = flattenCatalog(zhTW);
   assert.equal(chinese["privateDomain.nav.label"], "私域导航");
   assert.equal(chinese["privateDomain.nav.conversations"], "对话");
-  assert.equal(chinese["app.shellName"], "私域助手");
+  assert.equal(chinese["app.shellName"], "SY-Agent");
   assert.equal(traditional["privateDomain.nav.label"], "私域導覽");
   assert.equal(traditional["privateDomain.nav.conversations"], "對話");
-  assert.equal(traditional["app.shellName"], "私域助手");
+  assert.equal(traditional["app.shellName"], "SY-Agent");
+  for (const [id, catalog] of Object.entries(catalogs)) {
+    assert.equal(flattenCatalog(catalog)["app.shellName"], "SY-Agent", `${id} shellName`);
+  }
 });
 
 test("conversation search sections and the index hint are cataloged in every locale", () => {
