@@ -3540,6 +3540,16 @@ importConfirm: "İçe aktarılan uzantılar ajan sürecinde, ajanın kendi araç
       acquireSummary: "{{provider}} kaynağından {{count}} anahtar · {{matched}}/{{total}} eşleşti",
       acquireVersionUnknown: "WeChat sürümü algılanamadı; uyumlu bir anahtar sağlayıcısı kullanıldı.",
     },
+    issuesSettings: {
+      title: "Akıllı görevler",
+      enable: "İzlenen sohbetleri analiz et",
+      enableHint: "İzlenen sohbetlerdeki yeni mesajlar görevlere özetlenir. Hiçbir şey otomatik olarak gönderilmez.",
+      model: "Analiz modeli",
+      modelHint: "Varsayılan olarak sohbet modelini kullanır.",
+      autoCloseHours: "Müşteri sessizliğinden sonra otomatik kapat (saat)",
+      stalledDays: "Durgun olarak işaretle (gün)",
+      chooseModel: "Varsayılan sohbet modelini kullan",
+    },
     error: {
       title: "WeChat bağlantısı ilgi gerektiriyor",
       retry: "Yeniden dene",

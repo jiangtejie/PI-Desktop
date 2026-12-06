@@ -3579,6 +3579,16 @@ sklm: {
       acquireSummary: "已从 {{provider}} 获取 {{count}} 把密钥 · {{matched}}/{{total}} 匹配",
       acquireVersionUnknown: "未识别微信版本，已使用兼容的密钥 provider。",
     },
+    issuesSettings: {
+      title: "智能待办",
+      enable: "分析关注的会话",
+      enableHint: "关注会话的新消息会被提炼为待办，不会自动发送任何消息。",
+      model: "分析模型",
+      modelHint: "默认使用聊天模型。",
+      autoCloseHours: "客户静默后自动收尾（小时）",
+      stalledDays: "超期转异常（天）",
+      chooseModel: "使用默认聊天模型。",
+    },
     error: {
       title: "微信连接需要处理",
       retry: "重试",

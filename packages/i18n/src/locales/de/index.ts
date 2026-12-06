@@ -3512,6 +3512,16 @@ sklm: {
       acquireSummary: "{{count}} Schlüssel von {{provider}} · {{matched}}/{{total}} abgeglichen",
       acquireVersionUnknown: "WeChat-Version nicht erkannt; ein kompatibler Schlüsselanbieter wurde verwendet.",
     },
+    issuesSettings: {
+      title: "Intelligente Aufgaben",
+      enable: "Beobachtete Gespräche analysieren",
+      enableHint: "Neue Nachrichten in beobachteten Gesprächen werden zu Aufgaben zusammengefasst. Es wird nichts automatisch gesendet.",
+      model: "Analysemodell",
+      modelHint: "Verwendet standardmäßig das Chat-Modell.",
+      autoCloseHours: "Nach Kundenstille automatisch abschließen (Stunden)",
+      stalledDays: "Als stockend markieren nach (Tagen)",
+      chooseModel: "Standard-Chat-Modell verwenden",
+    },
     error: {
       title: "WeChat-Verbindung erfordert Aufmerksamkeit",
       retry: "Erneut versuchen",

@@ -3509,6 +3509,16 @@ sklm: {
       acquireSummary: "{{count}} claves de {{provider}} · {{matched}}/{{total}} coincidentes",
       acquireVersionUnknown: "No se detectó la versión de WeChat; se usó un proveedor de claves compatible.",
     },
+    issuesSettings: {
+      title: "Tareas inteligentes",
+      enable: "Analizar conversaciones vigiladas",
+      enableHint: "Los mensajes nuevos de las conversaciones vigiladas se resumen en tareas. No se envía nada automáticamente.",
+      model: "Modelo de análisis",
+      modelHint: "Usa el modelo de chat por defecto.",
+      autoCloseHours: "Cierre automático tras el silencio del cliente (horas)",
+      stalledDays: "Marcar como estancada tras (días)",
+      chooseModel: "Usar el modelo de chat predeterminado",
+    },
     error: {
       title: "La conexión de WeChat requiere atención",
       retry: "Reintentar",

@@ -1,6 +1,10 @@
+import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
+import type { AppSettings, ProviderPublic } from "@pi-desktop/shared";
 import { IconRefresh } from "../../components/icons";
+import { api } from "../../lib/api";
 import { SettingsCard } from "../settings/primitives";
+import { WechatIssueSettings } from "../settings/wechat-issues/WechatIssueSettings";
 import { useWechatConnectionFlow } from "./use-wechat-connection-flow";
 import { WechatActionErrorNotice } from "./WechatActionErrorNotice";
 import { WechatConnectionCard } from "./WechatConnectionCard";
@@ -14,10 +18,47 @@ import { WechatConnectionCard } from "./WechatConnectionCard";
  * dialog stays authoritative; the card checkbox is only a review affordance.
  * No key value, key-ring content, image-key content, or renderer-supplied path
  * crosses this boundary.
+ *
+ * Below the connection card, Smart issues renders from the app settings
+ * snapshot. Its model options come from the same provider catalog the
+ * Computer-use settings resolve (enabled providers only), so a stopped
+ * provider never offers itself for analysis.
  */
-export function WechatSettingsPage() {
+export function WechatSettingsPage({
+  settings,
+  saveSettings,
+}: {
+  settings: AppSettings;
+  saveSettings: (patch: Partial<AppSettings>) => Promise<void>;
+}) {
   const { t } = useTranslation();
   const { flow, state } = useWechatConnectionFlow();
+  const [providers, setProviders] = useState<ProviderPublic[]>([]);
+
+  useEffect(() => {
+    let cancelled = false;
+    void api
+      .listProviders()
+      .then((result) => {
+        if (!cancelled) setProviders(result.providers.filter((provider) => provider.enabled));
+      })
+      .catch(() => {
+        if (!cancelled) setProviders([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const modelOptions = useMemo(() => {
+    const options = [{ id: "", label: t("wechat.issuesSettings.chooseModel") }];
+    for (const provider of providers) {
+      for (const model of provider.models ?? []) {
+        options.push({ id: `${provider.id}:${model.id}`, label: `${provider.name} · ${model.id}` });
+      }
+    }
+    return options;
+  }, [providers, t]);
 
   const busy = state.busy !== null;
 
@@ -35,6 +76,14 @@ export function WechatSettingsPage() {
       />
     );
 
+  const issueSettings = (
+    <WechatIssueSettings
+      settings={settings}
+      modelOptions={modelOptions}
+      saveSettings={saveSettings}
+    />
+  );
+
   if (state.status === null) {
     return (
       <div className="settings-stack wechat-settings" aria-busy={state.loading || undefined}>
@@ -46,6 +95,7 @@ export function WechatSettingsPage() {
             </div>
           </SettingsCard>
         )}
+        {issueSettings}
       </div>
     );
   }
@@ -72,6 +122,7 @@ export function WechatSettingsPage() {
         onRefresh={() => void flow.refresh()}
         onRetry={() => void flow.refresh()}
       />
+      {issueSettings}
     </div>
   );
 }

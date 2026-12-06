@@ -3661,6 +3661,16 @@ importConfirm: "Imported extensions run inside the agent process with the same a
       acquireSummary: "{{count}} keys from {{provider}} · {{matched}}/{{total}} matched",
       acquireVersionUnknown: "WeChat version not detected; a compatible key provider was used.",
     },
+    issuesSettings: {
+      title: "Smart issues",
+      enable: "Analyse watched conversations",
+      enableHint: "New messages in watched conversations are summarised into issues. Nothing is sent automatically.",
+      model: "Analysis model",
+      modelHint: "Defaults to the chat model.",
+      autoCloseHours: "Auto-close after customer silence (hours)",
+      stalledDays: "Mark as stalled after (days)",
+      chooseModel: "Use default chat model",
+    },
     error: {
       title: "WeChat connection needs attention",
       retry: "Retry",

@@ -3546,6 +3546,16 @@ importConfirm: "가져온 확장은 에이전트 프로세스 안에서 에이�
       acquireSummary: "{{provider}}에서 키 {{count}}개 가져옴 · {{matched}}/{{total}} 일치",
       acquireVersionUnknown: "WeChat 버전을 감지하지 못했습니다. 호환되는 키 제공업체를 사용했습니다.",
     },
+    issuesSettings: {
+      title: "스마트 할 일",
+      enable: "주시 중인 대화 분석",
+      enableHint: "주시 중인 대화의 새 메시지는 할 일로 요약됩니다. 어떤 메시지도 자동으로 전송되지 않습니다.",
+      model: "분석 모델",
+      modelHint: "기본 채팅 모델을 사용합니다.",
+      autoCloseHours: "고객 응답이 없으면 자동 종료 (시간)",
+      stalledDays: "정체로 표시 (일)",
+      chooseModel: "기본 채팅 모델 사용",
+    },
     error: {
       title: "WeChat 연결을 확인해야 합니다",
       retry: "다시 시도",

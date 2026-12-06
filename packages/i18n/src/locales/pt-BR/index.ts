@@ -3479,6 +3479,16 @@ export const ptBR = {
       acquireSummary: "{{count}} chaves de {{provider}} · {{matched}}/{{total}} correspondentes",
       acquireVersionUnknown: "Versão do WeChat não detectada; foi usado um provedor de chaves compatível.",
     },
+    issuesSettings: {
+      title: "Tarefas inteligentes",
+      enable: "Analisar conversas acompanhadas",
+      enableHint: "As novas mensagens de conversas acompanhadas são resumidas em tarefas. Nada é enviado automaticamente.",
+      model: "Modelo de análise",
+      modelHint: "Usa o modelo de chat padrão.",
+      autoCloseHours: "Encerrar automaticamente após o silêncio do cliente (horas)",
+      stalledDays: "Marcar como parada após (dias)",
+      chooseModel: "Usar o modelo de chat padrão",
+    },
     error: {
       title: "A conexão do WeChat requer atenção",
       retry: "Tentar novamente",

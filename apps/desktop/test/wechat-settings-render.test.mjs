@@ -372,7 +372,11 @@ test("the settings destination wires the page and no component calls invoke dire
   assert.match(page, /wechat: <IconSmartphone size=\{14\} \/>/);
 
   const destination = await read("features/settings/SettingsDestinationContent.tsx");
-  assert.match(destination, /tab === "wechat" && <WechatSettingsPage \/>/);
+  assert.match(
+    destination,
+    /tab === "wechat" && settings && \(\s*<WechatSettingsPage settings=\{settings\} saveSettings=\{saveSettings\} \/>/,
+    "the settings snapshot reaches the page",
+  );
 
   const pageSource = await read("features/wechat/WechatSettingsPage.tsx");
   assert.match(

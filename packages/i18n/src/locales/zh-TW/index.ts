@@ -3529,6 +3529,16 @@ sklm: {
       acquireSummary: "已從 {{provider}} 取得 {{count}} 把密鑰 · {{matched}}/{{total}} 符合",
       acquireVersionUnknown: "未識別微信版本，已使用相容的密鑰 provider。",
     },
+    issuesSettings: {
+      title: "智慧待辦",
+      enable: "分析關注的會話",
+      enableHint: "關注會話的新訊息會被提煉為待辦，不會自動傳送任何訊息。",
+      model: "分析模型",
+      modelHint: "預設使用聊天模型。",
+      autoCloseHours: "客戶靜默後自動收尾（小時）",
+      stalledDays: "超期轉異常（天）",
+      chooseModel: "使用預設聊天模型。",
+    },
     error: {
       title: "微信連接需要處理",
       retry: "重試",

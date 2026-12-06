@@ -28,6 +28,7 @@ const SETTINGS_BACKED_TABS: ReadonlySet<SettingsTab> = new Set<SettingsTab>([
   "appearance",
   "chat",
   "behavior",
+  "wechat",
   "system",
   "shortcuts",
   "agent",
@@ -129,7 +130,9 @@ export function SettingsDestinationContent({
 
       {tab === "projects" && <ProjectsPage />}
 
-      {tab === "wechat" && <WechatSettingsPage />}
+      {tab === "wechat" && settings && (
+        <WechatSettingsPage settings={settings} saveSettings={saveSettings} />
+      )}
 
       {tab === "sync" && !tabHidden && <ConfigSyncPage />}
 

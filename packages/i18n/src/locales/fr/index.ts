@@ -3510,6 +3510,16 @@ sklm: {
       acquireSummary: "{{count}} clés de {{provider}} · {{matched}}/{{total}} correspondantes",
       acquireVersionUnknown: "Version de WeChat non détectée ; un fournisseur de clés compatible a été utilisé.",
     },
+    issuesSettings: {
+      title: "Tâches intelligentes",
+      enable: "Analyser les conversations suivies",
+      enableHint: "Les nouveaux messages des conversations suivies sont résumés en tâches. Rien n'est envoyé automatiquement.",
+      model: "Modèle d'analyse",
+      modelHint: "Utilise le modèle de chat par défaut.",
+      autoCloseHours: "Clôture automatique après le silence du client (heures)",
+      stalledDays: "Marquer en attente après (jours)",
+      chooseModel: "Utiliser le modèle de chat par défaut",
+    },
     error: {
       title: "La connexion WeChat nécessite votre attention",
       retry: "Réessayer",

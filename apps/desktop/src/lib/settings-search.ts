@@ -366,6 +366,8 @@ export const SETTINGS_NAV: SettingsNavEntry[] = [
       "wechat.connection.refresh",
       "wechat.connection.fileFallbackWarning",
       "wechat.consent.title",
+      "wechat.issuesSettings.title",
+      "wechat.issuesSettings.enable",
     ],
   },
   {
