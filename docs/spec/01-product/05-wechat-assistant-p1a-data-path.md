@@ -247,6 +247,7 @@ Main to the data service:
   `tools.list_contacts`, `tools.search_messages`
 - retained UI/test methods: `sessions.list`, `messages.list`,
   `media.get`, `keys.status`, `scope.status`
+- `messages.since` (Main only, issue engine; see §12.1)
 
 The product path removes `files.read` and the plugin-tool probe. The
 retained UI data channels are typed, sender-asserted, and unused by
@@ -637,11 +638,13 @@ wechat.messages.since({ sessionId, sinceMs, limit? }) → {
   `truncated: true` means the caller must cycle again: unseen rows
   remain beyond the page, or the bounded window starts after
   `sinceMs` and older unseen rows may have fallen out of it. The engine
-  then records coverage and advances its watermark to the oldest
-  returned row instead of leaving a silent gap.
-- The message key gate matches `messages.list`
-  (`WECHAT_KEY_INVALID` / `WECHAT_KEY_PARTIAL`); an invalid
-  `sinceMs` is `INVALID_ARGUMENT`.
+  records `lastCoverage = "truncated"` and, after a successful pass,
+  advances its watermark to the newest processed row; only a truncated
+  page whose rows are all already seen jumps the watermark to the
+  oldest returned row so the next read starts below that window.
+- The message key gate fails closed with `WECHAT_KEY_PARTIAL` when the
+  message keys are unverified (`messages.since` never reports
+  `WECHAT_KEY_INVALID`); an invalid `sinceMs` is `INVALID_ARGUMENT`.
 
 ### 12.2 Host RPC: `wechat.issues.*`
 
@@ -664,9 +667,11 @@ the trust boundary:
   `pi-desktop/wechat/issues.analyze`. Each asserts the main-window
   sender, rejects fields outside the channel's allowlist, and derives
   `accountKey` in Main from the live connection (`sha256` of the
-  normalized data root, first 32 hex); the renderer never supplies it,
-  and an unconfigured or disconnected connection fails the channel
-  closed with `WECHAT_NOT_CONNECTED`.
+  normalized data root, first 32 hex); the renderer never supplies it.
+  A channel fails closed with `WECHAT_NOT_CONNECTED` only when no account
+  key can be derived — no configured connection or an empty data root; a
+  configured-but-disconnected status still carries `dataRoot`, so its
+  channels keep answering from persisted issue state.
 - `issues.analyze` runs the engine's manual pass, not a host method; it
   fails closed while the engine is unavailable (`WECHAT_RESTARTING`).
 - `stalled` transitions, auto-done flags, follow-up stamps, and every
@@ -701,9 +706,11 @@ the trust boundary:
 - `providerId` / `modelId` pin the analysis model; absent means the
   default chat provider/model through the same provider resolution and
   usage accounting as the assistant.
-- `autoCloseHours` floors to 1..720 and `stalledDays` to 1..365; the
-  engine falls back to 72 h / 14 days when a stored value is not
-  positive.
+- The settings inputs clamp `autoCloseHours` to 1..720 and `stalledDays`
+  to 1..365. The shared normalizer only floors any positive value and
+  caps it (720 h / 365 days), so a positive fraction below 1 can store
+  0; the engine falls back to 72 h / 14 days whenever a stored value is
+  not positive.
 - The section renders on the existing Settings → WeChat page below the
   connection card; it is a settings-gated destination, not part of the
   product surface.

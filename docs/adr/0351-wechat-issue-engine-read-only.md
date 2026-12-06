@@ -70,7 +70,8 @@ and what the read-only guarantee means.
    analysis.
 7. **Read-only stays enforced at every layer.** No WeChat database is
    written, no message is sent, and no UI automation runs. Message
-   bodies of watched conversations may reach only the operator's
+   bodies of watched conversations — and of the one conversation an
+   operator explicitly analyses — may reach only the operator's
    configured provider, through the same consent and accounting
    boundary as the assistant; logs and analysis stamps keep stable
    codes and counts, never bodies.
@@ -85,9 +86,12 @@ and what the read-only guarantee means.
 - Issue state survives reconnects, key replacement, and restarts, and
   is scoped per account hash; a moved or replaced data root starts a
   new scope rather than mixing accounts.
-- Provider outages pause the affected session without losing
-  progress: a failed pass keeps the watermark and records a stable
-  error stamp, and the panel surfaces it with a re-analyse action.
+- Provider outages pause the affected conversation without losing
+  progress: a failed pass keeps the watermark, records a stable error
+  stamp on the watch row for debugging, and retries on the next poll.
+  The panel's failure state covers IPC failures (refresh, watch write,
+  status write, or analyse) with its analysis action; it does not read
+  the stored extraction stamp.
 - Because the switch gates manual analysis too, enabling the section is
   a prerequisite for any one-off extraction. That is the price of
   "off means zero model calls".
@@ -98,9 +102,9 @@ and what the read-only guarantee means.
 - Host-core grows one RPC family and three tables (schema v37
   migration with a v36 backup); the renderer grows one typed client
   and one panel destination.
-- Issue retention is simple by construction: issues persist until
-  archived, and evidence is trimmed to the newest 50 rows per issue on
-  upsert.
+- Issue retention is simple by construction: archiving hides an issue
+  from the panel tabs but keeps the row, which can be reopened, and
+  evidence is trimmed to the newest 50 rows per issue on upsert.
 - L2 automation, L3 knowledge, and L4 sending remain unapproved; this
   ADR does not pre-approve them.
 

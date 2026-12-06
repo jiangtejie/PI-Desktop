@@ -246,8 +246,9 @@ scopes to the open conversation and
 shows the account's issues across conversations when none is open; a card in
 the all scope names its conversation. The thread head carries the watch toggle
 (Watch this conversation / Stop watching) beside the kind chip once the stored
-watch flag is known, and a watched contact row with open issues shows a quiet
-count in its trailing column without displacing the unread badge. An issue
+watch flag is known, and a contact row with open issues shows a quiet
+count in its trailing column without displacing the unread badge (the
+count derives from open issues alone; watch state does not gate it). An issue
 card renders its type tag, title, one-line summary, doubt / awaiting-reply /
 auto-closed flags, its anchor moment, Mark done or Reopen, Not an issue for a
 doubt hit, and its evidence rows (sender plus bounded snippet); selecting an

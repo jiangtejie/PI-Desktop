@@ -3874,17 +3874,19 @@ PowerShell-launched fixture; activation must not restore the native outline.
   configured. The chosen conversation holds at least two recent customer
   messages about one problem.
 - **Steps**:
-  1. Open the conversation. Confirm the right rail shows the two destinations
-     with Issues active, the thread head offers "Watch this conversation",
-     and the contact row carries no issue count yet.
+  1. Open the conversation. Confirm the right rail renders collapsed with one
+     button per destination, expanding the panel lands on the Issues
+     destination (the default when the panel opens), the thread head offers
+     "Watch this conversation", and the contact row carries no issue count yet.
   2. Watch the conversation and press "Analyse now". Confirm the action
      switches to its analysing state, then an issue appears in the 待办 tab
      with its type tag, title, one-line summary, and evidence rows naming the
      sender and a bounded snippet; the contact row shows the open-issue
      count.
-  3. Select the anchor evidence row. Confirm the reading pane opens the
-     window around that message, centers and tints the matched row, and
-     offers "Back to latest"; clear the focus.
+  3. Select an evidence row. Confirm the reading pane opens the window
+     around that message, centers and tints the matched row, and offers
+     "Back to latest"; clear the focus. The panel does not mark the anchor
+     role, so any evidence row behaves the same.
   4. Press "Mark done" on the issue. Confirm it leaves 待办 (which shows the
      decremented count) and appears in 已办 with its resolved state; press
      "Reopen" and confirm it returns to 待办.

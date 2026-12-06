@@ -40,7 +40,8 @@ user-curated watchlist of conversations:
 - No writes to WeChat databases; the data service stays read-only.
 - No re-analysis of unwatched conversations in the background; manual
   analysis of the open conversation is allowed.
-- No cross-account aggregation; data is scoped by connection key.
+- No cross-account aggregation; data is scoped by the hashed account key
+  (`sha256` of the normalized data root, first 32 hex, computed in Main).
 
 ## 3. Decisions
 
@@ -52,8 +53,8 @@ user-curated watchlist of conversations:
 | Extraction | LLM extraction with a strict JSON output, plus a deterministic rule fallback. LLM never decides closure; rules own follow-up, auto-close, and stalling (the `syd` split). |
 | Watermark | Per watched conversation: `watermark_ms` plus the bounded set of message ids seen at that millisecond (recent 200 ids); a read window overlaps 5 minutes before the watermark to catch backfilled rows, deduped by message id. |
 | State model | `open` / `done` (auto or manual, recorded) / `stalled` / `archived`, plus a `doubt` flag for rule-only weak hits that require confirmation. |
-| Evidence | Every issue keeps bounded evidence rows (max 50, each with sender and a bounded snippet) with an anchor message; the detail view reuses the existing search-jump focus path to locate the message. |
-| Safety | Read-only; engine off by default; message bodies of **watched** conversations only; the same provider boundary as the assistant; no keys, paths, or hidden telemetry in logs. |
+| Evidence | Every issue keeps bounded evidence rows (max 50, each with sender and a bounded snippet) with an anchor message; selecting an evidence row reuses the existing search-jump focus path to locate the message. |
+| Safety | Read-only; engine off by default; message bodies of **watched** conversations, plus the one conversation an operator explicitly analyses, reach the provider; the same provider boundary as the assistant; no keys, paths, or hidden telemetry in logs. |
 
 ## 4. Data model (host-core schema v37)
 
@@ -120,16 +121,22 @@ CREATE INDEX wechat_issues_recent
   ON wechat_issues (account_key, updated_at DESC);
 ```
 
-Retention: issues persist until archived; evidence is trimmed to the newest
-50 rows per issue on upsert. Deleting a watch entry does not delete its
-issues by default; the operator may archive them from the panel.
+Retention: archiving hides an issue from the panel tabs but keeps the row,
+which the operator can reopen; evidence is trimmed to the newest 50 rows per
+issue on upsert. Deleting a watch entry does not delete its issues by
+default; the operator may archive them from the panel.
 
 ## 5. Contracts
 
 ### 5.1 Data service (read-only addition)
 
-New retained UI read, same sender-asserted channel family as
-`sessions.list` / `messages.list`:
+New Main-facing read, not a renderer channel: the service gains
+`messages.since`, called only by Electron Main through
+`wechatMessagesSince` (`apps/desktop/electron/main/wechat-service.ts`).
+The request/page types in `packages/shared/src/wechat.ts` are documented
+as Main-facing, no `pi-desktop/wechat` IPC channel is added for it, and
+the renderer reaches issue state only through the five `wechat.issues.*`
+channels (§5.2).
 
 ```ts
 wechat.messages.since({ sessionId, sinceMs, limit? }) → {
@@ -149,9 +156,11 @@ wechat.messages.since({ sessionId, sinceMs, limit? }) → {
   backfilled older row is still read while an already-seen row never creates
   a duplicate issue.
 - When the reader's 500-row window starts after `sinceMs`, or unseen rows
-  remain beyond the page, the service sets `truncated: true`; the engine
-  records coverage and advances the watermark to the oldest returned row
-  (no silent gap).
+  remain beyond the page, the service sets `truncated: true`. The engine
+  records `lastCoverage = "truncated"` and, after a successful pass,
+  advances the watermark to the newest processed row. Only a truncated
+  page whose rows are all already seen jumps the watermark to the oldest
+  returned row, so the next read starts below that window (no silent gap).
 
 ### 5.2 Host-core RPC
 
@@ -180,10 +189,12 @@ changes.
 
 ## 6. Engine
 
-New module group `apps/desktop/electron/main/runtime/wechat-issue-engine/`,
-started and stopped by `bootstrap/startup.ts` beside the scheduled runner;
-one engine per connection key; it refuses to run while disconnected and
-disposes on disconnect, account replacement, or app quit.
+New module group `apps/desktop/electron/main/runtime/wechat-issue-engine/`:
+one boot-level engine is created and started by `bootstrap/startup.ts` and
+stopped only on a confirmed app quit. Every pass re-reads the live
+connection and settings, so it skips while disconnected and re-scopes to
+the new account key after an account replacement without a restart; there
+is no separate stop control.
 
 ```
 poll (60s) ─▶ for each watched session with new rows:
@@ -270,19 +281,26 @@ stable-code status line in the panel, never as an issue.
   scopes to it; with none selected it shows the account's issues and each
   card names its conversation. The scope follows the selection, so there is
   no separate "All watched" switch.
-- **Issue detail**: summary, evidence timeline (sender, moment, snippet),
-  and actions 已办 / 重开 / 不是问题. Selecting evidence jumps to the
-  message via the existing `messages.list` focus window and tint.
+- **Issue card**: the card itself carries the summary, the actions 已办 /
+  重开 / 不是问题, and its evidence rows (sender plus bounded snippet).
+  There is no separate detail view and no per-row moment; selecting any
+  evidence row jumps to that message via the existing `messages.list` focus
+  window and tint, and the panel does not mark the anchor role.
 - **Watch control**: a watch toggle (Watch this conversation / Stop
   watching) in the thread header beside the kind chip, shown once the
   stored watch flag is known; the panel's not-watched empty state carries
   the same watch action plus Analyse now.
-- **Session list indicator**: a quiet count dot on watched rows with open
-  issues, placed in the trailing column; it never replaces the unread
-  badge and adds no new column.
+- **Session list indicator**: a quiet count on rows with open issues, placed
+  in the trailing column; the count derives from open issues alone, so watch
+  state does not gate it, and it never replaces the unread badge or adds a
+  new column.
 - **Empty and error states**: not watched (explain + watch action), watched
   but nothing yet (last analysed time), engine off (explain the global
-  switch), extraction failure (stable code + last attempt time + re-analyse).
+  switch), IPC failure (refresh, watch write, status write, or analyse — a
+  stable-code notice; the panel's Analyse now action stays available in the
+  conversation scope). The extraction stamp a failed pass records on the
+  watch row (`lastError` / `lastCoverage`) is diagnostic and the panel does
+  not read it.
 - All copy goes through the nine locale catalogs; new keys cover tabs,
   actions, empty/error states, type labels, and accessibility labels.
 
@@ -297,9 +315,11 @@ keeps the neutral Settings look):
   analysis fails closed with `WECHAT_UNSUPPORTED`.
 - Automation model: default chat model, or an explicit provider/model
   (`providerId` / `modelId`; enabled providers only).
-- Auto-close hours (default 72, floored to 1..720) and stalled days
-  (default 14, floored to 1..365); a non-positive stored value falls back
-  to the default in the engine.
+- Auto-close hours (default 72) and stalled days (default 14). The settings
+  inputs clamp to 1..720 hours and 1..365 days; the shared normalizer only
+  floors any positive value and caps it (720 h / 365 days), so a fraction
+  below 1 can store 0, and the engine falls back to the default whenever a
+  stored value is not positive.
 - Poll cadence stays fixed at 60s in L1; the engine skips when the list is
   empty, so an idle watchlist costs no model calls.
 
@@ -307,13 +327,18 @@ keeps the neutral Settings look):
 
 - Read-only: no WeChat writes, no sending, no UI automation; the data
   service contract grows only by a read (`messages.since`).
-- Message bodies of watched conversations are sent to the operator's
-  configured provider only, through the same boundary and accounting as the
-  assistant; logs and stamps keep stable codes and counts, never bodies.
+- Message bodies of watched conversations, and of the one conversation an
+  operator explicitly analyses, are sent to the operator's configured
+  provider only, through the same boundary and accounting as the assistant;
+  logs and stamps keep stable codes and counts, never bodies.
 - No keys, key-ring contents, filesystem paths, or account identifiers
   beyond the existing connection key reach the renderer, logs, or model.
-- The engine is off by default and stops on disconnect, account replacement,
-  Stop, or quit; manual actions remain available with the engine off.
+- The engine is off by default and the whole engine stops only on a
+  confirmed app quit. While disconnected or unconfigured it skips every
+  pass, and an account replacement re-scopes the next pass through the
+  derived account key. Manual analysis requires the switch: while it is off
+  the request fails closed with `WECHAT_UNSUPPORTED` and no model call or
+  issue read happens. There is no user-facing stop.
 
 ## 11. Architecture and ownership
 
@@ -343,8 +368,9 @@ keeps the neutral Settings look):
   fake real reader (window cap, truncated flag, chronological order,
   no-seen-duplicates contract).
 - **Engine**: orchestration tests with injected fake model/reader/store —
-  success advances the watermark, failure keeps it, three failures pause the
-  session, settle runs without a model, disconnect stops the cycle.
+  success advances the watermark, failure keeps it and retries on the next
+  poll (no consecutive-failure pause), settle runs without a model, a
+  disconnected pass is skipped.
 - **Renderer**: SSR tests for panel states (empty, loading, issues, doubt,
   stale failure, engine off), card/detail markup, action forwarding, watch
   toggle, and evidence jump wiring; i18n parity.

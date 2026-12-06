@@ -1658,15 +1658,16 @@ CREATE INDEX wechat_issues_recent
   conversation inserts `watched = 0`; only the watch-set path changes who
   the user follows.
 - `wechat_issues` is the state machine (`open`, `done`, `stalled`,
-  `archived`) anchored to the message that raised it. Operator transitions
-  stamp `resolved_at` for `done`/`stalled`, leave it untouched for
-  `archived`, and clear it while bumping `reopen_count` exactly once when a
-  closed issue returns to `open`.
+  `archived`) anchored to the message that raised it. Status transitions
+  stamp `resolved_at` for `done`/`stalled` — the renderer can send only
+  `open`, `done`, and `archived`, so `stalled` is engine-driven — leave it
+  untouched for `archived`, and clear it while bumping `reopen_count`
+  exactly once when a closed issue returns to `open`.
 - `wechat_issue_evidence` keeps the ordered anchors an issue cites with the
   sender and a bounded snippet, so the panel needs no extra message read.
-- Retention: issues persist until archived; evidence is trimmed to the
-  newest 50 rows per issue on every upsert. Deleting a watch entry leaves
-  its issues in place.
+- Retention: archiving hides an issue from the panel tabs but keeps the
+  row, which can be reopened; evidence is trimmed to the newest 50 rows per
+  issue on every upsert. Deleting a watch entry leaves its issues in place.
 - The renderer reads this state only through the `wechat.issues.list` /
   `watch.*` / `setStatus` RPC methods; `state.*` and `upsert` are
   engine-only (see [P1-A data path](../01-product/05-wechat-assistant-p1a-data-path.md) §12).
@@ -1987,7 +1988,8 @@ destructive migration or a second settings store.
   boot as a defensive repair; rows otherwise survive restart until cleared,
   pruned, or cascade-deleted with their session.
 - wechat_issue_evidence: trimmed to the newest 50 rows per issue on every
-  upsert; issues themselves persist until archived (§ 4.15).
+  upsert; issues themselves are kept, and archiving only hides them from
+  the panel tabs (reopenable, § 4.15).
 - transcript files: user data, never pruned or swept — removed only with
   their session (delete or scheduled-run cleanup). Orphan files (session row
   gone, file present) are preserved, not garbage-collected: the file is the
