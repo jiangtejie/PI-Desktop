@@ -480,6 +480,16 @@
   white-space: nowrap;
 }
 
+/* A query's literal matches keep the row's own text color and only gain the
+   accent tint, so the mark reads in a title, a muted sender line, and a
+   snippet without changing the row's hierarchy. */
+.conversation-search-mark {
+  border-radius: var(--radius-3xs);
+  padding: 0 1px;
+  background: color-mix(in oklab, var(--ds-accent) 22%, transparent);
+  color: inherit;
+}
+
 /* Pending and failure copy inside a results section: a quiet note, because a
    missing FTS index is not a list failure and a pending sessions read under a
    query keeps its section instead of hiding behind the list's loading row. */

@@ -260,13 +260,17 @@ test("the view threads message hits into the session column, not the reading pan
     assert.match(list, /<h3[^>]*>Messages<\/h3>/);
     assert.match(list, /Studio group/, "the hit names its session");
     assert.match(list, /Chen Yu/, "the hit names the sender");
-    assert.match(list, /The studio opens at nine\./, "the hit renders its snippet");
+    assert.match(
+      list,
+      /The studio opens at <mark class="conversation-search-mark">nine<\/mark>\./,
+      "the hit renders its snippet with the query marked",
+    );
     assert.match(list, /class="conversation-list-results"/, "both sections ride one scroller");
     // The hit belongs to the session column only; the reading pane keeps its
     // own thread for the open session.
     assert.doesNotMatch(
       html.slice(html.indexOf('class="conversation-thread')),
-      /The studio opens at nine\./,
+      /The studio opens at/,
       "the hit snippet never leaks into the reading pane",
     );
     assert.match(html, /See you at six\./);

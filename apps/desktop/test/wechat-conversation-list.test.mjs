@@ -122,6 +122,9 @@ async function withListModules(run) {
     const { wechatTimeLabel } = await server.ssrLoadModule(
       "/src/features/wechat/conversations/wechat-time.ts",
     );
+    const { highlightSegments } = await server.ssrLoadModule(
+      "/src/features/wechat/conversations/conversation-highlight.tsx",
+    );
     const i18n = createInstance();
     await i18n.init({
       lng: "en",
@@ -132,7 +135,7 @@ async function withListModules(run) {
       renderToStaticMarkup(
         createElement(I18nextProvider, { i18n }, createElement(Component, props)),
       );
-    return await run({ render, ConversationList, wechatTimeLabel });
+    return await run({ render, ConversationList, wechatTimeLabel, highlightSegments });
   } finally {
     await server.close();
   }
@@ -198,8 +201,13 @@ test("the list head carries a labeled search field with the controlled value", a
       /class="field-input conversation-search"/,
       "the shared Input primitive carries the search class",
     );
-    // The rows still render under a query: the field narrows, never replaces.
-    assert.match(html, /Li Wei/);
+    // The rows still render under a query: the field narrows, never replaces,
+    // and the row marks the literal match in its title.
+    assert.match(
+      html,
+      /<mark class="conversation-search-mark">Li<\/mark> Wei/,
+      "the matching title text is marked, the rest is untouched",
+    );
     assert.doesNotMatch(html, /No matching conversations/);
   });
 });
@@ -274,7 +282,7 @@ test("a search renders the session rows and the message hits as two sections", a
     // is a button: selecting it opens that session.
     const hitItem = [...html.matchAll(/<li>([\s\S]*?)<\/li>/g)]
       .map((match) => match[1])
-      .find((item) => item.includes("The studio opens at nine."));
+      .find((item) => item.includes("The studio opens at"));
     assert.ok(hitItem, "the hit row renders its snippet");
     assert.match(hitItem, /Studio group/, "the hit names its session");
     assert.match(hitItem, /Chen Yu/, "the hit names the sender");
@@ -285,6 +293,79 @@ test("a search renders the session rows and the message hits as two sections", a
   });
 });
 
+test("highlightSegments marks literal, case-insensitive matches and keeps every character", async () => {
+  await withListModules(({ highlightSegments }) => {
+    assert.deepEqual(highlightSegments("", "li"), []);
+    assert.deepEqual(highlightSegments("Li Wei", "   "), [
+      { text: "Li Wei", match: false },
+    ]);
+    assert.deepEqual(highlightSegments("Li Wei", "li"), [
+      { text: "Li", match: true },
+      { text: " Wei", match: false },
+    ]);
+    const repeated = highlightSegments("Studio at nine, NINE again", "nine");
+    assert.equal(
+      repeated.map((segment) => segment.text).join(""),
+      "Studio at nine, NINE again",
+      "segments always reconstruct the source text",
+    );
+    assert.deepEqual(
+      repeated.filter((segment) => segment.match).map((segment) => segment.text),
+      ["nine", "NINE"],
+      "matching is case-insensitive",
+    );
+    assert.deepEqual(
+      highlightSegments("a.b axb", "a.b")
+        .filter((segment) => segment.match)
+        .map((segment) => segment.text),
+      ["a.b"],
+      "regex metacharacters match literally, not as a pattern",
+    );
+    assert.deepEqual(
+      highlightSegments("工作室 · 工作室群", "工作室")
+        .filter((segment) => segment.match)
+        .map((segment) => segment.text),
+      ["工作室", "工作室"],
+      "CJK queries match as plain substrings",
+    );
+    assert.deepEqual(
+      highlightSegments("aaa", "aa").map((segment) => [segment.text, segment.match]),
+      [["aa", true], ["a", false]],
+      "matches never overlap",
+    );
+    const capped = highlightSegments("a".repeat(60), "a");
+    assert.equal(
+      capped.filter((segment) => segment.match).length,
+      50,
+      "a one-letter query marks a bounded number of matches",
+    );
+    assert.equal(capped.map((segment) => segment.text).join(""), "a".repeat(60));
+  });
+});
+
+test("a query only marks its own text and never injects markup", async () => {
+  await withListModules(({ render, ConversationList }) => {
+    const injected = { ...HIT_GROUP, snippet: "<b>nine</b> & more" };
+    const html = render(
+      ConversationList,
+      listProps({ query: "nine", messageHits: [injected] }),
+    );
+    assert.match(
+      html,
+      /&lt;b&gt;<mark class="conversation-search-mark">nine<\/mark>&lt;\/b&gt; &amp; more/,
+      "the snippet's angle brackets stay text and only the match is marked",
+    );
+    assert.doesNotMatch(html, /<b>/, "a snippet can never become markup");
+
+    const plain = render(ConversationList, listProps({ sessions: [DIRECT] }));
+    assert.doesNotMatch(
+      plain,
+      /conversation-search-mark/,
+      "without a query nothing is marked",
+    );
+  });
+});
+
 test("a query whose only matches are message hits renders the hits, not a search miss", async () => {
   await withListModules(({ render, ConversationList }) => {
     const html = render(
@@ -292,7 +373,10 @@ test("a query whose only matches are message hits renders the hits, not a search
       listProps({ query: "nine", messageHits: [HIT_GROUP] }),
     );
     assert.match(html, /<h3[^>]*>Messages<\/h3>/);
-    assert.match(html, /The studio opens at nine\./);
+    assert.match(
+      html,
+      /The studio opens at <mark class="conversation-search-mark">nine<\/mark>\./,
+    );
     assert.doesNotMatch(html, /No matching conversations/);
     assert.doesNotMatch(
       html,
@@ -333,7 +417,7 @@ test("a pending session read keeps the sessions section beside arrived hits", as
       /private-domain-loading/,
       "the list's full loading row yields to the query's sections",
     );
-    assert.match(html, /The studio opens at nine\./, "the arrived hits stay on screen");
+    assert.match(html, /The studio opens at <mark class="conversation-search-mark">nine<\/mark>\./, "the arrived hits stay on screen");
     assert.doesNotMatch(html, /No matching conversations/, "a pending sessions read is not a miss");
 
     // Once the sessions read lands, the status line gives way to the rows.
@@ -402,7 +486,7 @@ test("loading message search retains its hits and marks the section busy", async
       )?.[0] ?? "";
     assert.ok(section, "the messages section renders");
     assert.match(section, /aria-busy="true"/, "a retained section is busy, not blank");
-    assert.match(html, /The studio opens at nine\./, "the retained hits stay on screen");
+    assert.match(html, /The studio opens at <mark class="conversation-search-mark">nine<\/mark>\./, "the retained hits stay on screen");
     assert.doesNotMatch(
       html,
       /Searching messages…/,
@@ -573,6 +657,21 @@ test("the source wires row selection, typing, and the empty action to the caller
     "a hit click forwards the whole hit so its session title can open the thread",
   );
   assert.match(source, /onClick=\{onRetry\}/);
+  assert.match(
+    source,
+    /import \{ HighlightedText \} from "\.\/conversation-highlight"/,
+    "search matches render through the dedicated text highlighter",
+  );
+  assert.match(
+    source,
+    /<HighlightedText text=\{session\.title\} query=\{query\} \/>/,
+    "session titles mark the query in place",
+  );
+  assert.match(
+    source,
+    /<HighlightedText text=\{hit\.snippet\} query=\{query\} \/>/,
+    "message snippets mark the query in place",
+  );
   assert.match(
     source,
     /import \{ Badge, Button, Input \} from "\.\.\/\.\.\/\.\.\/components\/ui"/,

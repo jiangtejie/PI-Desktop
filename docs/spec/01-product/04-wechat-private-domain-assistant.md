@@ -510,9 +510,9 @@ Do not reuse:
   `WECHAT_INDEX_NOT_READY` renders a muted unavailable note and any
   other message-search code renders its stable copy plus code in the
   same muted note, never the main alert; the no-match body appears only
-  when both reads finished empty. No jump-to-message, snippet
-  highlighting, or model-facing search tool ships in this slice, and no
-  real-account message search has run. Six non-zh locales (de, es, fr,
+  when both reads finished empty. No jump-to-message or model-facing
+  search tool ships in this slice, and no real-account message search has
+  run. Six non-zh locales (de, es, fr,
   ko, pt-BR, tr) currently carry English copy for the five new keys
   (four Conversations section/hint labels and the
   `WECHAT_INDEX_NOT_READY` copy); translation is a recorded deferred
@@ -552,7 +552,14 @@ Do not reuse:
   which stays reserved for initial and selection reads. A session
   switch or a full load resets the window to 100 and discards a
   pending older read. Messages beyond 500, true cursor paging,
-  jump-to-message, and search-hit highlighting remain later work. Six
+  and jump-to-message remain later work. Six
   non-zh locales (de, es, fr, ko, pt-BR, tr) currently carry English
   copy for the two new thread keys; translation is a recorded deferred
   minor.
+- 2026-12-06: Conversations search highlights matches. While a query is
+  active, the session title, message-hit session title, sender, and
+  snippet mark each literal, case-insensitive occurrence with a tinted
+  `<mark>` (at most 50 per text). The query is escaped before it becomes
+  a pattern, so metacharacters match literally, and rendering stays on
+  React text nodes, so a title or snippet can never inject markup. A
+  blank query marks nothing; no copy or locale change is needed.
