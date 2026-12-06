@@ -21,3 +21,10 @@ also returns `sessionIdRaw` (the raw session id from `name2id`) and
 `sessionTitle` (the contact display name) on FTS hits, so the data
 service can map message hits to stable session ids. `sessionId` keeps
 its display-name meaning for the CLI.
+
+Local patch: an additive `getMessagesAroundData` in the vendored
+`dist/dbExplorer.js` returns a bounded window on both sides of a
+millisecond timestamp by reading before/after rows from every message
+table ref, merging across databases, and deduping by server id or
+`localId|createTime`. Existing latest-message and CLI behavior are
+unchanged.

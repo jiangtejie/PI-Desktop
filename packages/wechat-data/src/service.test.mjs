@@ -855,13 +855,17 @@ function messagesPreflight() {
 }
 
 /** Real-shaped adapter for `messages.list`: records the reader's limit. */
-async function connectedMessagesHandler({ rows = [] } = {}) {
-  const calls = { listMessages: [] };
+async function connectedMessagesHandler({ rows = [], aroundRows } = {}) {
+  const calls = { listMessages: [], listMessagesAround: [] };
   const { instance } = fakeReal({
     preflight: messagesPreflight,
     async listMessages(sessionId, limit) {
       calls.listMessages.push([sessionId, limit]);
       return rows.slice(0, limit);
+    },
+    async listMessagesAround(sessionId, focusAt, limit) {
+      calls.listMessagesAround.push([sessionId, focusAt, limit]);
+      return (aroundRows ?? rows).slice(0, limit);
     },
   });
   const handler = createHandler({ realFactory: () => instance });
@@ -928,6 +932,93 @@ test("messages.list accepts a 500-message window while the tool path keeps 50", 
   );
   assert.equal(tool.messages.length, 50);
   assert.deepEqual(calls.listMessages.at(-1), ["session-1", 50]);
+});
+
+test("messages.list focus reads a window around the fixture anchor", async () => {
+  const handler = createHandler();
+  await handler.handle({ method: "connection.connect", params: { fixture: true } });
+  const target = 1_796_000_200_000;
+
+  const focused = await handler.handle({
+    method: "messages.list",
+    params: { sessionId: "group-product", limit: 100, focusAt: target },
+  });
+  assert.equal(focused.ok, true, JSON.stringify(focused));
+  assert.deepEqual(
+    focused.data.messages.map((message) => message.id),
+    ["m1", "m2", "m3"],
+  );
+  assert.equal(focused.data.focusMessageId, "m2");
+
+  const narrow = await handler.handle({
+    method: "messages.list",
+    params: { sessionId: "group-product", limit: 2, focusAt: target },
+  });
+  assert.equal(narrow.ok, true, JSON.stringify(narrow));
+  assert.deepEqual(
+    narrow.data.messages.map((message) => message.id),
+    ["m2", "m3"],
+    "a narrow window still contains the anchor",
+  );
+  assert.equal(narrow.data.focusMessageId, "m2");
+
+  const beforeFirst = await handler.handle({
+    method: "messages.list",
+    params: { sessionId: "group-product", limit: 2, focusAt: target - 200_000 },
+  });
+  assert.equal(beforeFirst.data.focusMessageId, "m1");
+
+  const afterLast = await handler.handle({
+    method: "messages.list",
+    params: { sessionId: "group-product", limit: 2, focusAt: target + 200_000 },
+  });
+  assert.equal(afterLast.data.focusMessageId, "m3");
+
+  const normal = await handler.handle({
+    method: "messages.list",
+    params: { sessionId: "group-product", limit: 100 },
+  });
+  assert.equal(normal.ok, true);
+  assert.equal("focusMessageId" in normal.data, false, "a latest read has no focus id");
+
+  for (const focusAt of [0, -1, Number.NaN]) {
+    const invalid = await handler.handle({
+      method: "messages.list",
+      params: { sessionId: "group-product", focusAt },
+    });
+    assert.equal(invalid.ok, false);
+    assert.equal(invalid.error.code, "INVALID_ARGUMENT", String(focusAt));
+  }
+});
+
+test("messages.list focus uses the around reader and marks the closest row", async () => {
+  const rows = [1, 2, 3].map((index) => ({
+    localId: index,
+    serverId: String(index),
+    sender: "peer",
+    localType: 1,
+    content: `message ${index}`,
+    createTime: 1_796_000_000 + index,
+  }));
+  const { handler, calls } = await connectedMessagesHandler({ rows });
+
+  const focused = await handler.handle({
+    method: "messages.list",
+    params: { sessionId: "session-1", limit: 100, focusAt: 1_796_000_002_000 },
+  });
+  assert.equal(focused.ok, true, JSON.stringify(focused));
+  assert.deepEqual(calls.listMessagesAround, [["session-1", 1_796_000_002_000, 100]]);
+  assert.equal(calls.listMessages.length, 0, "a focus read never asks for the latest page");
+  assert.equal(focused.data.focusMessageId, "srv:2");
+  assert.equal(focused.data.messages.length, 3);
+
+  const invalid = await handler.handle({
+    method: "messages.list",
+    params: { sessionId: "session-1", focusAt: "not-a-timestamp" },
+  });
+  assert.equal(invalid.ok, false);
+  assert.equal(invalid.error.code, "INVALID_ARGUMENT");
+  assert.equal(calls.listMessagesAround.length, 1, "an invalid anchor never reaches the reader");
 });
 
 test("caps tool text at 64 KiB with truncated and deliveredCount", async () => {

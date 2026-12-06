@@ -333,6 +333,50 @@ function createHandler({
     };
   }
 
+  /**
+   * The mapped row closest to the requested moment. Ties prefer the earlier
+   * timestamp so a hit exactly on a second boundary does not jump past its
+   * own row; the mapped id keeps the result stable for the renderer.
+   */
+  function pickFocusMessageId(messages, focusAt) {
+    let best = null;
+    let bestDistance = Number.POSITIVE_INFINITY;
+    for (const message of messages) {
+      const distance = Math.abs(message.createdAt - focusAt);
+      if (
+        distance < bestDistance ||
+        (distance === bestDistance && best !== null && message.createdAt < best.createdAt)
+      ) {
+        best = message;
+        bestDistance = distance;
+      }
+    }
+    return best ? best.id : null;
+  }
+
+  /**
+   * Fixture counterpart of the reader's around window: the fixture rows are
+   * already summaries, so take up to `limit` rows with the anchor at or
+   * before the requested moment (or the first row when the moment precedes
+   * them all), then center the slice on that anchor.
+   */
+  function fixtureFocusWindow(rows, focusAt, limit) {
+    if (!rows.length) return { messages: [], focusMessageId: null };
+    let anchor = rows.length - 1;
+    for (let index = 0; index < rows.length; index += 1) {
+      if (rows[index].createdAt > focusAt) {
+        anchor = Math.max(0, index - 1);
+        break;
+      }
+    }
+    const half = Math.ceil(limit / 2);
+    let start = Math.max(0, anchor - half + 1);
+    let end = Math.min(rows.length, start + limit);
+    start = Math.max(0, end - limit);
+    const messages = rows.slice(start, end);
+    return { messages, focusMessageId: pickFocusMessageId(messages, focusAt) };
+  }
+
   async function connect(rawParams) {
     const params = rawParams && typeof rawParams === "object" ? rawParams : {};
     if (params.fixture === true) {
@@ -477,10 +521,27 @@ function createHandler({
       MESSAGES_LIST_LIMIT_DEFAULT,
       MESSAGES_LIST_LIMIT_MAX,
     );
+    const hasFocus = params.focusAt !== undefined && params.focusAt !== null;
+    const focusAt = hasFocus ? Number(params.focusAt) : null;
+    if (hasFocus && (!Number.isFinite(focusAt) || focusAt <= 0)) {
+      return fail("INVALID_ARGUMENT", "focusAt must be a positive timestamp");
+    }
     if (!real) {
+      if (focusAt === null) {
+        return {
+          ok: true,
+          data: { messages: ensureFixtureStore().listMessages(sessionId, limit), nextCursor: null },
+        };
+      }
+      const rows = ensureFixtureStore().listMessages(sessionId, MESSAGES_LIST_LIMIT_MAX);
+      const window = fixtureFocusWindow(rows, focusAt, limit);
       return {
         ok: true,
-        data: { messages: ensureFixtureStore().listMessages(sessionId, limit), nextCursor: null },
+        data: {
+          messages: window.messages,
+          focusMessageId: window.focusMessageId,
+          nextCursor: null,
+        },
       };
     }
     const preflight = real.preflight();
@@ -491,21 +552,26 @@ function createHandler({
         "message database keys are not verified",
       );
     }
-    const rows = await real.listMessages(sessionId, limit);
+    const rows =
+      focusAt === null
+        ? await real.listMessages(sessionId, limit)
+        : await real.listMessagesAround(sessionId, focusAt, limit);
     const messagePartial = [...preflight.missing, ...preflight.invalid, ...preflight.skipped].some(
       (label) => label.startsWith("message/"),
     );
     if (!rows.length && messagePartial) {
       return fail("WECHAT_KEY_PARTIAL", "message database coverage is incomplete");
     }
-    return {
-      ok: true,
-      data: {
-        messages: rows.map((row, index) => mapMessage(sessionId, row, index)),
-        coverage: preflight,
-        nextCursor: null,
-      },
+    const messages = rows.map((row, index) => mapMessage(sessionId, row, index));
+    const data = {
+      messages,
+      coverage: preflight,
+      nextCursor: null,
     };
+    if (focusAt !== null) {
+      data.focusMessageId = pickFocusMessageId(messages, focusAt);
+    }
+    return { ok: true, data };
   }
 
   /**

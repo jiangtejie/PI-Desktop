@@ -26,6 +26,10 @@ import { wechatTimeLabel } from "./wechat-time";
  * machine-readable `dateTime` follows the same validity rule as the label
  * (`createdAt > 0` and inside `Date`'s range), so an unset `0` never claims
  * 1970 when the visible label says the time is unknown.
+ *
+ * A search jump may mark one row as focused: it gains a tint class and an
+ * optional callback ref so the thread can center it once, without changing
+ * the row's text or media boundaries.
  */
 const MEDIA_KINDS: ReadonlySet<WechatMessageKind> = new Set<WechatMessageKind>([
   "image",
@@ -36,9 +40,17 @@ const MEDIA_KINDS: ReadonlySet<WechatMessageKind> = new Set<WechatMessageKind>([
 
 export type WechatMessageProps = {
   message: WechatMessageSummary;
+  /** A search jump landed on this row; the thread centers and tints it. */
+  highlighted?: boolean;
+  /** The focused row's node, so the thread can scroll it into view once. */
+  rowRef?: (node: HTMLLIElement | null) => void;
 };
 
-export function WechatMessage({ message }: WechatMessageProps) {
+export function WechatMessage({
+  message,
+  highlighted = false,
+  rowRef,
+}: WechatMessageProps) {
   const { t, i18n } = useTranslation();
   const locale = i18n.resolvedLanguage ?? i18n.language;
   const sentAt = new Date(message.createdAt);
@@ -51,7 +63,11 @@ export function WechatMessage({ message }: WechatMessageProps) {
   const hasText = message.text.trim().length > 0;
 
   return (
-    <li className="wechat-message">
+    <li
+      ref={rowRef}
+      className={highlighted ? "wechat-message wechat-message-focus" : "wechat-message"}
+      data-message-id={message.id}
+    >
       <div className="wechat-message-head">
         <span className="wechat-message-sender">{message.sender}</span>
         <time className="wechat-message-time" dateTime={machineTime}>

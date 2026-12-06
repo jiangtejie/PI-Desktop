@@ -140,6 +140,8 @@ export const en = {
       messagesEmptyBody: "This conversation has no loaded messages.",
       loadOlder: "Load older messages",
       loadingOlder: "Loading older messages…",
+      focusNotice: "Showing messages around a search result.",
+      focusBack: "Back to latest",
       selectTitle: "Select a conversation",
       selectBody: "Choose a conversation on the left to read its messages.",
       messageTimeUnknown: "Time unavailable",

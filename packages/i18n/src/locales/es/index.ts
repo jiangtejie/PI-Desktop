@@ -142,6 +142,8 @@ export const es = {
       messagesEmptyBody: "Esta conversación no tiene mensajes cargados.",
       loadOlder: "Cargar mensajes anteriores",
       loadingOlder: "Cargando mensajes anteriores…",
+      focusNotice: "Mostrando mensajes alrededor de un resultado de búsqueda.",
+      focusBack: "Volver a lo más reciente",
       selectTitle: "Selecciona una conversación",
       selectBody: "Elige una conversación a la izquierda para leer sus mensajes.",
       messageTimeUnknown: "Hora no disponible",

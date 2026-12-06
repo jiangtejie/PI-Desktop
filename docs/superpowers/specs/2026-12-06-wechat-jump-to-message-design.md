@@ -1,6 +1,6 @@
 # Conversations Jump-to-Message Design
 
-- Status: Proposed
+- Status: Implemented (2026-12-06)
 - Date: 2026-12-06
 - Related: [Message search](2026-12-05-wechat-message-search-design.md), [Bounded message paging](2026-12-06-wechat-message-paging-design.md)
 
@@ -145,8 +145,9 @@ Thread:
   "Back to latest" action.
 - `WechatMessage` gains `highlighted` and a row ref. The row gets an
   accent class and `data-message-id`, so the layout effect can center it
-  once per focus id. The mount pin-to-newest is suppressed while focus is
-  active.
+  once per focus id. The focus effect runs after the list's mount pin and
+  overrides it before paint; a page with no resolved anchor falls back to
+  its newest row.
 - If the page has messages but `focusMessageId` is null, the window still
   renders and the banner stays; there is no row highlight.
 

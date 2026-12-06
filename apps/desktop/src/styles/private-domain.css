@@ -575,6 +575,31 @@
   line-height: var(--leading-body);
 }
 
+/* The focus banner replaces the load-older row while a search hit owns the
+   page; the tinted row below is the anchor the thread centers. */
+.conversation-thread-focus {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  border-radius: var(--radius-md);
+  padding: 4px 8px;
+  background: color-mix(in oklab, var(--ds-accent) 8%, transparent);
+}
+
+.conversation-thread-focus-status {
+  margin: 0;
+  color: var(--ds-text-secondary);
+  font-size: var(--text-sm);
+  line-height: var(--leading-body);
+}
+
+.wechat-message-focus {
+  border-color: var(--ds-accent);
+  background: color-mix(in oklab, var(--ds-accent) 10%, var(--ds-raised));
+  scroll-margin-block: 12px;
+}
+
 .conversation-thread-messages {
   display: flex;
   min-height: 0;

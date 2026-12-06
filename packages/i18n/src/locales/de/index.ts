@@ -142,6 +142,8 @@ export const de = {
       messagesEmptyBody: "Für diese Unterhaltung sind keine Nachrichten geladen.",
       loadOlder: "Ältere Nachrichten laden",
       loadingOlder: "Ältere Nachrichten werden geladen…",
+      focusNotice: "Nachrichten um ein Suchergebnis werden angezeigt.",
+      focusBack: "Zurück zum Neuesten",
       selectTitle: "Unterhaltung auswählen",
       selectBody: "Wählen Sie links eine Unterhaltung, um ihre Nachrichten zu lesen.",
       messageTimeUnknown: "Zeit nicht verfügbar",

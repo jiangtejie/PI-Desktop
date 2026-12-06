@@ -142,6 +142,8 @@ export const zhTW = {
       messagesEmptyBody: "這個對話沒有已載入的訊息。",
       loadOlder: "載入更早的訊息",
       loadingOlder: "正在載入更早的訊息…",
+      focusNotice: "正在顯示搜尋結果附近的訊息。",
+      focusBack: "回到最新",
       selectTitle: "選擇一個對話",
       selectBody: "從左側選擇一個對話來檢視訊息。",
       messageTimeUnknown: "時間未知",

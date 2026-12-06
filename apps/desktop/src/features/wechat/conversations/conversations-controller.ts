@@ -128,6 +128,13 @@ export type ConversationsState = {
    * thread alert never paints an older-read failure (and vice versa).
    */
   olderErrorCode: string | null;
+  /**
+   * The open thread is a bounded window around this moment (epoch ms), not
+   * the latest page. `null` is normal latest mode.
+   */
+  messageFocusAt: number | null;
+  /** The row closest to `messageFocusAt`; the thread scrolls to it. */
+  focusMessageId: string | null;
 };
 
 export type ConversationsController = {
@@ -137,6 +144,10 @@ export type ConversationsController = {
   loadOlder(): Promise<void>;
   search(query: string): Promise<void>;
   selectSession(sessionId: string, summary?: ConversationsSessionRef): Promise<void>;
+  /** Opens the hit's session around its moment and exposes the focus row. */
+  selectMessageHit(hit: WechatMessageSearchHit): Promise<void>;
+  /** Leaves focus mode and reloads the normal latest window. */
+  clearMessageFocus(): Promise<void>;
   refresh(): Promise<void>;
   dispose(): void;
 };
@@ -161,6 +172,8 @@ export function createConversationsController(api: WechatDataApi): Conversations
     messageLimit: MESSAGE_INITIAL_LIMIT,
     loadingOlder: false,
     olderErrorCode: null,
+    messageFocusAt: null,
+    focusMessageId: null,
   };
   let generation = 0;
   let listGeneration = 0;
@@ -176,6 +189,7 @@ export function createConversationsController(api: WechatDataApi): Conversations
     token: number,
     limit: number,
     preserve: boolean,
+    focusAt: number | null = null,
   ) => {
     // A preserve read grows the same window, so the rows stay on screen and
     // only the older flags move; an initial/selection read still starts from a
@@ -186,10 +200,16 @@ export function createConversationsController(api: WechatDataApi): Conversations
       loadingOlder: preserve,
       olderErrorCode: null,
       activeSessionId: sessionId,
+      messageFocusAt: focusAt,
+      focusMessageId: null,
       ...(preserve ? {} : { messages: [], messagesErrorCode: null }),
     });
     try {
-      const page = await api.messages({ sessionId, limit });
+      const page = await api.messages({
+        sessionId,
+        limit,
+        ...(focusAt === null ? {} : { focusAt }),
+      });
       if (disposed || token !== generation) return;
       publish({
         messages: page.messages,
@@ -199,6 +219,7 @@ export function createConversationsController(api: WechatDataApi): Conversations
         loadingOlder: false,
         messagesErrorCode: null,
         olderErrorCode: null,
+        focusMessageId: focusAt === null ? null : (page.focusMessageId ?? null),
       });
     } catch (error) {
       if (disposed || token !== generation) return;
@@ -215,6 +236,8 @@ export function createConversationsController(api: WechatDataApi): Conversations
         messagesLoading: false,
         messages: [],
         messagesErrorCode: readWechatErrorCode(error) ?? "WECHAT_CONNECTION_INVALID",
+        messageFocusAt: null,
+        focusMessageId: null,
       });
     }
   };
@@ -244,6 +267,8 @@ export function createConversationsController(api: WechatDataApi): Conversations
       messageLimit: MESSAGE_INITIAL_LIMIT,
       loadingOlder: false,
       olderErrorCode: null,
+      messageFocusAt: null,
+      focusMessageId: null,
     });
     try {
       const status = await api.ensureConnected();
@@ -385,8 +410,46 @@ export function createConversationsController(api: WechatDataApi): Conversations
       messageLimit: MESSAGE_INITIAL_LIMIT,
       loadingOlder: false,
       olderErrorCode: null,
+      messageFocusAt: null,
+      focusMessageId: null,
     });
     await loadMessages(sessionId, token, MESSAGE_INITIAL_LIMIT, false);
+  };
+  const selectMessageHit = async (hit: WechatMessageSearchHit) => {
+    if (!(hit.createdAt > 0)) {
+      // A corrupt hit has no moment to focus; opening the latest thread is the
+      // pre-jump behavior and still takes the user to the right conversation.
+      await selectSession(hit.sessionId, { id: hit.sessionId, title: hit.sessionTitle });
+      return;
+    }
+    const token = ++generation;
+    if (state.sessionsLoading) publish({ sessionsLoading: false });
+    publish({
+      activeSession: { id: hit.sessionId, title: hit.sessionTitle },
+      messageLimit: MESSAGE_INITIAL_LIMIT,
+      loadingOlder: false,
+      olderErrorCode: null,
+    });
+    await loadMessages(
+      hit.sessionId,
+      token,
+      MESSAGE_INITIAL_LIMIT,
+      false,
+      hit.createdAt,
+    );
+  };
+  const clearMessageFocus = async () => {
+    const activeId = state.activeSessionId;
+    if (activeId === null) return;
+    const token = ++generation;
+    publish({
+      messageFocusAt: null,
+      focusMessageId: null,
+      messageLimit: MESSAGE_INITIAL_LIMIT,
+      loadingOlder: false,
+      olderErrorCode: null,
+    });
+    await loadMessages(activeId, token, MESSAGE_INITIAL_LIMIT, false, null);
   };
   const loadOlder = async () => {
     const activeId = state.activeSessionId;
@@ -394,6 +457,7 @@ export function createConversationsController(api: WechatDataApi): Conversations
     // load, a selection read, or another older read in flight owns the
     // message fields, and the ceiling has no wider page to ask for.
     if (activeId === null) return;
+    if (state.messageFocusAt !== null) return;
     if (state.sessionsLoading || state.messagesLoading || state.loadingOlder) return;
     if (state.messageLimit >= MESSAGE_MAX_LIMIT) return;
     const token = ++generation;
@@ -410,6 +474,8 @@ export function createConversationsController(api: WechatDataApi): Conversations
     loadOlder,
     search,
     selectSession,
+    selectMessageHit,
+    clearMessageFocus,
     refresh: load,
     dispose() {
       disposed = true;

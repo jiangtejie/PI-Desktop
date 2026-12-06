@@ -742,6 +742,115 @@ test("a message-search hit opens its thread even when the rows do not contain it
   assert.equal(messageReads.at(-1), "b");
 });
 
+test("a hit opens a focus window and back to latest restores the latest page", async () => {
+  const calls = [];
+  const api = {
+    ensureConnected: async () => CONNECTED,
+    sessions: async () => ({ sessions: [SESSION_A], nextCursor: null }),
+    messages: async (query) => {
+      calls.push(query);
+      if (query.focusAt !== undefined) {
+        return {
+          messages: [MESSAGE_HIT],
+          focusMessageId: MESSAGE_HIT.id,
+          nextCursor: null,
+        };
+      }
+      return { messages: [MESSAGE_A], nextCursor: null };
+    },
+  };
+  const controller = createConversationsController(api);
+  await controller.load();
+
+  await controller.selectMessageHit({
+    sessionId: HIT_SESSION.id,
+    sessionTitle: HIT_SESSION.title,
+    sender: "Kai",
+    snippet: "the body that matched",
+    createdAt: 3,
+  });
+  let state = controller.getState();
+  assert.deepEqual(calls.at(-1), {
+    sessionId: HIT_SESSION.id,
+    limit: 100,
+    focusAt: 3,
+  });
+  assert.deepEqual(state.activeSession, HIT_SESSION);
+  assert.deepEqual(state.messages, [MESSAGE_HIT]);
+  assert.equal(state.messageFocusAt, 3);
+  assert.equal(state.focusMessageId, MESSAGE_HIT.id);
+  assert.equal(state.messagesLoading, false);
+
+  const reads = calls.length;
+  await controller.loadOlder();
+  assert.equal(calls.length, reads, "focus mode never grows the latest window");
+
+  await controller.clearMessageFocus();
+  state = controller.getState();
+  assert.deepEqual(calls.at(-1), { sessionId: HIT_SESSION.id, limit: 100 });
+  assert.equal(state.messageFocusAt, null);
+  assert.equal(state.focusMessageId, null);
+  assert.deepEqual(state.messages, [MESSAGE_A], "the latest page returns");
+});
+
+test("a slow focus read cannot publish after a newer selection", async () => {
+  const focusGate = deferred();
+  const api = {
+    ensureConnected: async () => CONNECTED,
+    sessions: async () => ({ sessions: [SESSION_A], nextCursor: null }),
+    messages: (query) =>
+      query.focusAt === undefined
+        ? Promise.resolve({ messages: [MESSAGE_A], nextCursor: null })
+        : focusGate.promise,
+  };
+  const controller = createConversationsController(api);
+  await controller.load();
+  const focusing = controller.selectMessageHit({
+    sessionId: HIT_SESSION.id,
+    sessionTitle: HIT_SESSION.title,
+    sender: "Kai",
+    snippet: "the body that matched",
+    createdAt: 3,
+  });
+  await flush();
+  await controller.selectSession("a");
+  focusGate.resolve({
+    messages: [MESSAGE_HIT],
+    focusMessageId: MESSAGE_HIT.id,
+    nextCursor: null,
+  });
+  await focusing;
+  const state = controller.getState();
+  assert.equal(state.activeSessionId, "a");
+  assert.equal(state.messageFocusAt, null);
+  assert.equal(state.focusMessageId, null);
+  assert.deepEqual(state.messages, [MESSAGE_A], "the newer latest read survives");
+});
+
+test("a hit without a usable timestamp opens the latest thread", async () => {
+  const calls = [];
+  const api = {
+    ensureConnected: async () => CONNECTED,
+    sessions: async () => ({ sessions: [SESSION_A], nextCursor: null }),
+    messages: async (query) => {
+      calls.push(query);
+      return { messages: [MESSAGE_A], nextCursor: null };
+    },
+  };
+  const controller = createConversationsController(api);
+  await controller.load();
+  await controller.selectMessageHit({
+    sessionId: HIT_SESSION.id,
+    sessionTitle: HIT_SESSION.title,
+    sender: "Kai",
+    snippet: "corrupt moment",
+    createdAt: 0,
+  });
+  assert.equal("focusAt" in calls.at(-1), false);
+  assert.equal(controller.getState().messageFocusAt, null);
+  assert.equal(controller.getState().focusMessageId, null);
+});
+
 test("a newer search wins over a slow earlier search", async () => {
   const slowWang = deferred();
   const api = {
