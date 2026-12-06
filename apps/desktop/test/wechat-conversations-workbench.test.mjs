@@ -114,6 +114,9 @@ function conversationsState(overrides = {}) {
     messageHits: [],
     messageSearchLoading: false,
     messageSearchErrorCode: null,
+    messageLimit: 100,
+    loadingOlder: false,
+    olderErrorCode: null,
     ...overrides,
   };
 }
@@ -126,6 +129,10 @@ function viewProps(state) {
     onSelect: () => undefined,
     onSelectMessageHit: () => undefined,
     onRetry: () => undefined,
+    canLoadOlder: false,
+    loadingOlder: false,
+    olderErrorCode: null,
+    onLoadOlder: () => undefined,
   };
 }
 
@@ -542,6 +549,94 @@ test("each pane renders only its own failure through the shared notice with Retr
     );
     assert.match(threadFailure, /See you at six\./, "a failed refresh keeps the retained row");
   });
+});
+
+test("the view threads the container's load-older fields into the reading pane", async () => {
+  await withWorkbenchModules(({ render, ConversationsWorkbenchView }) => {
+    const state = conversationsState({
+      sessions: [DIRECT],
+      activeSessionId: DIRECT.id,
+      activeSession: DIRECT,
+      messages: [MESSAGE_DIRECT],
+    });
+
+    const wide = render(ConversationsWorkbenchView, {
+      ...viewProps(state),
+      canLoadOlder: true,
+    });
+    assert.match(wide, /Load older messages/);
+    assert.ok(
+      wide.indexOf("Load older messages") < wide.indexOf("See you at six."),
+      "the action sits above the thread rows",
+    );
+
+    // The view renders only what the container derived: the snapshot alone is
+    // not enough to offer a wider window.
+    const exhausted = render(ConversationsWorkbenchView, viewProps(state));
+    assert.doesNotMatch(exhausted, /Load older messages/);
+    assert.match(exhausted, /See you at six\./);
+
+    const busy = render(ConversationsWorkbenchView, {
+      ...viewProps(state),
+      canLoadOlder: true,
+      loadingOlder: true,
+    });
+    assert.match(busy, /Loading older messages…/);
+    assert.match(busy, /<button[^>]*disabled[^>]*>[\s\S]*?Load older messages/);
+    assert.match(busy, /See you at six\./, "a busy older read keeps the retained rows");
+
+    const failed = render(ConversationsWorkbenchView, {
+      ...viewProps(state),
+      canLoadOlder: true,
+      olderErrorCode: "WECHAT_TIMEOUT",
+    });
+    assert.match(failed, /<code>WECHAT_TIMEOUT<\/code>/);
+    assert.match(failed, /<button[^>]*>[\s\S]*?Retry/);
+    assert.equal(
+      (failed.match(/role="alert"/g) ?? []).length,
+      0,
+      "an older failure never paints the pane alert",
+    );
+    assert.match(failed, /See you at six\./);
+  });
+});
+
+test("the container derives the load-older flag and threads the paging fields", async () => {
+  // The flag is a derivation, not controller state: it reads the snapshot's
+  // window, the service cap, and the pane's loading flag. The wiring check is
+  // a source check for the same reason as the other event wiring in this file.
+  const source = await readFile(
+    new URL(
+      "../src/features/wechat/conversations/ConversationsWorkbench.tsx",
+      import.meta.url,
+    ),
+    "utf8",
+  );
+  assert.match(
+    source,
+    /import \{\s*MESSAGE_MAX_LIMIT,\s*type ConversationsState,\s*\} from "\.\/conversations-controller";/,
+    "the derivation shares the controller's window cap",
+  );
+  assert.match(
+    source,
+    /const \{ state, selectSession, search, refresh, loadOlder \} =\s*useWechatConversations\(api\);/,
+    "the container takes the controller's paging action",
+  );
+  assert.match(
+    source,
+    /const canLoadOlder =\s*state\.messages\.length >= state\.messageLimit &&\s*state\.messageLimit < MESSAGE_MAX_LIMIT &&\s*!state\.messagesLoading;/,
+    "a full window below the cap on an idle pane is the only loadable state",
+  );
+  assert.match(
+    source,
+    /<ConversationsWorkbenchView[\s\S]*?canLoadOlder=\{canLoadOlder\}[\s\S]*?loadingOlder=\{state\.loadingOlder\}[\s\S]*?olderErrorCode=\{state\.olderErrorCode\}[\s\S]*?onLoadOlder=\{\(\) => void loadOlder\(\)\}/,
+    "the container hands the view the derived flag and the controller paging fields",
+  );
+  assert.match(
+    source,
+    /<ConversationThread[\s\S]*?canLoadOlder=\{canLoadOlder\}[\s\S]*?loadingOlder=\{loadingOlder\}[\s\S]*?olderErrorCode=\{olderErrorCode\}[\s\S]*?onLoadOlder=\{onLoadOlder\}/,
+    "the view threads the paging fields into the reading pane",
+  );
 });
 
 test("the workbench forwards row selection, both retry scopes, the search field, and the per-pane errors", async () => {

@@ -546,6 +546,25 @@
   letter-spacing: var(--tracking-tight);
 }
 
+/* The load-older row above the list: one compact action, with the muted busy
+   copy beside it. An older-read failure stays a quiet inline note on this
+   row; the pane-level alert stays reserved for initial and selection reads. */
+.conversation-thread-older {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+}
+
+.conversation-thread-older-status,
+.conversation-thread-older-error {
+  margin: 0;
+  overflow-wrap: anywhere;
+  color: var(--ds-text-muted);
+  font-size: var(--text-sm);
+  line-height: var(--leading-body);
+}
+
 .conversation-thread-messages {
   display: flex;
   min-height: 0;

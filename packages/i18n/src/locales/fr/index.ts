@@ -140,6 +140,8 @@ export const fr = {
       messageLoading: "Loading messages…",
       messagesEmptyTitle: "No messages",
       messagesEmptyBody: "This conversation has no loaded messages.",
+      loadOlder: "Load older messages",
+      loadingOlder: "Loading older messages…",
       selectTitle: "Select a conversation",
       selectBody: "Choose a conversation on the left to read its messages.",
       messageTimeUnknown: "Time unavailable",

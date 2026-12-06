@@ -1,5 +1,9 @@
+import { useCallback, useLayoutEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import type { WechatMessageSummary } from "@pi-desktop/shared";
+import { Button } from "../../../components/ui";
+import { IconRefresh } from "../../../components/icons";
+import { wechatErrorCopyKey } from "../wechat-api";
 import { WechatActionErrorNotice } from "../WechatActionErrorNotice";
 import { WechatMessage } from "./WechatMessage";
 import type { ConversationsSessionRef } from "./conversations-controller";
@@ -9,9 +13,9 @@ import type { ConversationsSessionRef } from "./conversations-controller";
  *
  * Presentational by design: it renders one controller snapshot — the selected
  * session, its loaded messages, a loading flag, and a stable failure — and
- * forwards only Retry, so every state is reachable without the preload
- * bridge. With no selected session the pane is a neutral selection prompt;
- * page-level failures stay in the session column there.
+ * forwards only Retry and Load older, so every state is reachable without the
+ * preload bridge. With no selected session the pane is a neutral selection
+ * prompt; page-level failures stay in the session column there.
  *
  * The body follows the controller: a message read start clears the thread, so
  * `loading` owns the body until the answer lands and the loading row needs no
@@ -19,6 +23,15 @@ import type { ConversationsSessionRef } from "./conversations-controller";
  * snapshot has, and the empty state never appears behind a failure, which must
  * not read as "no messages". Because the page arrives oldest first and the
  * list renders top-down, a fresh list starts pinned to its newest row.
+ *
+ * The latest-message window grows on demand: when the current page fills the
+ * window, a compact "Load older messages" row sits above the list (the
+ * container derives `canLoadOlder`; an in-flight older read keeps the rows
+ * and disables the action). A click records the list height and the layout
+ * effect below adds the height delta once the larger page renders, so the
+ * reader stays on the messages already on screen. An older-read failure is a
+ * muted stable-code notice with Retry on that row, never the pane-level alert,
+ * which stays reserved for initial and selection reads.
  *
  * Rows render their text and, for image and voice kinds that carry a media
  * id, the per-row media boundary; video and file kinds stay placeholders until
@@ -34,35 +47,76 @@ export type ConversationThreadProps = {
   messages: WechatMessageSummary[];
   loading: boolean;
   errorCode?: string | null;
+  /**
+   * A wider latest-message window is possible: the current page fills the
+   * window, the window is below the service cap, and no initial or selection
+   * read owns the pane.
+   */
+  canLoadOlder: boolean;
+  /** An older-page read is in flight; the retained rows stay on screen. */
+  loadingOlder: boolean;
+  /** An older-page read failed; kept apart from the pane's own failure. */
+  olderErrorCode?: string | null;
+  onLoadOlder: () => void;
   onRetry: () => void;
 };
 
 const TITLE_ID = "wechat-conversation-thread-title";
-
-/**
- * Mount-time scroll for the message list.
- *
- * The latest page arrives in ascending order, so the newest message sits at
- * the bottom of a list that renders top-down; a fresh mount starts there
- * instead of at the oldest row. The list remounts whenever the messages load
- * or the session switches (the controller clears `messages` at every read
- * start), so the callback ref reruns exactly when a new thread appears. A
- * module-level function keeps the ref identity stable, so unrelated
- * re-renders never reset a read position, and server rendering never calls it.
- */
-function pinToNewestMessage(node: HTMLOListElement | null) {
-  if (node === null) return;
-  node.scrollTop = node.scrollHeight;
-}
 
 export function ConversationThread({
   session,
   messages,
   loading,
   errorCode = null,
+  canLoadOlder,
+  loadingOlder,
+  olderErrorCode = null,
+  onLoadOlder,
   onRetry,
 }: ConversationThreadProps) {
   const { t } = useTranslation();
+  const listRef = useRef<HTMLOListElement | null>(null);
+  // The list height when the last load-older click ran; null between reads.
+  const olderScrollHeightRef = useRef<number | null>(null);
+
+  // Stable, so unrelated re-renders never re-run the mount pin: the browser
+  // calls it only when the list actually attaches or detaches.
+  const attachMessageList = useCallback((node: HTMLOListElement | null) => {
+    listRef.current = node;
+    // A fresh list still starts pinned to its newest row; the older-page
+    // anchor owns any later offset.
+    if (node !== null) node.scrollTop = node.scrollHeight;
+  }, []);
+
+  const sessionId = session === null ? null : session.id;
+
+  // A pending anchor belongs to the thread that asked for it: a session
+  // switch drops it before the new history can render.
+  useLayoutEffect(() => {
+    olderScrollHeightRef.current = null;
+  }, [sessionId]);
+
+  // The larger page prepends older rows, so the list height jumps upward;
+  // adding the delta keeps the reader on the messages already on screen. A
+  // full re-read unmounts the list (its mount pin owns that frame), so a
+  // pending anchor is dropped instead of jumping the fresh thread. Layout
+  // effects never run during server rendering, so this stays SSR-safe.
+  useLayoutEffect(() => {
+    const list = listRef.current;
+    const previousHeight = olderScrollHeightRef.current;
+    if (previousHeight === null) return;
+    olderScrollHeightRef.current = null;
+    if (list === null) return;
+    list.scrollTop += list.scrollHeight - previousHeight;
+  }, [messages]);
+
+  // Records the reading anchor before the controller swaps in the larger
+  // window; the effect above restores the offset once the rows render.
+  const handleLoadOlder = () => {
+    const list = listRef.current;
+    olderScrollHeightRef.current = list === null ? null : list.scrollHeight;
+    onLoadOlder();
+  };
 
   if (session === null) {
     return (
@@ -76,6 +130,8 @@ export function ConversationThread({
       </section>
     );
   }
+
+  const showOlder = olderErrorCode !== null || canLoadOlder || loadingOlder;
 
   return (
     <section className="conversation-thread" aria-labelledby={TITLE_ID}>
@@ -96,15 +152,46 @@ export function ConversationThread({
           {t("privateDomain.conversations.messageLoading")}
         </div>
       ) : messages.length > 0 ? (
-        <ol
-          className="conversation-thread-messages"
-          aria-labelledby={TITLE_ID}
-          ref={pinToNewestMessage}
-        >
-          {messages.map((message) => (
-            <WechatMessage key={message.id} message={message} />
-          ))}
-        </ol>
+        <>
+          {showOlder ? (
+            <div className="conversation-thread-older" key="older">
+              {olderErrorCode !== null ? (
+                <p className="conversation-thread-older-error">
+                  {t(wechatErrorCopyKey(olderErrorCode))} <code>{olderErrorCode}</code>
+                </p>
+              ) : loadingOlder ? (
+                <p className="conversation-thread-older-status" role="status">
+                  {t("privateDomain.conversations.loadingOlder")}
+                </p>
+              ) : null}
+              {olderErrorCode !== null ? (
+                <Button size="sm" variant="secondary" onClick={handleLoadOlder}>
+                  <IconRefresh size={14} />
+                  {t("wechat.error.retry")}
+                </Button>
+              ) : (
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  disabled={loadingOlder}
+                  onClick={handleLoadOlder}
+                >
+                  {t("privateDomain.conversations.loadOlder")}
+                </Button>
+              )}
+            </div>
+          ) : null}
+          <ol
+            className="conversation-thread-messages"
+            aria-labelledby={TITLE_ID}
+            ref={attachMessageList}
+            key="messages"
+          >
+            {messages.map((message) => (
+              <WechatMessage key={message.id} message={message} />
+            ))}
+          </ol>
+        </>
       ) : errorCode === null ? (
         <div className="conversation-thread-empty">
           <h3>{t("privateDomain.conversations.messagesEmptyTitle")}</h3>

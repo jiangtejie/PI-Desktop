@@ -63,6 +63,10 @@ function threadProps(overrides = {}) {
     messages: [],
     loading: false,
     errorCode: null,
+    canLoadOlder: false,
+    loadingOlder: false,
+    olderErrorCode: null,
+    onLoadOlder: () => undefined,
     onRetry: () => undefined,
     ...overrides,
   };
@@ -518,6 +522,117 @@ test("an empty selected thread explains itself", async () => {
   });
 });
 
+test("a load-older action sits above the rows only when a wider window is possible", async () => {
+  await withThreadModules(({ render, ConversationThread }) => {
+    const wide = render(
+      ConversationThread,
+      threadProps({ messages: [message()], canLoadOlder: true }),
+    );
+    assert.match(wide, /class="conversation-thread-older"/);
+    assert.match(
+      wide,
+      /<button[^>]*>[\s\S]*?Load older messages/,
+      "the action is a labeled button",
+    );
+    assert.doesNotMatch(wide, /<button[^>]*disabled[^>]*>/, "an idle action is enabled");
+    assert.doesNotMatch(wide, /Loading older messages…/, "no loading copy before a read starts");
+    assert.doesNotMatch(wide, /role="status"/, "an idle action is not a status row");
+    assert.ok(
+      wide.indexOf("Load older messages") < wide.indexOf("See you at six."),
+      "the action sits above the message rows",
+    );
+
+    // Fewer rows than the window means the history is exhausted: no action,
+    // and no empty older row either.
+    const exhausted = render(
+      ConversationThread,
+      threadProps({ messages: [message()], canLoadOlder: false }),
+    );
+    assert.doesNotMatch(exhausted, /Load older messages/);
+    assert.doesNotMatch(exhausted, /conversation-thread-older/);
+    assert.doesNotMatch(exhausted, /role="status"/);
+    assert.match(exhausted, /See you at six\./, "the rows stay without a wider window");
+
+    // The neutral pane has no thread to grow, even when the flag is set.
+    const neutral = render(
+      ConversationThread,
+      threadProps({ session: null, canLoadOlder: true, loadingOlder: true }),
+    );
+    assert.doesNotMatch(neutral, /Load older messages|Loading older messages/);
+    assert.match(neutral, /Select a conversation/);
+  });
+});
+
+test("an older read keeps the rows while the action is busy and disabled", async () => {
+  await withThreadModules(({ render, ConversationThread }) => {
+    const html = render(
+      ConversationThread,
+      threadProps({ messages: [message()], canLoadOlder: true, loadingOlder: true }),
+    );
+    assert.match(html, /class="conversation-thread-older"/);
+    assert.match(
+      html,
+      /<p class="conversation-thread-older-status" role="status">Loading older messages…<\/p>/,
+      "the busy row announces the read",
+    );
+    assert.match(
+      html,
+      /<button[^>]*disabled[^>]*>[\s\S]*?Load older messages/,
+      "the action is disabled while the older page loads",
+    );
+    assert.match(html, /class="conversation-thread-messages"/, "the retained list stays mounted");
+    assert.match(html, /See you at six\./, "the retained rows stay on screen");
+    assert.doesNotMatch(
+      html,
+      /private-domain-loading/,
+      "a retained thread never shows the pane loading row",
+    );
+    assert.doesNotMatch(html, /role="alert"/, "a busy older read is not a failure");
+    assert.ok(
+      html.indexOf("Loading older messages…") < html.indexOf("See you at six."),
+      "the busy row sits above the message rows",
+    );
+  });
+});
+
+test("an older-read failure stays a compact code notice with Retry, not the pane alert", async () => {
+  await withThreadModules(({ render, ConversationThread }) => {
+    const html = render(
+      ConversationThread,
+      threadProps({
+        messages: [message()],
+        canLoadOlder: true,
+        olderErrorCode: "WECHAT_TIMEOUT",
+      }),
+    );
+    assert.match(html, /class="conversation-thread-older"/);
+    assert.match(html, /<code>WECHAT_TIMEOUT<\/code>/, "the stable code stays visible");
+    assert.match(html, /did not answer in time/, "the shared code copy explains the failure");
+    assert.match(html, /<button[^>]*>[\s\S]*?Retry/, "the older row offers Retry");
+    assert.doesNotMatch(html, /<button[^>]*disabled[^>]*>[\s\S]*?Retry/, "an idle Retry is enabled");
+    assert.doesNotMatch(html, /Load older messages/, "Retry replaces the plain action");
+    assert.doesNotMatch(
+      html,
+      /role="alert"/,
+      "the pane alert stays reserved for initial and selection reads",
+    );
+    assert.match(html, /See you at six\./, "the rows stay readable behind the failure");
+    assert.ok(
+      html.indexOf("WECHAT_TIMEOUT") < html.indexOf("See you at six."),
+      "the failure sits above the message rows",
+    );
+
+    // The main thread failure keeps its own shared notice and never paints the
+    // older row: the two failure scopes stay separate.
+    const main = render(
+      ConversationThread,
+      threadProps({ messages: [message()], errorCode: "WECHAT_KEY_PARTIAL" }),
+    );
+    assert.match(main, /role="alert"/);
+    assert.doesNotMatch(main, /conversation-thread-older/);
+  });
+});
+
 test("message text renders as text, never as markup", async () => {
   await withThreadModules(({ render, ConversationThread }) => {
     const html = render(
@@ -555,20 +670,56 @@ test("the source keeps the shared notice, the mount scroll, and the catalog time
   );
   assert.doesNotMatch(threadSource, /aria-busy/, "the thread list is never marked busy");
 
-  // No DOM harness exists here, so the newest-row scroll is pinned at the
-  // source: the message list takes a callback ref and the ref assigns the
-  // scroll position. Server rendering never calls a callback ref.
+  // No DOM harness exists here, so the scroll contract is pinned at the
+  // source: the message list takes one stable callback ref that pins a fresh
+  // mount to its newest row and keeps the node for the older-read anchor.
+  // Server rendering never calls a callback ref or runs a layout effect.
   assert.match(
     threadSource,
-    /ref=\{pinToNewestMessage\}/,
-    "the message list takes the mount-scroll callback ref",
+    /ref=\{attachMessageList\}/,
+    "the message list takes the stable mount-scroll callback ref",
   );
   assert.match(
     threadSource,
-    /node\.scrollTop = node\.scrollHeight/,
-    "the ref pins a freshly mounted list to its newest row",
+    /const attachMessageList = useCallback\(\(node: HTMLOListElement \| null\) => \{[\s\S]*?listRef\.current = node;[\s\S]*?node\.scrollTop = node\.scrollHeight;[\s\S]*?\}, \[\]\);/,
+    "a freshly mounted list is pinned to its newest row and tracked for the anchor",
   );
-  assert.doesNotMatch(threadSource, /useEffect/, "the scroll stays effect-free and SSR-safe");
+  assert.match(
+    threadSource,
+    /const handleLoadOlder = \(\) => \{[\s\S]*?olderScrollHeightRef\.current = list === null \? null : list\.scrollHeight;[\s\S]*?onLoadOlder\(\);[\s\S]*?\};/,
+    "the click records the list height before asking for the larger page",
+  );
+  assert.match(
+    threadSource,
+    /useLayoutEffect\(\(\) => \{\s*const list = listRef\.current;\s*const previousHeight = olderScrollHeightRef\.current;\s*if \(previousHeight === null\) return;\s*olderScrollHeightRef\.current = null;\s*if \(list === null\) return;\s*list\.scrollTop \+= list\.scrollHeight - previousHeight;\s*\}, \[messages\]\);/,
+    "the larger page restores the reading position by the height delta",
+  );
+  assert.match(
+    threadSource,
+    /useLayoutEffect\(\(\) => \{\s*olderScrollHeightRef\.current = null;\s*\}, \[sessionId\]\);/,
+    "a session switch drops a pending anchor",
+  );
+  assert.match(
+    threadSource,
+    /import \{ Button \} from "\.\.\/\.\.\/\.\.\/components\/ui"/,
+    "the older action uses the shared Button primitive",
+  );
+  assert.match(
+    threadSource,
+    /t\(wechatErrorCopyKey\(olderErrorCode\)\)/,
+    "an older failure reuses the stable-code copy",
+  );
+  assert.match(
+    threadSource,
+    /t\("wechat\.error\.retry"\)/,
+    "an older failure reuses the shared Retry copy",
+  );
+  assert.equal(
+    (threadSource.match(/onClick=\{handleLoadOlder\}/g) ?? []).length,
+    2,
+    "the plain action and its Retry both ask for the older page",
+  );
+  assert.doesNotMatch(threadSource, /useEffect\(/, "the thread mounts with layout effects only");
 
   const messageSource = await readFile(
     new URL("../src/features/wechat/conversations/WechatMessage.tsx", import.meta.url),

@@ -140,6 +140,8 @@ export const zhCN = {
       messageLoading: "正在加载消息…",
       messagesEmptyTitle: "没有消息",
       messagesEmptyBody: "这个对话没有已加载的消息。",
+      loadOlder: "加载更早的消息",
+      loadingOlder: "正在加载更早的消息…",
       selectTitle: "选择一个对话",
       selectBody: "从左侧选择一个对话来查看消息。",
       messageTimeUnknown: "时间未知",
