@@ -395,7 +395,7 @@ zoom remains independent. The UI never asks for a px value.
 
 ### 5.2 Type scale
 
-All font sizes come from the `--text-*` ramp defined in the `@theme` block of `styles/tokens.css` (imported first by `styles/globals.css`, which is now only an import sequence — see D170). Raw px literals for `font-size`, `font-weight`, `line-height`, and `letter-spacing` are **forbidden** in component CSS and TSX arbitrary utilities (`text-[13px]` etc.) — enforced by `scripts/check-style-tokens.mjs` (runs in `pnpm lint`). `-plus` suffixed tokens are the Codex half-steps between named sizes.
+All font sizes come from the `--text-*` ramp defined in the `@theme` block of `styles/tokens.css` (imported first by `styles/globals.css`, which is now only an import sequence — see D170). Raw px literals for `font-size`, `font-weight`, `line-height`, and `letter-spacing` are **forbidden** in component CSS and TSX arbitrary utilities (`text-[13px]` etc.) — enforced by `scripts/check-style-tokens.mjs` (runs in `pnpm lint`). Every declaration is checked, including several declarations on one line. The same guard rejects a `var(--token)` reference without a fallback that resolves to neither a CSS custom property nor a TS/TSX runtime assignment, so an undefined token such as `--ds-bg` cannot silently paint nothing. `-plus` suffixed tokens are the Codex half-steps between named sizes.
 
 | Token | Size | Usage |
 |---|---|---|

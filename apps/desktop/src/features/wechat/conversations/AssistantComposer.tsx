@@ -14,8 +14,9 @@
  *
  * The context prefix is decided at submit time: it rides only the first prompt
  * of a conversation (the session has no user message yet), so later turns do
- * not repeat it. Enter sends, Shift+Enter keeps the newline, and an IME
- * composition never submits, matching the main composer.
+ * not repeat it. The Enter contract follows Settings → Conversation →
+ * Enter-to-send, and an IME composition never submits, matching the main
+ * composer.
  */
 import { useState } from "react";
 import type { KeyboardEvent } from "react";
@@ -25,6 +26,7 @@ import { IconArrowUp, IconStop } from "../../../components/icons";
 import { useAppStore } from "../../../stores/app-store";
 import { submitAssistantPrompt } from "./assistant-context";
 import type { ConversationsSessionRef } from "./conversations-controller";
+import { assistantComposerSubmits } from "./assistant-composer-keys";
 
 export type AssistantComposerProps = {
   sessionId: string;
@@ -41,6 +43,7 @@ export function AssistantComposer({ sessionId, wechatSession }: AssistantCompose
   );
   const sendPrompt = useAppStore((state) => state.sendPrompt);
   const abortSession = useAppStore((state) => state.abortSession);
+  const enterToSend = useAppStore((state) => state.settings?.enterToSend ?? true);
   const includeContext =
     messages !== null && !messages.some((message) => message.role === "user");
 
@@ -59,7 +62,7 @@ export function AssistantComposer({ sessionId, wechatSession }: AssistantCompose
 
   const handleKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     if (event.nativeEvent.isComposing || event.keyCode === 229) return;
-    if (event.key !== "Enter" || event.shiftKey) return;
+    if (!assistantComposerSubmits(event, enterToSend)) return;
     event.preventDefault();
     submit();
   };

@@ -36,6 +36,24 @@ test("entering Settings moves focus to its first search control", () => {
   assert.match(settingsPage, /<input\s+ref=\{settingsSearchRef\}/);
 });
 
+test("the settings rail marks the current destination for assistive tech", () => {
+  assert.match(
+    settingsPage,
+    /aria-current=\{tab === item\.id \? "page" : undefined\}/,
+    "the selected built-in destination exposes aria-current",
+  );
+  assert.match(
+    settingsPage,
+    /aria-current=\{activeExtension\?\.ref === entry\.ref \? "page" : undefined\}/,
+    "the selected plugin destination exposes aria-current",
+  );
+});
+
+test("WeChat and Conversation destinations use different glyphs", () => {
+  assert.match(settingsPage, /chat: <IconChat size=\{14\} \/>/);
+  assert.match(settingsPage, /wechat: <IconSmartphone size=\{14\} \/>/);
+});
+
 test("chat code loads inside the existing route boundary and stays mounted under Settings", () => {
   assert.match(
     appShell,
