@@ -1212,6 +1212,7 @@ registerApplicationStartup({
   ensureWindow,
   bootHostStatus,
   flushPendingApplicationMenuCommands,
+  resolveProviderAuth: (providerId) => vendorOAuth.resolveAuth(providerId),
   invokeSessionCollaboration: sessionCollaboration.invoke,
   onSessionQueueChange: () => {
     void sessionCollaboration.drain().catch((error: unknown) => {

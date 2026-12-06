@@ -28,6 +28,7 @@ import { registerJevIpc } from "./jev-ipc";
 import { registerModesIpc } from "./modes-ipc";
 import type { ModeServices } from "../runtime/mode-services";
 import { enabledModeSkills } from "../runtime/mode-skills";
+import { getWechatIssueEngine } from "../runtime/wechat-issue-engine";
 import { registerProviderIpc } from "./provider-ipc";
 import { registerScheduledIpc } from "./scheduled-ipc";
 import { registerSessionIpc } from "./session-ipc";
@@ -304,9 +305,9 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
     getMainWindow,
     controller: wechatConnectionController,
     getHost,
-    // The issue engine is wired in a later slice; until then the analyze
-    // channel fails closed with WECHAT_RESTARTING.
-    getEngine: () => null,
+    // The engine is created and started by the application bootstrap
+    // (bootstrap/startup.ts); until then `analyze` fails closed.
+    getEngine: getWechatIssueEngine,
   });
   registerStorageIpc({ registrar, getMainWindow, restart: dependencies.restartForStorage });
   registerNotificationIpc({

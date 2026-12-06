@@ -9,6 +9,9 @@ export const MESSAGES_PER_BATCH = 200;
 /** Watermark id lists stay bounded so a busy second cannot bloat the row. */
 const WATERMARK_ID_LIMIT = 50;
 
+/** Recently processed ids kept per watch row (the overlap dedupe memory). */
+export const SEEN_ID_LIMIT = 200;
+
 /**
  * Split a session's messages into analysis batches. A batch ends when the next
  * message arrives at least {@link SEGMENT_GAP_MS} after its predecessor, or
@@ -58,4 +61,33 @@ export function nextWatermark(messages: WechatMessageSummary[]): {
       .slice(-WATERMARK_ID_LIMIT)
       .map((message) => message.id),
   };
+}
+
+/**
+ * The bounded remembered-id set of one watch row after a processed pass.
+ *
+ * The extraction read deliberately re-reads five minutes before the watermark;
+ * every row whose id is still remembered is skipped, so a same-moment sibling
+ * or a late-inserted row is neither lost nor processed twice. `previous` is the
+ * row's stored list (oldest first, from earlier passes); `processed` is this
+ * pass's rows, ordered by `(createdAt, input order)` and appended after them.
+ * Only the newest `cap` ids survive.
+ */
+export function mergeSeenIds(
+  previous: string[],
+  processed: Array<Pick<WechatMessageSummary, "id" | "createdAt">>,
+  cap = SEEN_ID_LIMIT,
+): string[] {
+  if (cap <= 0) return [];
+  const ordered = processed
+    .map((message, index) => ({ id: message.id, createdAt: message.createdAt, index }))
+    .sort((left, right) => left.createdAt - right.createdAt || left.index - right.index);
+  const ids = [...previous];
+  const seen = new Set(ids);
+  for (const entry of ordered) {
+    if (seen.has(entry.id)) continue;
+    seen.add(entry.id);
+    ids.push(entry.id);
+  }
+  return ids.slice(-cap);
 }

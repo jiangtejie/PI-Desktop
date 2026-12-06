@@ -1,5 +1,6 @@
 import { app, BrowserWindow, crashReporter, Menu, safeStorage } from "electron";
 import { createScheduledRunner } from "../runtime/scheduled-runner";
+import { createWechatIssueEngine } from "../runtime/wechat-issue-engine";
 import { onConfirmedQuit } from "./confirmed-quit";
 import {
   APP_NAME,
@@ -25,6 +26,7 @@ import { installWechatMediaProtocol, wechatMediaTokens } from "../wechat-media-p
 import { wechatServiceSupervisor } from "../wechat-service";
 import { applyNetworkProxyFromAppSettings } from "../network-proxy";
 import { readCloseBehavior } from "../window-preferences";
+import { getWechatConnectionController } from "../wechat-connection";
 import { createAgentHostBridge, type AgentHostBridge } from "../agent-host-bridge";
 import { createBackendRouter, type BackendRouter } from "../remote/backend-router";
 import { createRemoteHostsBoot, setActiveRemoteHostsBoot } from "./remote-hosts";
@@ -130,6 +132,12 @@ export type StartupDependencies = {
   getSidecar?: () => unknown;
   invokeSessionCollaboration?: (input: McpControlInvokeInput) => Promise<unknown>;
   onSessionQueueChange?: () => void;
+  /**
+   * Vendor OAuth request auth for one provider. The smart-issue engine's model
+   * calls go through the same resolution as the assistant, so an OAuth-bound
+   * provider works without a pasted key.
+   */
+  resolveProviderAuth?: (providerId: string) => Promise<unknown>;
 };
 
 /**
@@ -336,6 +344,29 @@ export function registerApplicationStartup(deps: StartupDependencies): void {
     });
     scheduledRunner.start();
     logger.app("runtime", "info", "scheduled runner started");
+    // Smart-issue engine (L1): a Main-owned poller over watched conversations.
+    // It re-reads settings every cycle, idles while the feature is off or
+    // WeChat is disconnected, and stops with a committed quit like the
+    // scheduled runner. The IPC accessor resolves it through the engine module.
+    try {
+      const wechatIssueEngine = createWechatIssueEngine({
+        getHost,
+        controller: getWechatConnectionController(),
+        resolveAuth: deps.resolveProviderAuth,
+        log: (message, data) =>
+          logger.app("runtime", "warn", message, { data: formatRemoteLogData(data) }),
+      });
+      wechatIssueEngine.start();
+      logger.app("runtime", "info", "wechat issue engine started");
+      onConfirmedQuit(() => {
+        wechatIssueEngine.stop();
+        logger.app("runtime", "info", "wechat issue engine stopped", { data: "app-quit" });
+      });
+    } catch (error) {
+      logger.app("runtime", "warn", "wechat issue engine unavailable", {
+        data: String(error),
+      });
+    }
     // Stop only on a committed quit: a cancelled quit confirmation keeps the
     // app running, and a runner stopped from `before-quit` would stay silent
     // until restart (issue #2048).
