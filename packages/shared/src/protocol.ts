@@ -98,6 +98,8 @@ export const IPC = {
     wechatSessionsList: "pi-desktop/wechat/sessions.list",
     /** D1: bounded, read-only contact metadata for the Customers page. */
     wechatContactsList: "pi-desktop/wechat/contacts.list",
+    /** Optional local avatar for one contact; null when unavailable. */
+    wechatContactsAvatar: "pi-desktop/wechat/contacts.avatar",
     wechatMessagesList: "pi-desktop/wechat/messages.list",
     /** D3: bounded message-body hits from the FTS index; no cursor. */
     wechatMessagesSearch: "pi-desktop/wechat/messages.search",

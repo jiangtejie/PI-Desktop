@@ -1410,7 +1410,9 @@ async function getContactsData(options) {
                 { alias: 'remark', column: columns.remark },
                 { alias: 'description', column: columns.description },
                 { alias: 'local_type', column: columns.localType },
-                { alias: 'type', column: columns.type }
+                { alias: 'type', column: columns.type },
+                { alias: 'py_initial', column: columns.pyInitial },
+                { alias: 'quan_pin', column: columns.pyFull }
             ])} FROM ${(0, dbSession_1.quoteIdentifier)(tableName)} ${where} ORDER BY ${orderBy}`);
             return rows.map((row) => {
                 const username = String(row.username || '');
@@ -1428,6 +1430,8 @@ async function getContactsData(options) {
                     remark: row.remark,
                     description: row.description,
                     displayName,
+                    py_initial: row.py_initial,
+                    quan_pin: row.quan_pin,
                     avatarUrl: `/api/avatar?user=${encodeURIComponent(username)}`,
                     sessionType: kind,
                     typeLabel: dbSession_1.SESSION_TYPE_LABELS[kind]

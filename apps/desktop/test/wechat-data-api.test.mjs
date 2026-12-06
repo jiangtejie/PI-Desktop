@@ -315,6 +315,43 @@ test("omitted contact arguments default to the empty, bounded page", async () =>
   }
 });
 
+test("a contact avatar goes through its own channel and may be null", async () => {
+  const calls = [];
+  const avatar = {
+    mime: "image/png",
+    bytes: 24,
+    dataUrl: "data:image/png;base64,iVBORw0KGgo=",
+  };
+  globalThis.window = {
+    piDesktop: {
+      invoke: async (channel, params) => {
+        calls.push([channel, params]);
+        return {
+          ok: true,
+          data: { avatar: params.username === "wxid_empty" ? null : avatar },
+        };
+      },
+    },
+  };
+  try {
+    assert.deepEqual(
+      await wechatDataApi.contactAvatar({ username: "wxid_wang" }),
+      avatar,
+      "the avatar page unwraps to its optional image",
+    );
+    assert.equal(
+      await wechatDataApi.contactAvatar({ username: "wxid_empty" }),
+      null,
+    );
+    assert.deepEqual(calls, [
+      [IPC.invoke.wechatContactsAvatar, { username: "wxid_wang" }],
+      [IPC.invoke.wechatContactsAvatar, { username: "wxid_empty" }],
+    ]);
+  } finally {
+    delete globalThis.window;
+  }
+});
+
 test("contact reads preserve the stable WeChat error code", async () => {
   globalThis.window = {
     piDesktop: {

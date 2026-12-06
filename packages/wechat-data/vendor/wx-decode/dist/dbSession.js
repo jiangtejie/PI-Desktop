@@ -338,6 +338,8 @@ function contactColumns(db, tableName) {
         description: pickColumn(columns, ['description', 'Description']),
         localType: pickColumn(columns, ['local_type', 'localType', 'type']),
         type: pickColumn(columns, ['type', 'Type']),
+        pyInitial: pickColumn(columns, ['py_initial', 'pyInitial', 'PyInitial']),
+        pyFull: pickColumn(columns, ['quan_pin', 'quanPin', 'QuanPin', 'py_full', 'pyFull']),
         deleteFlag: pickColumn(columns, ['delete_flag', 'deleteFlag'])
     };
 }

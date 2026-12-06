@@ -1673,13 +1673,17 @@ function contactRow(overrides = {}) {
   };
 }
 
-async function connectedContactHandler({ rows = [], preflight, listContacts } = {}) {
-  const calls = { listContacts: 0 };
+async function connectedContactHandler({ rows = [], preflight, listContacts, contactAvatar } = {}) {
+  const calls = { listContacts: 0, contactAvatar: [] };
   const fake = fakeReal({
     preflight: preflight ?? (() => contactPreflight()),
     async listContacts() {
       calls.listContacts += 1;
       return listContacts ? listContacts() : rows;
+    },
+    async contactAvatar(username) {
+      calls.contactAvatar.push(username);
+      return contactAvatar ? contactAvatar(username) : null;
     },
   });
   const handler = createHandler({ realFactory: () => fake.instance });
@@ -1729,14 +1733,27 @@ test("maps contact rows to bounded summaries", async () => {
       remark: "Alice Remark",
       nickname: "Alice",
       alias: "alice-alias",
+      kind: "direct",
+      sortLetter: "A",
+      sortKey: "Alice Display",
     },
     {
       id: "wxid_bob",
       username: "wxid_bob",
       displayName: "Bob Nick",
       nickname: "Bob Nick",
+      kind: "direct",
+      sortLetter: "B",
+      sortKey: "Bob Nick",
     },
-    { id: "wxid_carol", username: "wxid_carol", displayName: "wxid_carol" },
+    {
+      id: "wxid_carol",
+      username: "wxid_carol",
+      displayName: "wxid_carol",
+      kind: "direct",
+      sortLetter: "W",
+      sortKey: "wxid_carol",
+    },
   ]);
   const serialized = JSON.stringify(result);
   assert.equal(serialized.includes("private note"), false);
@@ -1867,18 +1884,27 @@ test("serves synthetic contacts from the fixture harness without coverage", asyn
       remark: "示例客户",
       nickname: "示例好友",
       alias: "fixture-friend",
+      kind: "direct",
+      sortLetter: "#",
+      sortKey: "示例客户",
     },
     {
       id: "88888888@chatroom",
       username: "88888888@chatroom",
       displayName: "示例群聊",
       nickname: "示例群聊",
+      kind: "group",
+      sortLetter: "#",
+      sortKey: "示例群聊",
     },
     {
       id: "gh_fixture_official",
       username: "gh_fixture_official",
       displayName: "示例公众号",
       nickname: "示例公众号",
+      kind: "official",
+      sortLetter: "#",
+      sortKey: "示例公众号",
     },
   ]);
   assert.equal(result.data.coverage, undefined);
@@ -1891,6 +1917,65 @@ test("serves synthetic contacts from the fixture harness without coverage", asyn
   assert.deepEqual(search.data.contacts.map((contact) => contact.username), [
     "88888888@chatroom",
   ]);
+});
+
+test("contacts.avatar returns a bounded local image or null", async () => {
+  const png = Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    Buffer.alloc(16, 1),
+  ]);
+  const { handler, calls } = await connectedContactHandler({
+    contactAvatar: async (username) => (username === "wxid_empty" ? null : png),
+  });
+  const avatar = await handler.handle({
+    method: "contacts.avatar",
+    params: { username: " wxid_alice " },
+  });
+  assert.equal(avatar.ok, true, JSON.stringify(avatar));
+  assert.equal(avatar.data.avatar.mime, "image/png");
+  assert.equal(avatar.data.avatar.bytes, png.length);
+  assert.ok(avatar.data.avatar.dataUrl.startsWith("data:image/png;base64,"));
+  assert.deepEqual(calls.contactAvatar, ["wxid_alice"]);
+  const serialized = JSON.stringify(avatar);
+  assert.equal(serialized.includes("/tmp/"), false);
+  assert.equal(serialized.includes("avatarUrl"), false);
+
+  const empty = await handler.handle({
+    method: "contacts.avatar",
+    params: { username: "wxid_empty" },
+  });
+  assert.equal(empty.ok, true);
+  assert.equal(empty.data.avatar, null);
+
+  const invalid = await handler.handle({
+    method: "contacts.avatar",
+    params: { username: "   " },
+  });
+  assert.equal(invalid.ok, false);
+  assert.equal(invalid.error.code, "INVALID_ARGUMENT");
+});
+
+test("contacts.avatar rejects oversized or non-image buffers and falls back to null", async () => {
+  for (const buffer of [Buffer.alloc(512 * 1024 + 1, 1), Buffer.from("not an image")]) {
+    const { handler } = await connectedContactHandler({
+      contactAvatar: async () => buffer,
+    });
+    const avatar = await handler.handle({
+      method: "contacts.avatar",
+      params: { username: "wxid_alice" },
+    });
+    assert.equal(avatar.ok, true, JSON.stringify(avatar));
+    assert.equal(avatar.data.avatar, null);
+  }
+
+  const fixture = createHandler();
+  await fixture.handle({ method: "connection.connect", params: { fixture: true } });
+  const none = await fixture.handle({
+    method: "contacts.avatar",
+    params: { username: "wxid_fixture_friend" },
+  });
+  assert.equal(none.ok, true);
+  assert.equal(none.data.avatar, null);
 });
 
 test("maps contact reader failures to a stable error without details", async () => {

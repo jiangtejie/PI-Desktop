@@ -28,3 +28,9 @@ millisecond timestamp by reading before/after rows from every message
 table ref, merging across databases, and deduping by server id or
 `localId|createTime`. Existing latest-message and CLI behavior are
 unchanged.
+
+Local patch: `getContactsData` and `contactColumns` also read the
+optional `py_initial` and `quan_pin` contact columns when present, so the
+data service can expose WeChat's own letter grouping and pinyin sort key
+without guessing from the display name. Contact rows on builds without
+those columns read them as null. The existing CLI display is unchanged.

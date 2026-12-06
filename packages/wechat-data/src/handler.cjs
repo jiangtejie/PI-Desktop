@@ -42,6 +42,8 @@ const MESSAGES_LIST_LIMIT_MAX = 500;
 
 const CONTACT_LIMIT_DEFAULT = 200;
 const CONTACT_LIMIT_MAX = 500;
+const CONTACT_USERNAME_MAX_LENGTH = 256;
+const CONTACT_AVATAR_MAX_BYTES = 512 * 1024;
 
 const FIXTURE_SESSIONS = [
   ["group-product", "产品交流群", "group", 3, 1_796_000_300_000],
@@ -172,6 +174,26 @@ function matchesSessionQuery(session, query) {
  * session classification never cross the data channel; an empty username
  * drops the row because it cannot address anything.
  */
+function contactKind(row, username) {
+  const kind = String(row.sessionType ?? "").toLowerCase();
+  if (kind === "group" || kind === "official") return kind;
+  if (username.endsWith("@chatroom")) return "group";
+  if (username.startsWith("gh_")) return "official";
+  return "direct";
+}
+
+function contactSortLetter(row, displayName) {
+  const raw = String(row.py_initial ?? "").trim().toUpperCase();
+  if (/^[A-Z]$/.test(raw[0] ?? "")) return raw[0];
+  const first = displayName.trim()[0] ?? "";
+  if (/^[A-Za-z]$/.test(first)) return first.toUpperCase();
+  return "#";
+}
+
+function contactSortKey(row, displayName) {
+  return String(row.quan_pin ?? "").trim() || displayName;
+}
+
 function mapContact(row) {
   const username = String(row.username ?? "").trim();
   if (!username) return null;
@@ -187,7 +209,30 @@ function mapContact(row) {
     ...(remark ? { remark } : {}),
     ...(nickname ? { nickname } : {}),
     ...(alias ? { alias } : {}),
+    kind: contactKind(row, username),
+    sortLetter: contactSortLetter(row, displayName),
+    sortKey: contactSortKey(row, displayName),
   };
+}
+
+function detectContactAvatarMime(buffer) {
+  if (buffer.length >= 8 && buffer.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) {
+    return "image/png";
+  }
+  if (buffer.length >= 3 && buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff) {
+    return "image/jpeg";
+  }
+  if (buffer.length >= 6 && buffer.subarray(0, 4).toString("ascii") === "GIF8") {
+    return "image/gif";
+  }
+  if (
+    buffer.length >= 12 &&
+    buffer.subarray(0, 4).toString("ascii") === "RIFF" &&
+    buffer.subarray(8, 12).toString("ascii") === "WEBP"
+  ) {
+    return "image/webp";
+  }
+  return null;
 }
 
 function contactMatches(contact, query) {
@@ -499,6 +544,41 @@ function createHandler({
       return { rows: await real.listContacts(), coverage: preflight };
     } catch (error) {
       return { failure: toolError(error, "WeChat contacts could not be read") };
+    }
+  }
+
+  /**
+   * Optional local avatar for one contact. A missing database, key, entry, or
+   * unsupported image is a null avatar, never a page failure: the renderer
+   * falls back to its monogram, and no path or remote URL crosses the channel.
+   */
+  async function getContactAvatar(params) {
+    const username = String(params.username ?? "").trim();
+    if (!username || username.length > CONTACT_USERNAME_MAX_LENGTH) {
+      return fail("INVALID_ARGUMENT", "username required");
+    }
+    if (!real) return { ok: true, data: { avatar: null } };
+    try {
+      const preflight = real.preflight();
+      if (!preflight.required.contact) return { ok: true, data: { avatar: null } };
+      const buffer = await real.contactAvatar(username);
+      if (!Buffer.isBuffer(buffer) || buffer.length === 0 || buffer.length > CONTACT_AVATAR_MAX_BYTES) {
+        return { ok: true, data: { avatar: null } };
+      }
+      const mime = detectContactAvatarMime(buffer);
+      if (!mime) return { ok: true, data: { avatar: null } };
+      return {
+        ok: true,
+        data: {
+          avatar: {
+            mime,
+            bytes: buffer.length,
+            dataUrl: `data:${mime};base64,${buffer.toString("base64")}`,
+          },
+        },
+      };
+    } catch {
+      return { ok: true, data: { avatar: null } };
     }
   }
 
@@ -1136,6 +1216,8 @@ function createHandler({
         return listSessions(limit, params);
       case "contacts.list":
         return getContacts(params);
+      case "contacts.avatar":
+        return getContactAvatar(params);
       case "messages.list":
         return listMessages(params);
       case "messages.since":

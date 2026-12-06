@@ -1,6 +1,6 @@
 # WeChat Contacts: Read-Only Customers Page (D1) Design
 
-- Status: Proposed for implementation
+- Status: Implemented (D1); directory refinement added 2026-12-06
 - Date: 2026-12-05
 - Related: [P0 specification](../../spec/01-product/04-wechat-private-domain-assistant.md), [P1-A data path](../../spec/01-product/05-wechat-assistant-p1a-data-path.md), [P1-B shell design](2026-12-05-wechat-p1b-private-domain-shell-design.md)
 
@@ -35,8 +35,9 @@ Out of scope (later slices):
 
 - `wechat_list_contacts` as a model-facing tool and contact details in
   the Assistant panel.
-- Contact detail drawer, avatars, moments, labels/groups, customer
-  tagging, and any write path.
+- Moments, labels/groups, customer tagging, and any write path. (Contact
+  detail and local avatars were added in the 2026-12-06 refinement
+  below.)
 - Message/session search and FTS (`wechat_search_messages`,
   `wechat.search`); these follow as D2/D3.
 - Contact write operations, network fetch, and live contact watching.
@@ -128,6 +129,47 @@ Request:
   stale contacts.
 - No Assistant panel on Customers; no global store data.
 
+## Directory refinement (2026-12-06)
+
+The original D1 list was static and flat. The configured Customers page now
+follows WeChat's contact reading model while staying read-only.
+
+Data:
+
+- `WechatContactSummary` adds `kind` (`direct` / `group` / `official`),
+  `sortLetter` (A–Z or `#`, from the contact table's `py_initial` when
+  present), and `sortKey` (pinyin `quan_pin` when present, else the display
+  name). The vendored reader selects the optional pinyin columns; builds
+  without them read null and the service falls back to a Latin initial or
+  `#` rather than inventing pinyin.
+- A typed `contacts.avatar` channel reads one locally cached
+  `head_image` buffer by username. The service returns a bounded data URL
+  with an allowed image MIME, or `null`; it never returns a path, a remote
+  URL, or a page failure. The renderer re-checks the payload and falls back
+  to a monogram. List rows arm their read only when they approach the
+  viewport (one shared `IntersectionObserver`, 160px margin) and share a
+  four-slot queue plus an in-flight/cache map, so a long directory never
+  bursts the avatar database. The Customers surface reserves the product
+  titlebar height like Conversations.
+
+UI:
+
+- Group chats and official accounts render as their own sections before
+  direct contacts; direct contacts group under their pinyin letter (A–Z,
+  `#` last). Sections and rows are sorted by the service's sort key.
+- Section headings are buttons (`aria-expanded` / `aria-controls`); every
+  section starts expanded and collapses to a hidden list without unmounting
+  it, so a collapsed group's avatars cannot arm on visibility.
+- Rows are buttons. Selecting one opens a right-hand read-only identity
+  card with a large local avatar or monogram, display name, kind, remark,
+  nickname, WeChat alias, and WeChat ID, plus a read-only note. There are
+  no message/call actions.
+- The selection follows the filtered page: a search that removes the
+  selected id returns the detail pane to its neutral prompt.
+- Moments remain out of scope: `sns.db` has no read-only channel in the
+  current data service, and its media/thumbnail protocol would be a
+  separate slice.
+
 ## Testing
 
 - Service: query/limit/coverage, contact-key errors, no row leakage,
@@ -137,6 +179,9 @@ Request:
   connected.
 - SSR Customers view: loading, connect card, rows, empty/no-match,
   coverage, error + Retry, text escaping; search input label.
+- Refinement: section order (groups, official, A–Z/#), pinyin sort-key
+  ordering, selectable rows and detail card, avatar payload validation,
+  avatar channel params/unwrapping, and the no-avatar monogram fallback.
 - AppShell routing: Customers no longer renders the placeholder; the
   other placeholders remain.
 - i18n parity in all nine locales.
