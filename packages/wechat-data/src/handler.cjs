@@ -33,6 +33,10 @@ const MESSAGE_SEARCH_LIMIT_DEFAULT = 20;
 const MESSAGE_SEARCH_LIMIT_MAX = 50;
 const MESSAGE_SEARCH_SNIPPET_MAX = 200;
 
+/** The typed latest-message window is wider than the model-facing tool cap. */
+const MESSAGES_LIST_LIMIT_DEFAULT = 10;
+const MESSAGES_LIST_LIMIT_MAX = 500;
+
 const CONTACT_LIMIT_DEFAULT = 200;
 const CONTACT_LIMIT_MAX = 500;
 
@@ -461,11 +465,18 @@ function createHandler({
     return { ok: true, data };
   }
 
-  async function listMessages(limit, params) {
+  async function listMessages(params) {
     const sessionId = String(params.sessionId ?? "").trim();
     if (!sessionId) {
       return fail("INVALID_ARGUMENT", "sessionId required");
     }
+    // The thread may grow its latest window in bounded steps; tools keep
+    // their own narrower cap through `clampToolLimit`.
+    const limit = clampLimit(
+      params.limit,
+      MESSAGES_LIST_LIMIT_DEFAULT,
+      MESSAGES_LIST_LIMIT_MAX,
+    );
     if (!real) {
       return {
         ok: true,
@@ -992,7 +1003,7 @@ function createHandler({
       case "contacts.list":
         return getContacts(params);
       case "messages.list":
-        return listMessages(limit, params);
+        return listMessages(params);
       case "messages.search":
         return getMessageSearch(params);
       case "media.get":
