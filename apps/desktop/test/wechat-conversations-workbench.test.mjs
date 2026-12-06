@@ -341,12 +341,13 @@ test("the assistant slot closes the panes row, after the reading pane", async ()
   });
 });
 
-test("the container mounts the collapsed assistant rail beside the panes", async () => {
+test("the container mounts the collapsed side panel rail beside the panes", async () => {
   await withWorkbenchModules(({ render, ConversationsWorkbench }) => {
     // Server rendering runs no effects: this is the container's first frame
-    // with a fake data API and an explicit connection identity. The panel
-    // starts collapsed, so the rail is the whole assistant on screen — and it
-    // must already sit inside the panes row the narrow overlay anchors to.
+    // with a fake data API and an explicit connection identity. The side panel
+    // starts collapsed, so the rail — both of its destinations — is the whole
+    // panel on screen, and it must already sit inside the panes row the narrow
+    // overlay anchors to.
     const calls = [];
     const fakeApi = {
       ensureConnected: async () => {
@@ -367,11 +368,14 @@ test("the container mounts the collapsed assistant rail beside the panes", async
     assert.match(html, /class="conversation-thread/);
     assert.match(
       html,
-      /<aside class="assistant-panel-rail" aria-label="WeChat assistant">/,
-      "the panel starts collapsed, so the rail carries the assistant",
+      /<aside class="assistant-panel-rail" aria-label="Smart issues">/,
+      "the two-destination panel starts collapsed",
     );
+    assert.match(html, /aria-label="Issues"/, "the rail offers the issues destination");
+    assert.match(html, /aria-label="Assistant"/, "the rail offers the assistant destination");
     assert.match(html, /aria-expanded="false"/);
     assert.doesNotMatch(html, /class="assistant-panel"/, "no open panel before the user asks");
+    assert.doesNotMatch(html, /role="tablist"/, "the tabs only exist while the panel is open");
     assert.ok(
       html.indexOf('class="conversation-thread') <
         html.indexOf('class="assistant-panel-rail"'),
@@ -898,8 +902,8 @@ test("the workbench key follows the connection identity, not the object identity
   });
 });
 
-test("the container hands the panel the connection identity and the active conversation", async () => {
-  // The panel's open state is React-local, so the ready body never occurs in a
+test("the container hands the side panel the connection identity and the active conversation", async () => {
+  // The panel's open state is React-local, so the open tabs never occur in a
   // server render; the container wiring is pinned at the source like the rest
   // of this file's event wiring. `connectionKey` is required, not an optional
   // override, because the assistant session map must be scoped to the
@@ -918,18 +922,77 @@ test("the container hands the panel the connection identity and the active conve
   );
   assert.match(
     source,
+    /import \{ WorkbenchSidePanelView \} from "\.\/WorkbenchSidePanel"/,
+    "the workbench renders the presentational side panel",
+  );
+  assert.doesNotMatch(
+    source,
+    /function WorkbenchSidePanel\b/,
+    "no stateful side-panel container hides the mode from its children",
+  );
+  assert.match(
+    source,
     /const activeWechat = state\.activeSession;/,
     "the panel follows the controller's active session summary on every render",
   );
   assert.match(
     source,
-    /<AssistantPanel[\s\S]*?connectionKey=\{connectionKey\}[\s\S]*?wechatSession=\{activeWechat\}/,
-    "the panel receives the connection identity and the active conversation",
+    /assistant=\{[\s\S]*?<WorkbenchSidePanelView/,
+    "the side panel rides the view's assistant slot",
   );
   assert.match(
     source,
-    /assistant=\{[\s\S]*?<AssistantPanel/,
-    "the panel rides the view's assistant slot",
+    /<AssistantPanel[\s\S]*?connectionKey=\{connectionKey\}[\s\S]*?wechatSession=\{activeWechat\}/,
+    "the assistant body receives the connection identity and the active conversation",
+  );
+  assert.match(
+    source,
+    /open=\{sideMode === "assistant"\}/,
+    "the assistant is open only while the side panel shows its tab",
+  );
+  assert.match(
+    source,
+    /issueCount=\{0\}/,
+    "the issues badge stays zero until the issues panel lands",
+  );
+});
+
+test("the workbench owns the side panel's open and mode state", async () => {
+  // The assistant child must react to the active mode, so the state cannot
+  // live inside the panel: this pins the lift the composition depends on.
+  const source = await readFile(
+    new URL(
+      "../src/features/wechat/conversations/ConversationsWorkbench.tsx",
+      import.meta.url,
+    ),
+    "utf8",
+  );
+  assert.match(
+    source,
+    /const sidePanelMemoryKey = `\$\{connectionKey\}:right-panel`/,
+    "each connection remembers its own panel, under its own key",
+  );
+  assert.match(
+    source,
+    /useState\(\(\) =>\s*readAssistantPanelExpanded\(sidePanelMemoryKey\),?\s*\)/,
+    "a remount restores the connection's remembered expansion",
+  );
+  assert.match(source, /const next = !sidePanelOpen/);
+  assert.match(
+    source,
+    /writeAssistantPanelExpanded\(sidePanelMemoryKey, next\)/,
+    "each toggle records the new expansion",
+  );
+  assert.match(
+    source,
+    /useState<SidePanelMode>\("issues"\)/,
+    "the issues destination is the default mode",
+  );
+  assert.match(source, /onModeChange=\{setSideMode\}/, "the tabs drive the mode");
+  assert.doesNotMatch(
+    source,
+    /localStorage|sessionStorage/,
+    "the panel never writes expansion to browser storage",
   );
 });
 

@@ -177,6 +177,11 @@ export const zhTW = {
       stop: "停止",
       sessionTitle: "助手 · {{title}}",
     },
+    issues: {
+      panelLabel: "智慧待辦",
+      tabIssues: "待辦",
+      tabAssistant: "助手",
+    },
   },
   app: {
     shellName: "私域助手",

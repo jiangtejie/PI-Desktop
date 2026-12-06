@@ -1,12 +1,18 @@
 /**
  * Assistant panel presentation.
  *
- * `AssistantPanelView` is the SSR seam: one synthetic prop set per panel state
- * (closed rail, open without a conversation, preparing, create failure, ready
- * body) renders through Vite's SSR graph with the real English catalog. The
- * view never mounts the live transcript; the ready body is whatever subtree the
- * container passes, so server rendering keeps every state reachable without the
- * preload bridge or a mounted session store.
+ * `AssistantPanelView` is the SSR seam: one synthetic prop set per body phase
+ * (open without a conversation, preparing, create failure, ready body) renders
+ * through Vite's SSR graph with the real English catalog. The view never mounts
+ * the live transcript; the ready body is whatever subtree the container
+ * passes, so server rendering keeps every state reachable without the preload
+ * bridge or a mounted session store.
+ *
+ * The panel is controlled: `open` arrives as a prop from the workbench's side
+ * panel, which owns the rail, the tabs, and the collapse control — the view
+ * renders only the conversation-context head, the phase body, and the ready
+ * subtree. The collapsed rail and the tab strip are pinned by
+ * `wechat-workbench-side-panel.test.mjs`.
  *
  * Server rendering runs no effects and no handlers. The container's hook
  * wiring, the composer's submit path, and the Enter / Shift+Enter / IME
@@ -42,10 +48,8 @@ const DIRECT = {
 /** The prop set a container would hand the panel view. */
 function viewProps(overrides = {}) {
   return {
-    open: false,
     wechatSession: null,
     phase: "idle",
-    onToggle: () => undefined,
     onRetry: () => undefined,
     ...overrides,
   };
@@ -95,44 +99,18 @@ async function withPanelModules(run) {
   }
 }
 
-test("the closed panel is only a rail toggle that promises the assistant", async () => {
+test("the body without a conversation asks for one and owns no chrome", async () => {
   await withPanelModules(({ render, AssistantPanelView }) => {
     const html = render(AssistantPanelView, viewProps());
-    assert.match(
-      html,
-      /<aside class="assistant-panel-rail" aria-label="WeChat assistant">/,
-      "the collapsed rail carries the panel's accessible name",
-    );
-    assert.match(html, /aria-expanded="false"/);
-    assert.doesNotMatch(
-      html,
-      /aria-controls="wechat-assistant-panel"/,
-      "the collapsed rail does not point at an unmounted panel",
-    );
-    assert.match(html, /aria-label="Assistant"/, "the rail button names the assistant");
-    assert.doesNotMatch(html, /class="assistant-panel"/, "no panel body while collapsed");
-    assert.doesNotMatch(html, /aria-expanded="true"/);
-    assert.doesNotMatch(html, /Select a conversation/);
-    assert.doesNotMatch(html, /Preparing the assistant/);
-  });
-});
-
-test("an open panel without a conversation asks for one", async () => {
-  await withPanelModules(({ render, AssistantPanelView }) => {
-    const html = render(AssistantPanelView, viewProps({ open: true }));
-    assert.match(html, /id="wechat-assistant-panel"/, "the open panel carries its stable id");
-    assert.match(html, /class="assistant-panel"/);
-    assert.match(html, /aria-label="WeChat assistant"/);
-    assert.match(html, /aria-expanded="true"/);
-    assert.match(
-      html,
-      /aria-controls="wechat-assistant-panel"/,
-      "the collapse button points back at the panel",
-    );
+    assert.match(html, /class="assistant-panel-head"/, "the context head survives in the body");
     assert.match(html, /Current conversation/);
     assert.match(html, /The assistant reads messages only through tools when needed\./);
     assert.match(html, /Select a conversation/);
     assert.match(html, /Choose a WeChat conversation to start the assistant\./);
+    assert.doesNotMatch(html, /class="assistant-panel"/, "the side panel owns the column");
+    assert.doesNotMatch(html, /<aside/, "the side panel owns the aside");
+    assert.doesNotMatch(html, /aria-label="Collapse assistant"/, "the side panel owns collapse");
+    assert.doesNotMatch(html, /assistant-panel-rail/);
     assert.doesNotMatch(html, /Preparing the assistant/);
     assert.doesNotMatch(html, /could not be started/);
   });
@@ -142,7 +120,7 @@ test("preparing names the selected conversation and announces the wait", async (
   await withPanelModules(({ render, AssistantPanelView }) => {
     const html = render(
       AssistantPanelView,
-      viewProps({ open: true, wechatSession: DIRECT, phase: "preparing" }),
+      viewProps({ wechatSession: DIRECT, phase: "preparing" }),
     );
     assert.match(html, /Current conversation/);
     assert.ok(
@@ -160,7 +138,7 @@ test("a create failure explains itself and offers Retry", async () => {
   await withPanelModules(({ render, AssistantPanelView }) => {
     const html = render(
       AssistantPanelView,
-      viewProps({ open: true, wechatSession: DIRECT, phase: "error" }),
+      viewProps({ wechatSession: DIRECT, phase: "error" }),
     );
     assert.match(html, /role="alert"/);
     assert.match(html, /The assistant could not be started\./);
@@ -170,18 +148,18 @@ test("a create failure explains itself and offers Retry", async () => {
   });
 });
 
-test("the ready body renders the transcript and composer subtree inside the panel", async () => {
+test("the ready body renders the transcript and composer subtree inside the phase body", async () => {
   await withPanelModules(({ render, AssistantPanelView }) => {
     const html = render(
       AssistantPanelView,
-      viewProps({ open: true, wechatSession: DIRECT, phase: "ready" }),
+      viewProps({ wechatSession: DIRECT, phase: "ready" }),
       createElement("span", { className: "assistant-ready-marker" }, "transcript ready"),
     );
     assert.match(html, /assistant-ready-marker/);
     assert.match(
       html,
-      /class="assistant-panel"[\s\S]*assistant-ready-marker[\s\S]*<\/aside>/,
-      "the ready subtree lives inside the panel, not beside it",
+      /class="assistant-panel-body">[\s\S]*assistant-ready-marker/,
+      "the ready subtree lives inside the phase body",
     );
     assert.doesNotMatch(html, /Select a conversation/);
     assert.doesNotMatch(html, /Preparing the assistant/);
@@ -215,7 +193,7 @@ test("a conversation title is rendered as text, never as markup", async () => {
     };
     const html = render(
       AssistantPanelView,
-      viewProps({ open: true, wechatSession: hostile, phase: "preparing" }),
+      viewProps({ wechatSession: hostile, phase: "preparing" }),
     );
     assert.doesNotMatch(html, /<img/, "the title never becomes an element");
     assert.match(html, /&lt;img/, "the title stays escaped text");
@@ -243,28 +221,7 @@ test("panel expansion is remembered per connection only in renderer memory", asy
   });
 });
 
-test("the container reads and writes only the renderer-memory expansion state", async () => {
-  const source = await readFile(
-    new URL("../src/features/wechat/conversations/AssistantPanel.tsx", import.meta.url),
-    "utf8",
-  );
-  assert.match(
-    source,
-    /defaultOpen \|\| readAssistantPanelExpanded\(connectionKey\)/,
-    "a remount restores the connection's remembered expansion",
-  );
-  assert.match(
-    source,
-    /writeAssistantPanelExpanded\(connectionKey, next\)/,
-    "each toggle records the new expansion",
-  );
-  assert.match(source, /const next = !open/);
-  assert.doesNotMatch(
-    source,
-    /localStorage|sessionStorage/,
-    "the panel never writes expansion to browser storage",
-  );
-
+test("the preference module is plain in-memory state", async () => {
   const preferences = await readFile(
     new URL(
       "../src/features/wechat/conversations/assistant-panel-preferences.ts",
@@ -284,6 +241,34 @@ test("the container reads and writes only the renderer-memory expansion state", 
   );
 });
 
+test("the container is controlled and leaves the chrome to the side panel", async () => {
+  const source = await readFile(
+    new URL("../src/features/wechat/conversations/AssistantPanel.tsx", import.meta.url),
+    "utf8",
+  );
+  assert.match(
+    source,
+    /export type AssistantPanelProps = \{[\s\S]*?open: boolean;[\s\S]*?\};/,
+    "open arrives as a required prop from the workbench's side panel",
+  );
+  assert.doesNotMatch(source, /defaultOpen/, "no test-only open override survives");
+  assert.match(
+    source,
+    /useAssistantSession\(\{\s*open,\s*accountKey: connectionKey,\s*wechatSession,\s*\}\)/,
+    "the session hook follows the prop, so a collapsed panel never ensures",
+  );
+  assert.doesNotMatch(source, /useState/, "the container holds no open state of its own");
+  assert.doesNotMatch(source, /assistant-panel-rail/, "the rail moved to the side panel");
+  assert.doesNotMatch(source, /assistant-panel-collapse/, "collapse moved to the side panel");
+  assert.doesNotMatch(source, /readAssistantPanelExpanded|writeAssistantPanelExpanded/,
+    "expansion memory moved to the workbench that owns the side panel");
+  assert.doesNotMatch(
+    source,
+    /localStorage|sessionStorage/,
+    "the panel never writes expansion to browser storage",
+  );
+});
+
 test("the container builds the live transcript and composer only for a ready session", async () => {
   // Wiring check, not a simulated mount: the container is the only place the
   // transcript and composer exist, and both are children of the view gated on
@@ -300,7 +285,7 @@ test("the container builds the live transcript and composer only for a ready ses
   const container = source.slice(containerAt, viewAt);
   const view = source.slice(viewAt);
 
-  assert.match(container, /defaultOpen = false/, "production starts collapsed");
+  assert.match(container, /open,/, "the container spreads the controlled open prop");
   assert.match(
     container,
     /const sessionId = phase === "ready" \? assistantSessionId : null/,

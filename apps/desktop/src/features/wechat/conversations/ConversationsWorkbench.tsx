@@ -24,13 +24,24 @@
  * loads and drops stale answers itself.
  *
  * The container also derives the active WeChat conversation from the same
- * controller snapshot and mounts `AssistantPanel` in the view's assistant
- * slot, so the panel always talks about the thread on screen. A message-search
- * hit is not a row of the session page, so the container opens it by handing
- * the controller the hit's own `{id, title}` ref; the reading pane then heads
- * the thread even when the filtered rows no longer contain it. The connection
- * identity scopes the assistant's session map for the workbench's whole mount
- * lifetime.
+ * controller snapshot and hands it to the assistant body inside the side
+ * panel's assistant slot, so the panel always talks about the thread on
+ * screen. A message-search hit is not a row of the session page, so the
+ * container opens it by handing the controller the hit's own `{id, title}`
+ * ref; the reading pane then heads the thread even when the filtered rows no
+ * longer contain it. The connection identity scopes the assistant's session
+ * map for the workbench's whole mount lifetime.
+ *
+ * The container also owns the right side panel's state. The panel is a
+ * two-destination rail — Issues and Assistant — and its `open`/`mode` state
+ * lives here rather than in a nested container, because ReactNode children
+ * cannot react to a mode held deeper: the assistant child is built with
+ * `open={mode === "assistant"}`, so the assistant session hook never ensures
+ * while the panel is collapsed or showing the issues tab. Expansion is
+ * remembered in renderer memory per connection under `${key}:right-panel` for
+ * the running app, so page navigation does not collapse it; it is never
+ * written to storage, so a launch or reload starts collapsed. The issues body
+ * is a placeholder until the issues panel lands.
  *
  * `ConversationsWorkbenchView` is the presentational seam: it derives the
  * reading pane from `state.activeSession` on every render — the id only marks
@@ -56,9 +67,15 @@ import {
   type ConversationsState,
 } from "./conversations-controller";
 import { AssistantPanel } from "./AssistantPanel";
+import {
+  readAssistantPanelExpanded,
+  writeAssistantPanelExpanded,
+} from "./assistant-panel-preferences";
 import { ConversationList } from "./ConversationList";
 import { ConversationThread } from "./ConversationThread";
 import { WechatCoverageNotice } from "./WechatCoverageNotice";
+import { WorkbenchSidePanelView } from "./WorkbenchSidePanel";
+import type { SidePanelMode } from "./WorkbenchSidePanel";
 import { useWechatConversations } from "./use-wechat-conversations";
 import type { WechatDataApi } from "../wechat-data-api";
 
@@ -109,7 +126,7 @@ export type ConversationsWorkbenchViewProps = {
   onLoadOlder: () => void;
   /** Leaves a search-focus window and reloads the latest page. */
   onClearFocus?: () => void;
-  /** Assistant column slot; the panes' last child below the reading pane. */
+  /** Right side panel slot; the panes' last child below the reading pane. */
   assistant?: ReactNode;
 };
 
@@ -234,6 +251,19 @@ export function ConversationsWorkbench({
   // so the panel reads the controller's summary of the thread on screen.
   const activeWechat = state.activeSession;
   const canLoadOlder = deriveCanLoadOlder(state);
+  // The side panel's state lives here, not inside the panel: the assistant
+  // child must see the active mode to receive `open`. The memory key names the
+  // panel's own destination so it never collides with other remembered UI.
+  const sidePanelMemoryKey = `${connectionKey}:right-panel`;
+  const [sidePanelOpen, setSidePanelOpen] = useState(() =>
+    readAssistantPanelExpanded(sidePanelMemoryKey),
+  );
+  const [sideMode, setSideMode] = useState<SidePanelMode>("issues");
+  const toggleSidePanel = () => {
+    const next = !sidePanelOpen;
+    writeAssistantPanelExpanded(sidePanelMemoryKey, next);
+    setSidePanelOpen(next);
+  };
   return (
     <ConversationsWorkbenchView
       state={state}
@@ -248,7 +278,21 @@ export function ConversationsWorkbench({
       onLoadOlder={() => void loadOlder()}
       onClearFocus={() => void clearMessageFocus()}
       assistant={
-        <AssistantPanel connectionKey={connectionKey} wechatSession={activeWechat} />
+        <WorkbenchSidePanelView
+          open={sidePanelOpen}
+          mode={sideMode}
+          issueCount={0}
+          onToggle={toggleSidePanel}
+          onModeChange={setSideMode}
+          assistant={
+            <AssistantPanel
+              connectionKey={connectionKey}
+              wechatSession={activeWechat}
+              open={sideMode === "assistant"}
+            />
+          }
+          issues={<div />}
+        />
       }
     />
   );

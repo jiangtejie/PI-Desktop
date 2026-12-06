@@ -177,6 +177,11 @@ export const ko = {
       stop: "중지",
       sessionTitle: "어시스턴트 · {{title}}",
     },
+    issues: {
+      panelLabel: "스마트 할 일",
+      tabIssues: "할 일",
+      tabAssistant: "어시스턴트",
+    },
   },
   app: {
     shellName: "Private-Domain Assistant",

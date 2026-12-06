@@ -1,31 +1,26 @@
 /*
- * The Conversations workbench's assistant panel.
+ * The Conversations workbench's assistant body.
  *
- * `AssistantPanel` is the container: it owns the open state, runs the session
- * hook, and builds the live transcript plus composer only for a ready assistant
- * session. The transcript is the existing `SessionPane`, so streaming,
- * permissions, asks, and approvals come with it. Expansion is remembered in
- * renderer memory per connection for the running app, so page navigation does
- * not collapse it; it is never written to storage, so a launch or reload still
- * starts collapsed and never activates an assistant session no one asked for.
+ * `AssistantPanel` is the container: it runs the session hook against the
+ * `open` prop, and builds the live transcript plus composer only for a ready
+ * assistant session. The transcript is the existing `SessionPane`, so
+ * streaming, permissions, asks, and approvals come with it. The panel is
+ * controlled: the workbench's side panel owns the rail, the tabs, and the
+ * collapse control, and remembers expansion per connection in renderer memory,
+ * so a launch or reload still starts collapsed and never activates an
+ * assistant session no one asked for.
  *
- * `AssistantPanelView` is the presentational SSR seam: every state (closed
- * rail, open without a conversation, preparing, create failure, ready body)
- * renders from one prop set without the store. It never mounts `SessionPane`;
- * the ready subtree arrives as `children` from the container. The conversation
- * title renders as text — it is a label, never markup.
+ * `AssistantPanelView` is the presentational SSR seam: every body phase (open
+ * without a conversation, preparing, create failure, ready body) renders from
+ * one prop set without the store. It never mounts `SessionPane`; the ready
+ * subtree arrives as `children` from the container. The conversation title
+ * renders as text — it is a label, never markup.
  */
-import { useState } from "react";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { SessionPane } from "../../../components/SessionPane";
-import { Button, TooltipButton } from "../../../components/ui";
-import { IconPanel, IconSparkles } from "../../../components/icons";
+import { Button } from "../../../components/ui";
 import { AssistantComposer } from "./AssistantComposer";
-import {
-  readAssistantPanelExpanded,
-  writeAssistantPanelExpanded,
-} from "./assistant-panel-preferences";
 import { useAssistantSession } from "./use-assistant-session";
 import type { AssistantSessionPhase } from "./use-assistant-session";
 import type { ConversationsSessionRef } from "./conversations-controller";
@@ -33,23 +28,15 @@ import type { ConversationsSessionRef } from "./conversations-controller";
 export type AssistantPanelProps = {
   connectionKey: string;
   wechatSession: ConversationsSessionRef | null;
-  /** Test/embedded override; production always starts collapsed. */
-  defaultOpen?: boolean;
+  /** Whether the side panel currently shows the assistant tab. */
+  open: boolean;
 };
 
 export function AssistantPanel({
   connectionKey,
   wechatSession,
-  defaultOpen = false,
+  open,
 }: AssistantPanelProps) {
-  const [open, setOpen] = useState(
-    () => defaultOpen || readAssistantPanelExpanded(connectionKey),
-  );
-  const toggle = () => {
-    const next = !open;
-    writeAssistantPanelExpanded(connectionKey, next);
-    setOpen(next);
-  };
   const { phase, assistantSessionId, retry } = useAssistantSession({
     open,
     accountKey: connectionKey,
@@ -58,10 +45,8 @@ export function AssistantPanel({
   const sessionId = phase === "ready" ? assistantSessionId : null;
   return (
     <AssistantPanelView
-      open={open}
       wechatSession={wechatSession}
       phase={phase}
-      onToggle={toggle}
       onRetry={retry}
     >
       {sessionId === null || wechatSession === null ? null : (
@@ -81,50 +66,23 @@ export function AssistantPanel({
 }
 
 export type AssistantPanelViewProps = {
-  open: boolean;
   wechatSession: ConversationsSessionRef | null;
   phase: AssistantSessionPhase;
-  onToggle: () => void;
   onRetry: () => void;
   /** Transcript + composer subtree, rendered only in the ready phase. */
   children?: ReactNode;
 };
 
 export function AssistantPanelView({
-  open,
   wechatSession,
   phase,
-  onToggle,
   onRetry,
   children,
 }: AssistantPanelViewProps) {
   const { t } = useTranslation();
 
-  if (!open) {
-    return (
-      <aside
-        className="assistant-panel-rail"
-        aria-label={t("privateDomain.assistant.panelLabel")}
-      >
-        <TooltipButton
-          type="button"
-          className="assistant-panel-toggle"
-          tooltip={t("privateDomain.assistant.toggle")}
-          aria-expanded={false}
-          onClick={onToggle}
-        >
-          <IconSparkles size={18} />
-        </TooltipButton>
-      </aside>
-    );
-  }
-
   return (
-    <aside
-      id="wechat-assistant-panel"
-      className="assistant-panel"
-      aria-label={t("privateDomain.assistant.panelLabel")}
-    >
+    <>
       <header className="assistant-panel-head">
         <div className="assistant-panel-context">
           <span className="assistant-panel-context-label">
@@ -137,16 +95,6 @@ export function AssistantPanelView({
             {t("privateDomain.assistant.contextHint")}
           </p>
         </div>
-        <TooltipButton
-          type="button"
-          className="assistant-panel-collapse"
-          tooltip={t("privateDomain.assistant.collapse")}
-          aria-expanded={true}
-          aria-controls="wechat-assistant-panel"
-          onClick={onToggle}
-        >
-          <IconPanel size={16} />
-        </TooltipButton>
       </header>
       <div className="assistant-panel-body">
         {phase === "preparing" ? (
@@ -169,6 +117,6 @@ export function AssistantPanelView({
           </div>
         )}
       </div>
-    </aside>
+    </>
   );
 }

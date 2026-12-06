@@ -177,6 +177,11 @@ export const ptBR = {
       stop: "Parar",
       sessionTitle: "Assistente · {{title}}",
     },
+    issues: {
+      panelLabel: "Tarefas inteligentes",
+      tabIssues: "Tarefas",
+      tabAssistant: "Assistente",
+    },
   },
   app: {
     shellName: "Private-Domain Assistant",

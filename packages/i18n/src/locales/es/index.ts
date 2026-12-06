@@ -177,6 +177,11 @@ export const es = {
       stop: "Detener",
       sessionTitle: "Asistente · {{title}}",
     },
+    issues: {
+      panelLabel: "Tareas inteligentes",
+      tabIssues: "Tareas",
+      tabAssistant: "Asistente",
+    },
   },
   "app": {
     "shellName": "Private-Domain Assistant",

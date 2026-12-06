@@ -177,6 +177,11 @@ export const zhCN = {
       stop: "停止",
       sessionTitle: "助手 · {{title}}",
     },
+    issues: {
+      panelLabel: "智能待办",
+      tabIssues: "待办",
+      tabAssistant: "助手",
+    },
   },
   app: {
     shellName: "私域助手",

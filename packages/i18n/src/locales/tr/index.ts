@@ -177,6 +177,11 @@ export const tr = {
       stop: "Durdur",
       sessionTitle: "Asistan · {{title}}",
     },
+    issues: {
+      panelLabel: "Akıllı görevler",
+      tabIssues: "Görevler",
+      tabAssistant: "Asistan",
+    },
   },
   app: {
     shellName: "Private-Domain Assistant",

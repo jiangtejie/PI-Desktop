@@ -1040,11 +1040,12 @@
 }
 
 /*
-  Assistant panel — the Conversations workbench's right-hand assistant.
-  Collapsed it is a slim rail beside the reading pane; open it is a bounded
-  column with the conversation context card, the existing session transcript,
-  and the minimal composer. Below 1100px the open panel overlays the panes
-  instead of squeezing them.
+  Assistant panel — the Conversations workbench's right-hand side panel.
+  Collapsed it is a slim rail with two destinations (Issues and Assistant);
+  open it is a bounded column whose tab strip switches between the issues
+  list and the assistant (conversation context card, the existing session
+  transcript, and the minimal composer). Below 1100px the open panel overlays
+  the panes instead of squeezing them.
 */
 
 .assistant-panel-rail {
@@ -1186,6 +1187,81 @@
   flex: 1;
   min-height: 0;
 }
+
+/*
+  Side panel chrome — the rail's issue badge and the open panel's tab strip.
+  The rail and column metrics stay on `.assistant-panel-rail` and
+  `.assistant-panel`; these rules add the two-destination tabs on top.
+*/
+
+.workbench-side-rail-badge {
+  position: absolute;
+  top: 6px;
+  right: 4px;
+  display: grid;
+  min-width: 16px;
+  height: 16px;
+  place-items: center;
+  padding: 0 4px;
+  border-radius: var(--radius-full);
+  background: var(--pd-brand);
+  color: var(--pd-on-brand);
+  font-family: var(--font-mono);
+  font-size: var(--text-3xs);
+  text-align: center;
+}
+
+.assistant-panel-rail {
+  position: relative;
+}
+
+.workbench-side-tabs {
+  display: flex;
+  flex: none;
+  height: var(--conversation-head-height, 48px);
+  align-items: center;
+  gap: 4px;
+  padding: 0 8px;
+  border-bottom: 1px solid var(--ds-border-default);
+}
+
+.workbench-side-tabs [role="tab"] {
+  display: inline-flex;
+  height: 28px;
+  align-items: center;
+  gap: 6px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  padding: 0 10px;
+  background: transparent;
+  color: var(--ds-text-muted);
+  font-size: var(--text-md);
+}
+
+.workbench-side-tabs [role="tab"][aria-selected="true"] {
+  background: var(--pd-brand-soft);
+  box-shadow: inset 0 0 0 1px var(--pd-brand-line);
+  color: var(--pd-brand);
+  font-weight: var(--font-weight-semibold);
+}
+
+.workbench-side-tab-count {
+  font-family: var(--font-mono);
+  font-size: var(--text-3xs);
+}
+
+.workbench-side-tabs .assistant-panel-collapse {
+  margin-left: auto;
+}
+
+.workbench-side-body {
+  display: flex;
+  min-height: 0;
+  flex: 1;
+  flex-direction: column;
+  overflow: hidden;
+}
+
 
 .assistant-composer {
   display: flex;

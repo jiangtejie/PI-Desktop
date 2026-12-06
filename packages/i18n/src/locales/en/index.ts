@@ -175,6 +175,11 @@ export const en = {
       stop: "Stop",
       sessionTitle: "Assistant · {{title}}",
     },
+    issues: {
+      panelLabel: "Smart issues",
+      tabIssues: "Issues",
+      tabAssistant: "Assistant",
+    },
   },
   app: {
     shellName: "Private-Domain Assistant",
