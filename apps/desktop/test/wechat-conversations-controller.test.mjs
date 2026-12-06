@@ -156,7 +156,7 @@ test("load connects, lists sessions, then opens the first thread", async () => {
   await controller.load();
   assert.deepEqual(calls, [
     ["ensureConnected"],
-    ["sessions", { limit: 50 }],
+    ["sessions", { limit: 100 }],
     ["messages", { sessionId: "a", limit: 100 }],
   ]);
   const state = controller.getState();
@@ -639,7 +639,7 @@ test("search updates the session list and never moves the open thread", async ()
   assert.equal(state.messagesLoading, false);
   assert.deepEqual(
     calls.at(-1),
-    ["sessions", { query: "wang", limit: 50 }],
+    ["sessions", { query: "wang", limit: 100 }],
     "the search reads the bounded page with the typed query",
   );
 });
@@ -1009,7 +1009,7 @@ test("search('') restores the empty-query list", async () => {
 
   await controller.search("");
   const state = controller.getState();
-  assert.deepEqual(calls.at(-1), { query: "", limit: 50 });
+  assert.deepEqual(calls.at(-1), { query: "", limit: 100 });
   assert.deepEqual(state.sessions, [SESSION_A, SESSION_B]);
   assert.deepEqual(state.coverage, COVERAGE);
   assert.equal(state.query, "");
@@ -1100,7 +1100,7 @@ test("a non-empty search reads sessions and message hits in parallel and publish
   assert.equal(calls.length, 2, "both reads start before either one answers");
   assert.deepEqual(
     calls.find(([name]) => name === "sessions")[1],
-    { query: "wang", limit: 50 },
+    { query: "wang", limit: 100 },
   );
   assert.deepEqual(
     calls.find(([name]) => name === "searchMessages")[1],
@@ -1218,7 +1218,7 @@ test("a whitespace-only query skips the message API and clears its fields", asyn
   assert.equal(state.query, "   ", "the typed query stays verbatim");
   assert.deepEqual(
     sessionQueries.at(-1),
-    { query: "   ", limit: 50 },
+    { query: "   ", limit: 100 },
     "the session search still runs with the raw query",
   );
   assert.equal(state.sessionsLoading, false);

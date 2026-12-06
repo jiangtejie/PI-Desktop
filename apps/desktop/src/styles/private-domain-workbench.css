@@ -369,6 +369,15 @@
   line-height: var(--leading-none);
 }
 
+/* A full session page is one bounded read; the note says older
+   conversations are outside it without implying an empty account. */
+.conversation-list-note {
+  margin: 4px 8px 0;
+  color: var(--ds-text-muted);
+  font-size: var(--text-xs);
+  line-height: var(--leading-body);
+}
+
 .conversation-list-empty {
   display: grid;
   justify-items: start;

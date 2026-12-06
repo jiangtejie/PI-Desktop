@@ -85,6 +85,7 @@ import {
   writeAssistantPanelExpanded,
 } from "./assistant-panel-preferences";
 import { ConversationList } from "./ConversationList";
+import { SESSION_PAGE_LIMIT } from "./conversations-controller";
 import { ConversationThread } from "./ConversationThread";
 import { WechatCoverageNotice } from "./WechatCoverageNotice";
 import { WorkbenchSidePanelView } from "./WorkbenchSidePanel";
@@ -250,6 +251,7 @@ export function ConversationsWorkbenchView({
       <div className="conversations-workbench-panes">
         <ConversationList
           sessions={state.sessions}
+          sessionsCapped={state.sessions.length >= SESSION_PAGE_LIMIT}
           activeSessionId={state.activeSessionId}
           loading={state.sessionsLoading}
           errorCode={state.sessionsErrorCode}

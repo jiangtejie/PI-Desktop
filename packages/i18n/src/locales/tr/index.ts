@@ -137,6 +137,7 @@ export const tr = {
       searchLabel: "Sohbetlerde ara",
       searchEmptyTitle: "Eşleşen sohbet yok",
       searchEmptyBody: "Farklı bir ad veya WeChat kimliği deneyin.",
+      sessionsCapped: "En son {{count}} sohbet gösteriliyor.",
       sessionsSection: "Sohbetler",
       messagesSection: "Mesajlar",
       messageSearchLoading: "Mesajlar aranıyor…",

@@ -137,6 +137,7 @@ export const es = {
       searchLabel: "Buscar conversaciones",
       searchEmptyTitle: "No hay conversaciones coincidentes",
       searchEmptyBody: "Prueba con otro nombre o ID de WeChat.",
+      sessionsCapped: "Se muestran las {{count}} conversaciones más recientes.",
       sessionsSection: "Conversaciones",
       messagesSection: "Mensajes",
       messageSearchLoading: "Buscando mensajes…",

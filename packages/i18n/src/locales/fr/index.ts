@@ -137,6 +137,7 @@ export const fr = {
       searchLabel: "Rechercher des conversations",
       searchEmptyTitle: "Aucune conversation correspondante",
       searchEmptyBody: "Essayez un autre nom ou identifiant WeChat.",
+      sessionsCapped: "Affichage des {{count}} conversations les plus récentes.",
       sessionsSection: "Conversations",
       messagesSection: "Messages",
       messageSearchLoading: "Recherche de messages…",

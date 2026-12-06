@@ -137,6 +137,7 @@ export const de = {
       searchLabel: "Unterhaltungen suchen",
       searchEmptyTitle: "Keine passenden Unterhaltungen",
       searchEmptyBody: "Versuchen Sie einen anderen Namen oder eine andere WeChat-ID.",
+      sessionsCapped: "Es werden die {{count}} neuesten Gespräche angezeigt.",
       sessionsSection: "Unterhaltungen",
       messagesSection: "Nachrichten",
       messageSearchLoading: "Nachrichten werden durchsucht…",

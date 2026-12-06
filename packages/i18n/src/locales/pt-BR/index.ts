@@ -137,6 +137,7 @@ export const ptBR = {
       searchLabel: "Pesquisar conversas",
       searchEmptyTitle: "Nenhuma conversa correspondente",
       searchEmptyBody: "Tente outro nome ou ID do WeChat.",
+      sessionsCapped: "Mostrando as {{count}} conversas mais recentes.",
       sessionsSection: "Conversas",
       messagesSection: "Mensagens",
       messageSearchLoading: "Pesquisando mensagens…",

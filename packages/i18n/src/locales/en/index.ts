@@ -135,6 +135,7 @@ export const en = {
       searchLabel: "Search conversations",
       searchEmptyTitle: "No matching conversations",
       searchEmptyBody: "Try a different name or WeChat ID.",
+      sessionsCapped: "Showing the {{count}} most recent conversations.",
       sessionsSection: "Conversations",
       messagesSection: "Messages",
       messageSearchLoading: "Searching messages…",

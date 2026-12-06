@@ -76,6 +76,9 @@ import type { WechatDataApi } from "../wechat-data-api";
  * 100-message step per older read. The data service caps a single
  * latest-message read at 500, so older history stays unavailable beyond it.
  */
+/** The session page is one bounded read; a fuller page shows a quiet note. */
+export const SESSION_PAGE_LIMIT = 100;
+
 export const MESSAGE_INITIAL_LIMIT = 100;
 export const MESSAGE_MAX_LIMIT = 500;
 export const MESSAGE_PAGE_STEP = 100;
@@ -284,7 +287,7 @@ export function createConversationsController(api: WechatDataApi): Conversations
         });
         return;
       }
-      const page = await api.sessions({ limit: 50 });
+      const page = await api.sessions({ limit: SESSION_PAGE_LIMIT });
       if (disposed || token !== generation) return;
       // A search started while the page was pending owns the list now: this
       // load must not publish its page or open a thread from it.
@@ -322,7 +325,7 @@ export function createConversationsController(api: WechatDataApi): Conversations
   };
   const searchSessions = async (query: string, token: number) => {
     try {
-      const page = await api.sessions({ query, limit: 50 });
+      const page = await api.sessions({ query, limit: SESSION_PAGE_LIMIT });
       if (disposed || token !== listGeneration) return;
       publish({
         sessions: page.sessions,

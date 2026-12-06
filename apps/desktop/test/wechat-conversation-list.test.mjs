@@ -640,6 +640,18 @@ test("an open-issue count rides the row before the unread badge", async () => {
   });
 });
 
+test("a full session page says older conversations are not shown", async () => {
+  await withListModules(({ render, ConversationList }) => {
+    const capped = render(
+      ConversationList,
+      listProps({ sessions: [DIRECT], sessionsCapped: true }),
+    );
+    assert.match(capped, /Showing the 1 most recent conversations\./);
+    const plain = render(ConversationList, listProps({ sessions: [DIRECT] }));
+    assert.doesNotMatch(plain, /most recent conversations/);
+  });
+});
+
 test("only the active row is current", async () => {
   await withListModules(({ render, ConversationList }) => {
     const html = render(

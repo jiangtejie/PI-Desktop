@@ -137,6 +137,7 @@ export const zhTW = {
       searchLabel: "搜尋對話",
       searchEmptyTitle: "沒有符合的對話",
       searchEmptyBody: "試試其他名稱或微信號。",
+      sessionsCapped: "僅顯示最近 {{count}} 個會話。",
       sessionsSection: "對話",
       messagesSection: "訊息",
       messageSearchLoading: "正在搜尋訊息…",

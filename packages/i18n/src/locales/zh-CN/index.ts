@@ -137,6 +137,7 @@ export const zhCN = {
       searchLabel: "搜索对话",
       searchEmptyTitle: "没有匹配的对话",
       searchEmptyBody: "试试其他名称或微信号。",
+      sessionsCapped: "仅显示最近 {{count}} 个会话。",
       sessionsSection: "对话",
       messagesSection: "消息",
       messageSearchLoading: "正在搜索消息…",

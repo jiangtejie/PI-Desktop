@@ -137,6 +137,7 @@ export const ko = {
       searchLabel: "대화 검색",
       searchEmptyTitle: "일치하는 대화가 없습니다",
       searchEmptyBody: "다른 이름이나 WeChat ID를 사용해 보세요.",
+      sessionsCapped: "최근 {{count}}개 대화만 표시됩니다.",
       sessionsSection: "대화",
       messagesSection: "메시지",
       messageSearchLoading: "메시지를 검색하는 중…",

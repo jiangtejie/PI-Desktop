@@ -65,6 +65,8 @@ import { wechatListTimeLabel, wechatTimeLabel } from "./wechat-time";
  */
 export type ConversationListProps = {
   sessions: WechatSessionSummary[];
+  /** The page is full: older conversations are not part of this read. */
+  sessionsCapped?: boolean;
   activeSessionId: string | null;
   loading: boolean;
   errorCode?: string | null;
@@ -110,6 +112,7 @@ const MESSAGES_SECTION_ID = "wechat-conversation-list-messages-title";
 
 export function ConversationList({
   sessions,
+  sessionsCapped = false,
   activeSessionId,
   loading,
   errorCode = null,
@@ -380,13 +383,22 @@ export function ConversationList({
           <p>{t("privateDomain.conversations.searchEmptyBody")}</p>
         </div>
       ) : searching ? null : sessions.length > 0 ? (
-        <ul
-          className="conversation-list-items"
-          aria-labelledby={TITLE_ID}
-          aria-busy={loading || undefined}
-        >
-          {sessions.map(renderSessionRow)}
-        </ul>
+        <>
+          <ul
+            className="conversation-list-items"
+            aria-labelledby={TITLE_ID}
+            aria-busy={loading || undefined}
+          >
+            {sessions.map(renderSessionRow)}
+          </ul>
+          {sessionsCapped ? (
+            <p className="conversation-list-note">
+              {t("privateDomain.conversations.sessionsCapped", {
+                count: sessions.length,
+              })}
+            </p>
+          ) : null}
+        </>
       ) : errorCode === null ? (
         <div className="conversation-list-empty">
           <h3>{t("privateDomain.conversations.emptyTitle")}</h3>
