@@ -55,6 +55,11 @@ import { wechatListTimeLabel, wechatTimeLabel } from "./wechat-time";
  * A failure renders above whatever body the snapshot has: above the retained
  * rows during a refresh, above the loading row, and in place of the empty
  * state, which must never read as "no conversations" while a read failed.
+ *
+ * The caller may hand the list a per-session open-issue count map (derived
+ * from the smart-issue hook, never read here): a row with open issues shows a
+ * quiet brand count before its unread badge, so the two counts line up down
+ * the column.
  */
 export type ConversationListProps = {
   sessions: WechatSessionSummary[];
@@ -76,6 +81,11 @@ export type ConversationListProps = {
    * rows may not, so the whole hit travels instead of a bare id.
    */
   onSelectMessageHit: (hit: WechatMessageSearchHit) => void;
+  /**
+   * Open smart issues per session id, derived by the caller from the issue
+   * hook's open rows. A missing entry (or zero) shows no indicator.
+   */
+  issueCounts?: Record<string, number>;
 };
 
 /** Literal catalog keys per kind, so the parity scan sees every key. */
@@ -102,6 +112,7 @@ export function ConversationList({
   messageSearchLoading,
   messageSearchErrorCode,
   onSelectMessageHit,
+  issueCounts,
 }: ConversationListProps) {
   const { t, i18n } = useTranslation();
   const locale = i18n.resolvedLanguage ?? i18n.language;
@@ -138,6 +149,8 @@ export function ConversationList({
     });
     const kindLabel = t(KIND_LABEL_KEYS[session.kind]);
     const preview = session.lastMessagePreview?.trim();
+    // Open smart issues from the issue hook; zero stays off the row.
+    const issueCount = issueCounts?.[session.id] ?? 0;
     // The second line prefers the retained last-message preview; a group row
     // prefixes its sender. Without a preview the kind label keeps the row
     // from reading as blank (fixture reads carry no summary).
@@ -186,6 +199,16 @@ export function ConversationList({
               <span className="conversation-row-summary" title={summary}>
                 {summary}
               </span>
+              {issueCount > 0 ? (
+                <span
+                  className="conversation-row-issue-count"
+                  aria-label={t("privateDomain.issues.countLabel", {
+                    count: issueCount,
+                  })}
+                >
+                  {issueCount}
+                </span>
+              ) : null}
               {session.unread > 0 ? (
                 <Badge className="conversation-row-unread">
                   <span className="conversation-unread-label">

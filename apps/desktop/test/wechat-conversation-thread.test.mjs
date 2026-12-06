@@ -746,6 +746,55 @@ test("a focused search hit swaps older paging for a banner and tints its row", a
   });
 });
 
+test("the thread head carries the watch toggle for the open conversation", async () => {
+  await withThreadModules(({ render, ConversationThread }) => {
+    const noop = () => undefined;
+    const unwatched = render(ConversationThread, threadProps({ onSetWatch: noop }));
+    const head =
+      unwatched.match(/<header class="conversation-thread-head">([\s\S]*?)<\/header>/)?.[1] ?? "";
+    assert.ok(head, "the thread head renders");
+    assert.match(
+      head,
+      /<button[^>]*>Watch this conversation<\/button>/,
+      "an unwatched thread offers watching",
+    );
+    assert.ok(
+      head.indexOf("conversation-thread-kind") < head.indexOf("Watch this conversation"),
+      "the toggle sits beside the kind chip",
+    );
+
+    const watched = render(
+      ConversationThread,
+      threadProps({ watched: true, onSetWatch: noop }),
+    );
+    assert.match(watched, /<button[^>]*>Stop watching<\/button>/, "a watched thread offers the inverse");
+    assert.doesNotMatch(watched, />Watch this conversation</);
+
+    // Without the caller's callback the pane stays presentational: no toggle.
+    const bare = render(ConversationThread, threadProps());
+    assert.doesNotMatch(bare, /Watch this conversation|Stop watching/);
+
+    // The neutral pane has no conversation to watch.
+    const neutral = render(
+      ConversationThread,
+      threadProps({ session: null, watched: true, onSetWatch: noop }),
+    );
+    assert.doesNotMatch(neutral, /Watch this conversation|Stop watching/);
+  });
+
+  // SSR markup carries no handlers, so the toggle's intent is pinned at the
+  // source: the click forwards the open session's pair and the inverted flag.
+  const threadSource = await readFile(
+    new URL("../src/features/wechat/conversations/ConversationThread.tsx", import.meta.url),
+    "utf8",
+  );
+  assert.match(
+    threadSource,
+    /onClick=\{\(\) => onSetWatch\(session\.id, session\.title, !watched\)\}/,
+    "the toggle forwards the session pair and the inverted watch flag",
+  );
+});
+
 test("the source keeps the shared notice, the mount scroll, and the catalog time label", async () => {
   // SSR markup carries no event wiring, so the retry/time contract is pinned at
   // the source: the thread must keep the shared error notice and the message

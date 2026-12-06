@@ -283,6 +283,27 @@
   white-space: nowrap;
 }
 
+/* The quiet open-issue count: a mono number in a brand pill ahead of the
+   unread badge, so the two counts never trade places between rows. */
+.conversation-row-issue-count {
+  display: inline-flex;
+  min-width: 18px;
+  height: 18px;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  padding: 0 5px;
+  border: 1px solid var(--pd-brand-line);
+  border-radius: var(--radius-full);
+  background: var(--pd-brand-soft);
+  color: var(--pd-brand);
+  font-family: var(--font-mono);
+  font-size: var(--text-3xs);
+  font-variant-numeric: tabular-nums;
+  font-weight: var(--font-weight-medium);
+  line-height: var(--leading-none);
+}
+
 .conversation-list-empty {
   display: grid;
   justify-items: start;
@@ -522,6 +543,12 @@
   font-size: var(--text-2xs);
   font-weight: var(--font-weight-semibold);
   line-height: var(--leading-none);
+}
+
+/* The watch toggle rides the head's trailing edge, past the kind chip. */
+.conversation-thread-watch {
+  flex: none;
+  margin-left: auto;
 }
 
 /* The neutral pane's monogram plate keeps the same rounded-square language. */
@@ -1266,6 +1293,272 @@
   flex: 1;
   flex-direction: column;
   overflow: hidden;
+}
+
+/*
+  Issues destination — the side panel's smart-issue list. The head keeps the
+  status tabs and the analyse action fixed; the body below it is the panel's
+  single scroll region, so the tabs and the action stay reachable while the
+  cards scroll. A card is flat chrome, not a destination, so the selection
+  wash stays reserved for real rows elsewhere.
+*/
+
+.issues-panel {
+  display: flex;
+  min-height: 0;
+  flex: 1;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.issues-panel-head {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--ds-border-subtle);
+}
+
+.issues-tabs {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 2px;
+}
+
+.issues-tabs [role="tab"] {
+  display: inline-flex;
+  height: 26px;
+  align-items: center;
+  gap: 6px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  padding: 0 8px;
+  background: transparent;
+  color: var(--ds-text-muted);
+  font-size: var(--text-sm);
+}
+
+.issues-tabs [role="tab"]:hover {
+  background: var(--ds-bg-hover);
+  color: var(--ds-text-primary);
+}
+
+.issues-tabs [role="tab"][aria-selected="true"] {
+  background: var(--pd-brand-soft);
+  box-shadow: inset 0 0 0 1px var(--pd-brand-line);
+  color: var(--pd-brand);
+  font-weight: var(--font-weight-semibold);
+}
+
+.issues-tab-count {
+  font-family: var(--font-mono);
+  font-size: var(--text-3xs);
+  font-variant-numeric: tabular-nums;
+}
+
+.issues-body {
+  display: flex;
+  min-height: 0;
+  flex: 1;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px 12px;
+  overflow-y: auto;
+}
+
+.issues-body.is-empty {
+  justify-content: center;
+}
+
+.issues-error {
+  margin: 0;
+  padding: 8px 10px;
+  border: 1px solid color-mix(in oklab, var(--ds-warning) 36%, transparent);
+  border-radius: var(--radius-sm);
+  background: color-mix(in oklab, var(--ds-warning) 10%, transparent);
+  color: var(--ds-text-primary);
+  font-size: var(--text-sm);
+  line-height: var(--leading-body);
+}
+
+.issues-error code {
+  color: var(--ds-text-muted);
+  font-family: var(--font-mono);
+  font-size: var(--text-3xs);
+}
+
+.issues-empty {
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+  padding: 8px 4px;
+}
+
+.issues-empty h3 {
+  margin: 0;
+  color: var(--ds-text-primary);
+  font-size: var(--text-md);
+  font-weight: var(--font-weight-medium);
+}
+
+.issues-empty p {
+  margin: 0;
+  color: var(--ds-text-muted);
+  font-size: var(--text-sm);
+  line-height: var(--leading-body);
+}
+
+.issues-empty-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.issues-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.issues-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  border: 1px solid var(--ds-border-subtle);
+  border-radius: var(--radius-md);
+  padding: 10px;
+  background: var(--ds-bg-secondary);
+}
+
+.issues-card-head {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 6px;
+}
+
+.issues-type {
+  display: inline-flex;
+  height: 16px;
+  flex: none;
+  align-items: center;
+  padding: 0 5px;
+  border: 1px solid var(--pd-brand-line);
+  border-radius: var(--radius-3xs);
+  background: var(--pd-brand-soft);
+  color: var(--pd-brand);
+  font-size: var(--text-3xs);
+  font-weight: var(--font-weight-semibold);
+  line-height: var(--leading-none);
+}
+
+.issues-title {
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+  color: var(--ds-text-primary);
+  font-size: var(--text-sm);
+  font-weight: var(--font-weight-semibold);
+  line-height: var(--leading-tight);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.issues-summary {
+  color: var(--ds-text-secondary);
+  font-size: var(--text-sm);
+  line-height: var(--leading-body);
+}
+
+.issues-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  color: var(--ds-text-muted);
+  font-size: var(--text-3xs);
+}
+
+.issues-meta time {
+  margin-left: auto;
+  font-family: var(--font-mono);
+}
+
+.issues-flag {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 5px;
+  border-radius: var(--radius-3xs);
+  background: var(--ds-bg-tertiary);
+  color: var(--ds-text-secondary);
+  font-style: normal;
+  line-height: var(--leading-tight);
+}
+
+.issues-flag.is-warn {
+  background: color-mix(in oklab, var(--ds-warning) 12%, transparent);
+  color: var(--ds-warning);
+}
+
+.issues-flag.is-quiet {
+  color: var(--ds-text-muted);
+}
+
+.issues-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.issues-evidence {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.issues-evidence button {
+  display: flex;
+  width: 100%;
+  min-width: 0;
+  flex-direction: column;
+  gap: 1px;
+  border: 0;
+  border-left: 2px solid var(--pd-brand-line);
+  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+  padding: 4px 8px;
+  background: transparent;
+  text-align: left;
+}
+
+.issues-evidence button:hover {
+  background: var(--ds-bg-hover);
+}
+
+.issues-evidence-sender {
+  color: var(--ds-text-muted);
+  font-size: var(--text-3xs);
+  font-weight: var(--font-weight-medium);
+}
+
+.issues-evidence-snippet {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--ds-text-secondary);
+  font-size: var(--text-xs);
+  line-height: var(--leading-tight);
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 

@@ -1,0 +1,296 @@
+/**
+ * The side panel's issues destination.
+ *
+ * Presentational by design: it renders one `WechatIssuesState` snapshot —
+ * watch rows, issues, the failure code, the analysis flag — plus the scope,
+ * the engine switch, and intent callbacks, so every state is reachable
+ * without the preload bridge: the engine being off, the open conversation not
+ * being watched, three grouped tabs with their cards, and a stable failure.
+ *
+ * Grouping follows the stored status: `open`, `done`, and `stalled` are the
+ * three tabs; a dismissed (archived) issue leaves all of them. The head keeps
+ * the tab strip and the analyse action fixed, and the body below it is the
+ * panel's single scroll region, so neither the tabs nor the action scroll
+ * away while the cards do.
+ *
+ * An evidence point is a button: selecting one asks the workbench to open
+ * that message through the message-search focus path, which centers and tints
+ * the row in the reading pane. Cards keep the issue's own title, summary,
+ * type, flags, and moment as plain text — never markup.
+ */
+import { useState } from "react";
+import { useTranslation } from "react-i18next";
+import type {
+  WechatIssue,
+  WechatIssueType,
+} from "@pi-desktop/shared";
+import { Button } from "../../../components/ui";
+import { wechatTimeLabel } from "../conversations/wechat-time";
+import type { WechatIssuesState } from "./use-wechat-issues";
+
+export type IssuesScope =
+  | { kind: "session"; sessionId: string; sessionTitle: string; watched: boolean }
+  | { kind: "all" };
+
+type IssuesTab = "open" | "done" | "stalled";
+
+const TABS: readonly IssuesTab[] = ["open", "done", "stalled"];
+
+/** Literal catalog keys per tab / type, so the parity scan sees every key. */
+const TAB_LABEL_KEYS: Record<IssuesTab, string> = {
+  open: "privateDomain.issues.tab.open",
+  done: "privateDomain.issues.tab.done",
+  stalled: "privateDomain.issues.tab.stalled",
+};
+
+const TYPE_LABEL_KEYS: Record<WechatIssueType, string> = {
+  complaint: "privateDomain.issues.type.complaint",
+  aftersales: "privateDomain.issues.type.aftersales",
+  logistics: "privateDomain.issues.type.logistics",
+  price: "privateDomain.issues.type.price",
+  inquiry: "privateDomain.issues.type.inquiry",
+  suggestion: "privateDomain.issues.type.suggestion",
+  other: "privateDomain.issues.type.other",
+};
+
+const TAB_IDS: Record<IssuesTab, string> = {
+  open: "wechat-issues-tab-open",
+  done: "wechat-issues-tab-done",
+  stalled: "wechat-issues-tab-stalled",
+};
+
+const BODY_ID = "wechat-issues-body";
+
+/** Groups one issue list by the three tab statuses; archived leaves all. */
+export function groupIssuesByStatus(
+  issues: WechatIssue[],
+): Record<IssuesTab, WechatIssue[]> {
+  return {
+    open: issues.filter((issue) => issue.status === "open"),
+    done: issues.filter((issue) => issue.status === "done"),
+    stalled: issues.filter((issue) => issue.status === "stalled"),
+  };
+}
+
+export function IssuesPanel({
+  scope,
+  state,
+  engineEnabled,
+  onAnalyze,
+  onSetWatch,
+  onSetStatus,
+  onJump,
+}: {
+  scope: IssuesScope;
+  state: WechatIssuesState;
+  engineEnabled: boolean;
+  onAnalyze: (sessionId: string, sessionTitle: string) => void;
+  onSetWatch: (sessionId: string, sessionTitle: string, watched: boolean) => void;
+  onSetStatus: (issueId: string, status: "open" | "done" | "archived") => void;
+  onJump: (issue: WechatIssue, messageId: string) => void;
+}) {
+  const { t, i18n } = useTranslation();
+  const locale = i18n.resolvedLanguage ?? i18n.language;
+  const [tab, setTab] = useState<IssuesTab>("open");
+  // A stable failure stays visible wherever the panel is: a failed watch or
+  // status write must never leave the user without feedback.
+  const errorNotice =
+    state.errorCode === null ? null : (
+      <p className="issues-error" role="alert">
+        <strong>{t("privateDomain.issues.errorTitle")}</strong>{" "}
+        {t("privateDomain.issues.errorBody")} <code>{state.errorCode}</code>
+      </p>
+    );
+  if (!engineEnabled) {
+    return (
+      <div className="issues-panel">
+        <div className="issues-body is-empty">
+          <div className="issues-empty">
+            <h3>{t("privateDomain.issues.engineOffTitle")}</h3>
+            <p>{t("privateDomain.issues.engineOffBody")}</p>
+          </div>
+        </div>
+      </div>
+    );
+  }
+  if (scope.kind === "session" && !scope.watched) {
+    return (
+      <div className="issues-panel">
+        <div className="issues-body is-empty">
+          {errorNotice}
+          <div className="issues-empty">
+            <h3>{t("privateDomain.issues.emptyNotWatchedTitle")}</h3>
+            <p>{t("privateDomain.issues.emptyNotWatchedBody")}</p>
+            <div className="issues-empty-actions">
+              <Button
+                size="sm"
+                variant="secondary"
+                onClick={() => onSetWatch(scope.sessionId, scope.sessionTitle, true)}
+              >
+                {t("privateDomain.issues.watch")}
+              </Button>
+              <Button
+                size="sm"
+                variant="ghost"
+                disabled={state.analyzing}
+                onClick={() => onAnalyze(scope.sessionId, scope.sessionTitle)}
+              >
+                {state.analyzing
+                  ? t("privateDomain.issues.analyzing")
+                  : t("privateDomain.issues.analyze")}
+              </Button>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
+  const scoped =
+    scope.kind === "session"
+      ? state.issues.filter((issue) => issue.sessionId === scope.sessionId)
+      : state.issues;
+  const groups = groupIssuesByStatus(scoped);
+  // The all scope with nothing stored explains how to start rather than
+  // promising automatic analysis for a conversation nobody watches.
+  const emptyGlobal = scope.kind === "all" && scoped.length === 0;
+  return (
+    <div className="issues-panel">
+      <header className="issues-panel-head">
+        <div className="issues-tabs" role="tablist">
+          {TABS.map((key) => (
+            <button
+              key={key}
+              type="button"
+              role="tab"
+              id={TAB_IDS[key]}
+              aria-controls={BODY_ID}
+              aria-selected={tab === key}
+              onClick={() => setTab(key)}
+            >
+              {t(TAB_LABEL_KEYS[key])}
+              <span className="issues-tab-count">{groups[key].length}</span>
+            </button>
+          ))}
+        </div>
+        {scope.kind === "session" ? (
+          <Button
+            size="sm"
+            variant="secondary"
+            disabled={state.analyzing}
+            onClick={() => onAnalyze(scope.sessionId, scope.sessionTitle)}
+          >
+            {state.analyzing
+              ? t("privateDomain.issues.analyzing")
+              : t("privateDomain.issues.analyze")}
+          </Button>
+        ) : null}
+      </header>
+      <div
+        className="issues-body"
+        id={BODY_ID}
+        role="tabpanel"
+        aria-labelledby={TAB_IDS[tab]}
+      >
+        {errorNotice}
+        {groups[tab].length === 0 ? (
+          <div className="issues-empty">
+            {emptyGlobal ? (
+              <>
+                <h3>{t("privateDomain.issues.emptyGlobalTitle")}</h3>
+                <p>{t("privateDomain.issues.emptyGlobalBody")}</p>
+              </>
+            ) : (
+              <>
+                <h3>{t("privateDomain.issues.emptyWatchedTitle")}</h3>
+                <p>{t("privateDomain.issues.emptyWatchedBody")}</p>
+              </>
+            )}
+          </div>
+        ) : null}
+        <ul className="issues-list">
+          {groups[tab].map((issue) => {
+            const time = wechatTimeLabel(issue.anchorAt, locale);
+            return (
+              <li key={issue.id} className="issues-card">
+                <div className="issues-card-head">
+                  <span className="issues-type">{t(TYPE_LABEL_KEYS[issue.type])}</span>
+                  <span className="issues-title">{issue.title}</span>
+                </div>
+                <span className="issues-summary">{issue.summary}</span>
+                <span className="issues-meta">
+                  {issue.doubt ? (
+                    <em className="issues-flag is-warn">
+                      {t("privateDomain.issues.doubt")}
+                    </em>
+                  ) : null}
+                  {issue.followUp ? (
+                    <em className="issues-flag">{t("privateDomain.issues.followUp")}</em>
+                  ) : null}
+                  {issue.autoDone ? (
+                    <em className="issues-flag is-quiet">
+                      {t("privateDomain.issues.autoDone")}
+                    </em>
+                  ) : null}
+                  <time
+                    dateTime={
+                      time === null
+                        ? undefined
+                        : new Date(issue.anchorAt).toISOString()
+                    }
+                  >
+                    {time ??
+                      t("privateDomain.conversations.messageTimeUnknown")}
+                  </time>
+                </span>
+                <div className="issues-actions">
+                  {issue.status === "open" ? (
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      onClick={() => onSetStatus(issue.id, "done")}
+                    >
+                      {t("privateDomain.issues.markDone")}
+                    </Button>
+                  ) : (
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      onClick={() => onSetStatus(issue.id, "open")}
+                    >
+                      {t("privateDomain.issues.reopen")}
+                    </Button>
+                  )}
+                  {issue.doubt ? (
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => onSetStatus(issue.id, "archived")}
+                    >
+                      {t("privateDomain.issues.dismiss")}
+                    </Button>
+                  ) : null}
+                </div>
+                <ol
+                  className="issues-evidence"
+                  aria-label={t("privateDomain.issues.evidence")}
+                >
+                  {issue.evidence.map((point) => (
+                    <li key={point.messageId}>
+                      <button
+                        type="button"
+                        onClick={() => onJump(issue, point.messageId)}
+                      >
+                        <span className="issues-evidence-sender">{point.sender}</span>
+                        <span className="issues-evidence-snippet">{point.snippet}</span>
+                      </button>
+                    </li>
+                  ))}
+                </ol>
+              </li>
+            );
+          })}
+        </ul>
+      </div>
+    </div>
+  );
+}

@@ -22,6 +22,14 @@ import { TooltipButton } from "../../../components/ui";
 
 export type SidePanelMode = "issues" | "assistant";
 
+/*
+ * The open panel's tab strip and body share stable ids, so each tab points at
+ * the body it controls and the body names its active tab.
+ */
+const ISSUES_TAB_ID = "workbench-side-issues-tab";
+const ASSISTANT_TAB_ID = "workbench-side-assistant-tab";
+const BODY_ID = "workbench-side-panel-body";
+
 export function WorkbenchSidePanelView({
   open,
   mode,
@@ -88,6 +96,8 @@ export function WorkbenchSidePanelView({
           <button
             type="button"
             role="tab"
+            id={ISSUES_TAB_ID}
+            aria-controls={BODY_ID}
             aria-selected={mode === "issues"}
             onClick={() => onModeChange("issues")}
           >
@@ -99,6 +109,8 @@ export function WorkbenchSidePanelView({
           <button
             type="button"
             role="tab"
+            id={ASSISTANT_TAB_ID}
+            aria-controls={BODY_ID}
             aria-selected={mode === "assistant"}
             onClick={() => onModeChange("assistant")}
           >
@@ -115,7 +127,12 @@ export function WorkbenchSidePanelView({
           <IconPanel size={16} />
         </TooltipButton>
       </header>
-      <div className="workbench-side-body" role="tabpanel">
+      <div
+        className="workbench-side-body"
+        role="tabpanel"
+        id={BODY_ID}
+        aria-labelledby={mode === "issues" ? ISSUES_TAB_ID : ASSISTANT_TAB_ID}
+      >
         {mode === "issues" ? issues : assistant}
       </div>
     </aside>

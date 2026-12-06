@@ -602,6 +602,42 @@ test("retained previews label the second line and groups prefix their sender", a
   });
 });
 
+test("an open-issue count rides the row before the unread badge", async () => {
+  await withListModules(({ render, ConversationList }) => {
+    const html = render(
+      ConversationList,
+      listProps({
+        sessions: [DIRECT, GROUP],
+        issueCounts: { [GROUP.id]: 2 },
+      }),
+    );
+    const items = [...html.matchAll(/<li>([\s\S]*?)<\/li>/g)].map((match) => match[1]);
+    const groupItem = items.find((item) => item.includes("Studio group"));
+    assert.ok(groupItem, "the group row renders");
+    assert.match(
+      groupItem,
+      /class="conversation-row-issue-count" aria-label="2 open issue\(s\)">2</,
+      "the indicator carries a mono count and a readable label",
+    );
+    assert.ok(
+      groupItem.indexOf("conversation-row-issue-count") <
+        groupItem.indexOf("conversation-row-unread"),
+      "the issue count sits before the unread badge",
+    );
+    assert.match(groupItem, /conversation-row-unread/, "the unread badge stays beside the count");
+    const directItem = items.find((item) => item.includes("Li Wei"));
+    assert.doesNotMatch(
+      directItem,
+      /conversation-row-issue-count/,
+      "a session without open issues shows no indicator",
+    );
+
+    // Without the caller's map the row is unchanged: the count is optional.
+    const bare = render(ConversationList, listProps({ sessions: [GROUP] }));
+    assert.doesNotMatch(bare, /conversation-row-issue-count/);
+  });
+});
+
 test("only the active row is current", async () => {
   await withListModules(({ render, ConversationList }) => {
     const html = render(

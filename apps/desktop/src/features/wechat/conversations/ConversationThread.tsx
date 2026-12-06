@@ -18,6 +18,12 @@ const KIND_LABEL_KEYS: Record<WechatSessionKind, string> = {
   official: "privateDomain.conversations.official",
 };
 
+/** Literal catalog keys for the watch toggle, so the parity scan sees both. */
+const WATCH_LABEL_KEYS = {
+  watched: "privateDomain.issues.unwatch",
+  unwatched: "privateDomain.issues.watch",
+};
+
 /**
  * The Conversations workbench's reading pane.
  *
@@ -52,6 +58,11 @@ const KIND_LABEL_KEYS: Record<WechatSessionKind, string> = {
  * banner is a status region, so the mode change is announced without moving
  * keyboard focus.
  *
+ * When the caller wires the smart-issue watch pair, the head carries the
+ * watch toggle beside the kind chip: it shows the stored flag and forwards
+ * the open session's pair with the inverted flag. Without that callback the
+ * pane stays purely presentational and renders no toggle.
+ *
  * Rows render their text and, for image and voice kinds that carry a media
  * id, the per-row media boundary; video and file kinds stay placeholders until
  * a later phase (see `WechatMessage`), and message text never goes through
@@ -83,6 +94,13 @@ export type ConversationThreadProps = {
   onBackToLatest?: () => void;
   onLoadOlder: () => void;
   onRetry: () => void;
+  /** The open conversation is watched for smart issues; absent means not. */
+  watched?: boolean;
+  /**
+   * The watch toggle's intent: forwards the open session's pair and the
+   * inverted flag. Absent (no issues destination wired) hides the toggle.
+   */
+  onSetWatch?: (sessionId: string, sessionTitle: string, watched: boolean) => void;
 };
 
 const TITLE_ID = "wechat-conversation-thread-title";
@@ -100,6 +118,8 @@ export function ConversationThread({
   onBackToLatest = () => undefined,
   onLoadOlder,
   onRetry,
+  watched = false,
+  onSetWatch,
 }: ConversationThreadProps) {
   const { t, i18n } = useTranslation();
   const locale = i18n.resolvedLanguage ?? i18n.language;
@@ -237,6 +257,16 @@ export function ConversationThread({
           <span className="conversation-thread-kind">
             {t(KIND_LABEL_KEYS[session.kind])}
           </span>
+        ) : null}
+        {onSetWatch ? (
+          <Button
+            size="sm"
+            variant="ghost"
+            className="conversation-thread-watch"
+            onClick={() => onSetWatch(session.id, session.title, !watched)}
+          >
+            {t(watched ? WATCH_LABEL_KEYS.watched : WATCH_LABEL_KEYS.unwatched)}
+          </Button>
         ) : null}
       </header>
       {errorCode === null ? null : (

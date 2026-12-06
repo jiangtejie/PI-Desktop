@@ -40,8 +40,14 @@
  * while the panel is collapsed or showing the issues tab. Expansion is
  * remembered in renderer memory per connection under `${key}:right-panel` for
  * the running app, so page navigation does not collapse it; it is never
- * written to storage, so a launch or reload starts collapsed. The issues body
- * is a placeholder until the issues panel lands.
+ * written to storage, so a launch or reload starts collapsed.
+ *
+ * The issues destination is the real `IssuesPanel`: the same container mounts
+ * the smart-issue hook once per connection, derives the per-session open
+ * counts the session column badges, reads the active conversation's watch row
+ * for the thread head's toggle, and turns an evidence jump into the
+ * message-search focus path. The engine switch is the persisted settings
+ * snapshot, so the panel never offers analysis the engine cannot run.
  *
  * `ConversationsWorkbenchView` is the presentational seam: it derives the
  * reading pane from `state.activeSession` on every render — the id only marks
@@ -61,7 +67,8 @@
  * narrow-window overlay needs.
  */
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import type { WechatMessageSearchHit } from "@pi-desktop/shared";
+import type { WechatIssue, WechatMessageSearchHit } from "@pi-desktop/shared";
+import { normalizeWechatIssueSettings } from "@pi-desktop/shared";
 import {
   MESSAGE_MAX_LIMIT,
   type ConversationsState,
@@ -77,6 +84,10 @@ import { WechatCoverageNotice } from "./WechatCoverageNotice";
 import { WorkbenchSidePanelView } from "./WorkbenchSidePanel";
 import type { SidePanelMode } from "./WorkbenchSidePanel";
 import { useWechatConversations } from "./use-wechat-conversations";
+import { IssuesPanel } from "../issues/IssuesPanel";
+import type { IssuesScope } from "../issues/IssuesPanel";
+import { useWechatIssues } from "../issues/use-wechat-issues";
+import { useAppStore } from "../../../stores/app-store";
 import type { WechatDataApi } from "../wechat-data-api";
 
 /** How long typing settles before a query reaches the data service. */
@@ -99,6 +110,23 @@ export function deriveCanLoadOlder(state: ConversationsState): boolean {
     !state.messagesLoading &&
     !state.sessionsLoading
   );
+}
+
+/**
+ * Groups the issue hook's open rows by session for the session column's row
+ * indicator. Done, stalled, and archived issues never badge a row, and a
+ * session without open issues is absent from the map, so the list can render
+ * the count straight from the entry.
+ */
+export function deriveIssueCounts(
+  issues: WechatIssue[],
+): Record<string, number> {
+  const counts: Record<string, number> = {};
+  for (const issue of issues) {
+    if (issue.status !== "open") continue;
+    counts[issue.sessionId] = (counts[issue.sessionId] ?? 0) + 1;
+  }
+  return counts;
 }
 
 export type ConversationsWorkbenchViewProps = {
@@ -128,6 +156,15 @@ export type ConversationsWorkbenchViewProps = {
   onClearFocus?: () => void;
   /** Right side panel slot; the panes' last child below the reading pane. */
   assistant?: ReactNode;
+  /**
+   * Open smart issues per session id for the session column's row indicator,
+   * derived by the container from the issue hook's open rows.
+   */
+  issueCounts?: Record<string, number>;
+  /** The open conversation is watched for smart issues; absent means not. */
+  watched?: boolean;
+  /** The thread head's watch toggle, forwarded from the container. */
+  onSetWatch?: (sessionId: string, sessionTitle: string, watched: boolean) => void;
 };
 
 export function ConversationsWorkbenchView({
@@ -143,6 +180,9 @@ export function ConversationsWorkbenchView({
   onLoadOlder,
   onClearFocus = () => undefined,
   assistant,
+  issueCounts,
+  watched = false,
+  onSetWatch,
 }: ConversationsWorkbenchViewProps) {
   // The list can be filtered to rows that no longer contain the open session
   // (search changes only the list), so the thread follows the state's summary,
@@ -175,6 +215,7 @@ export function ConversationsWorkbenchView({
           messageSearchLoading={state.messageSearchLoading}
           messageSearchErrorCode={state.messageSearchErrorCode}
           onSelectMessageHit={onSelectMessageHit}
+          issueCounts={issueCounts}
         />
         <ConversationThread
           session={active}
@@ -189,6 +230,8 @@ export function ConversationsWorkbenchView({
           focusMessageId={state.focusMessageId}
           onBackToLatest={onClearFocus}
           onRetry={retryThread}
+          watched={watched}
+          onSetWatch={onSetWatch}
         />
         {assistant}
       </div>
@@ -251,6 +294,47 @@ export function ConversationsWorkbench({
   // so the panel reads the controller's summary of the thread on screen.
   const activeWechat = state.activeSession;
   const canLoadOlder = deriveCanLoadOlder(state);
+  // The smart-issue engine switch comes from the persisted settings snapshot;
+  // the issue hook itself always polls the read-only channels, and the panel
+  // only offers analysis when the engine is on.
+  const settings = useAppStore((s) => s.settings);
+  const engineEnabled =
+    normalizeWechatIssueSettings(settings?.wechatIssues).enabled === true;
+  const issues = useWechatIssues({ connectionKey });
+  const issuesState = issues.state;
+  // Watch rows arrive per session; an absent row means the conversation is not
+  // watched, and the thread head's toggle flips that stored flag.
+  const watched =
+    activeWechat !== null &&
+    issuesState.sessions.some(
+      (row) => row.sessionId === activeWechat.id && row.watched,
+    );
+  const issueCounts = deriveIssueCounts(issuesState.issues);
+  const issuesScope: IssuesScope =
+    activeWechat === null
+      ? { kind: "all" }
+      : {
+          kind: "session",
+          sessionId: activeWechat.id,
+          sessionTitle: activeWechat.title,
+          watched,
+        };
+  // A jumped evidence point reuses the message-search focus path: the reading
+  // pane opens the hit's own window, centers and tints the row, and offers
+  // "Back to latest" exactly like a search hit.
+  const jumpToEvidence = (issue: WechatIssue, messageId: string) => {
+    const point = issue.evidence.find(
+      (evidence) => evidence.messageId === messageId,
+    );
+    if (point === undefined) return;
+    void selectMessageHit({
+      sessionId: issue.sessionId,
+      sessionTitle: issue.sessionTitle,
+      sender: point.sender,
+      snippet: point.snippet,
+      createdAt: point.createdAt,
+    });
+  };
   // The side panel's state lives here, not inside the panel: the assistant
   // child must see the active mode to receive `open`. The memory key names the
   // panel's own destination so it never collides with other remembered UI.
@@ -277,11 +361,16 @@ export function ConversationsWorkbench({
       olderErrorCode={state.olderErrorCode}
       onLoadOlder={() => void loadOlder()}
       onClearFocus={() => void clearMessageFocus()}
+      issueCounts={issueCounts}
+      watched={watched}
+      onSetWatch={(sessionId, sessionTitle, nextWatched) =>
+        void issues.setWatch(sessionId, sessionTitle, nextWatched)
+      }
       assistant={
         <WorkbenchSidePanelView
           open={sidePanelOpen}
           mode={sideMode}
-          issueCount={0}
+          issueCount={issuesState.counts?.open ?? 0}
           onToggle={toggleSidePanel}
           onModeChange={setSideMode}
           assistant={
@@ -291,7 +380,23 @@ export function ConversationsWorkbench({
               open={sideMode === "assistant"}
             />
           }
-          issues={<div />}
+          issues={
+            <IssuesPanel
+              scope={issuesScope}
+              state={issuesState}
+              engineEnabled={engineEnabled}
+              onAnalyze={(sessionId, sessionTitle) =>
+                void issues.analyze(sessionId, sessionTitle)
+              }
+              onSetWatch={(sessionId, sessionTitle, nextWatched) =>
+                void issues.setWatch(sessionId, sessionTitle, nextWatched)
+              }
+              onSetStatus={(issueId, status) =>
+                void issues.setStatus(issueId, status)
+              }
+              onJump={jumpToEvidence}
+            />
+          }
         />
       }
     />

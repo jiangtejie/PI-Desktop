@@ -149,7 +149,7 @@ async function withWorkbenchModules(run) {
     optimizeDeps: { noDiscovery: true, include: [] },
   });
   try {
-    const { ConversationsWorkbench, ConversationsWorkbenchView, deriveCanLoadOlder } =
+    const { ConversationsWorkbench, ConversationsWorkbenchView, deriveCanLoadOlder, deriveIssueCounts } =
       await server.ssrLoadModule(
         "/src/features/wechat/conversations/ConversationsWorkbench.tsx",
       );
@@ -174,6 +174,7 @@ async function withWorkbenchModules(run) {
       ConversationsWorkbench,
       ConversationsWorkbenchView,
       deriveCanLoadOlder,
+      deriveIssueCounts,
       conversationsConnectionKey,
       WechatCoverageNotice,
     });
@@ -952,9 +953,119 @@ test("the container hands the side panel the connection identity and the active 
   );
   assert.match(
     source,
-    /issueCount=\{0\}/,
-    "the issues badge stays zero until the issues panel lands",
+    /issueCount=\{issuesState\.counts\?\.open \?\? 0\}/,
+    "the rail badge counts the stored open issues",
   );
+});
+
+test("the container mounts the issue hook, derives open counts, and wires the panel", async () => {
+  await withWorkbenchModules(({ deriveIssueCounts }) => {
+    // The per-session indicator groups the hook's open rows; done, stalled,
+    // and archived rows never badge a session, and a session with no open
+    // issue is absent so the list can render the entry straight.
+    assert.deepEqual(
+      deriveIssueCounts([
+        { id: "a", sessionId: "s1", status: "open" },
+        { id: "b", sessionId: "s1", status: "open" },
+        { id: "c", sessionId: "s2", status: "done" },
+        { id: "d", sessionId: "s2", status: "stalled" },
+        { id: "e", sessionId: "s3", status: "archived" },
+      ]),
+      { s1: 2 },
+    );
+    assert.deepEqual(deriveIssueCounts([]), {});
+  });
+
+  const source = await readFile(
+    new URL(
+      "../src/features/wechat/conversations/ConversationsWorkbench.tsx",
+      import.meta.url,
+    ),
+    "utf8",
+  );
+  // One hook instance per connection: the same container that loads the
+  // sessions owns the issue snapshot, so the list, the thread head, and the
+  // side panel all read one state.
+  assert.match(source, /useWechatIssues\(\{ connectionKey \}\)/);
+  assert.match(
+    source,
+    /normalizeWechatIssueSettings\(settings\?\.wechatIssues\)\.enabled === true/,
+    "the engine switch comes from the persisted settings snapshot, never a new channel",
+  );
+  assert.match(
+    source,
+    /const issueCounts = deriveIssueCounts\(issuesState\.issues\);/,
+    "the row indicator derives from the hook's open rows",
+  );
+  assert.match(
+    source,
+    /issuesState\.sessions\.some\(\s*\(row\) => row\.sessionId === activeWechat\.id && row\.watched,?\s*\)/,
+    "the watch toggle reads the active session's watch row and treats an absent row as unwatched",
+  );
+  assert.match(
+    source,
+    /<IssuesPanel[\s\S]*?scope=\{issuesScope\}[\s\S]*?engineEnabled=\{engineEnabled\}/,
+    "the panel renders from the derived scope and the engine switch",
+  );
+  assert.match(
+    source,
+    /const jumpToEvidence = \(issue: WechatIssue, messageId: string\) => \{[\s\S]*?void selectMessageHit\(\{\s*sessionId: issue\.sessionId,\s*sessionTitle: issue\.sessionTitle,\s*sender: point\.sender,\s*snippet: point\.snippet,\s*createdAt: point\.createdAt,\s*\}\);[\s\S]*?\};/,
+    "an evidence jump reuses the message-search focus path",
+  );
+  assert.match(
+    source,
+    /onAnalyze=\{\(sessionId, sessionTitle\) =>\s*void issues\.analyze\(sessionId, sessionTitle\)\s*\}/,
+    "analyse forwards the scoped conversation to the hook",
+  );
+  assert.match(
+    source,
+    /issueCounts=\{issueCounts\}/,
+    "the view hands the session column the derived counts",
+  );
+  assert.match(
+    source,
+    /watched=\{watched\}[\s\S]*?onSetWatch=\{\(sessionId, sessionTitle, nextWatched\) =>\s*void issues\.setWatch\(sessionId, sessionTitle, nextWatched\)\s*\}/,
+    "the thread head's toggle forwards through the container to the hook",
+  );
+});
+
+test("the view threads the issue props to the session column and the thread", async () => {
+  await withWorkbenchModules(({ render, ConversationsWorkbenchView }) => {
+    const html = render(ConversationsWorkbenchView, {
+      ...viewProps(
+        conversationsState({
+          sessions: [DIRECT, GROUP],
+          activeSessionId: DIRECT.id,
+          activeSession: DIRECT,
+          messages: [MESSAGE_DIRECT],
+        }),
+      ),
+      issueCounts: { [DIRECT.id]: 3 },
+      watched: true,
+      onSetWatch: () => undefined,
+    });
+    const list =
+      html.match(/<section class="conversation-list"[\s\S]*?<\/section>/)?.[0] ?? "";
+    assert.match(
+      list,
+      /class="conversation-row-issue-count" aria-label="3 open issue\(s\)">3</,
+      "the active row carries its open-issue count",
+    );
+    assert.match(html, /<button[^>]*>Stop watching<\/button>/, "the thread head shows the watched state");
+    const bare = render(
+      ConversationsWorkbenchView,
+      viewProps(
+        conversationsState({
+          sessions: [DIRECT],
+          activeSessionId: DIRECT.id,
+          activeSession: DIRECT,
+          messages: [MESSAGE_DIRECT],
+        }),
+      ),
+    );
+    assert.doesNotMatch(bare, /conversation-row-issue-count/, "no counts means no indicator");
+    assert.doesNotMatch(bare, /Watch this conversation|Stop watching/, "no callback means no toggle");
+  });
 });
 
 test("the workbench owns the side panel's open and mode state", async () => {
