@@ -83,26 +83,28 @@ export function WorkbenchSidePanelView({
       className="assistant-panel workbench-side-panel"
       aria-label={t("privateDomain.issues.panelLabel")}
     >
-      <header className="workbench-side-tabs" role="tablist">
-        <button
-          type="button"
-          role="tab"
-          aria-selected={mode === "issues"}
-          onClick={() => onModeChange("issues")}
-        >
-          {t("privateDomain.issues.tabIssues")}
-          {issueCount > 0 ? (
-            <span className="workbench-side-tab-count">{issueCount}</span>
-          ) : null}
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={mode === "assistant"}
-          onClick={() => onModeChange("assistant")}
-        >
-          {t("privateDomain.issues.tabAssistant")}
-        </button>
+      <header className="workbench-side-tabs">
+        <div role="tablist">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={mode === "issues"}
+            onClick={() => onModeChange("issues")}
+          >
+            {t("privateDomain.issues.tabIssues")}
+            {issueCount > 0 ? (
+              <span className="workbench-side-tab-count">{issueCount}</span>
+            ) : null}
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={mode === "assistant"}
+            onClick={() => onModeChange("assistant")}
+          >
+            {t("privateDomain.issues.tabAssistant")}
+          </button>
+        </div>
         <TooltipButton
           type="button"
           className="assistant-panel-collapse"
