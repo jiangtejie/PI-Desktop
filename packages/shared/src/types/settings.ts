@@ -93,6 +93,8 @@ export type AppSettings = {
   liveVoice?: LiveVoiceSettings;
   /** Granted native application control (ADR 0342); off and unbound by default. */
   computerUse?: import("../computer-use.js").ComputerUseSettings;
+  /** Read-only smart-issue engine (L1); absent means off. */
+  wechatIssues?: import("../wechat.js").WechatIssueSettings;
   defaultMode: Mode;
   /**
    * Keep retryable provider/network failures retrying until the request succeeds.

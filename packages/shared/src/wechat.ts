@@ -130,6 +130,96 @@ export type WechatMessagePage = {
   focusMessageId?: string | null;
 };
 
+export const WECHAT_ISSUE_TYPES = [
+  "complaint", "aftersales", "logistics", "price", "inquiry", "suggestion", "other",
+] as const;
+export type WechatIssueType = (typeof WECHAT_ISSUE_TYPES)[number];
+
+export type WechatIssueStatus = "open" | "done" | "stalled" | "archived";
+export function isWechatIssueStatus(value: unknown): value is WechatIssueStatus {
+  return value === "open" || value === "done" || value === "stalled" || value === "archived";
+}
+
+export type WechatIssueEvidence = {
+  messageId: string;
+  role: "anchor" | "evidence";
+  sender: string;
+  snippet: string;
+  createdAt: number;
+};
+
+export type WechatIssue = {
+  id: string;
+  sessionId: string;
+  sessionTitle: string;
+  type: WechatIssueType;
+  title: string;
+  summary: string;
+  status: WechatIssueStatus;
+  doubt: boolean;
+  severity?: "high" | "normal" | "low";
+  customers: string[];
+  anchorMessageId: string;
+  anchorAt: number;
+  followUp: boolean;
+  followUpAt?: number;
+  autoDone: boolean;
+  reopenCount: number;
+  resolvedAt?: number;
+  createdAt: number;
+  updatedAt: number;
+  evidence: WechatIssueEvidence[];
+};
+
+export type WechatIssueCounts = {
+  open: number;
+  done: number;
+  stalled: number;
+  archived: number;
+};
+
+export type WechatWatchSession = {
+  sessionId: string;
+  sessionTitle: string;
+  watched: boolean;
+  watermarkMs: number;
+  lastAnalyzedAt?: number;
+  lastMethod?: "llm" | "rule";
+  lastError?: string;
+  lastCoverage?: "truncated";
+};
+
+export type WechatIssueSettings = {
+  enabled?: boolean;
+  providerId?: string;
+  modelId?: string;
+  autoCloseHours?: number;
+  stalledDays?: number;
+};
+
+export function normalizeWechatIssueSettings(value: unknown): WechatIssueSettings {
+  if (typeof value !== "object" || value === null) return { enabled: false };
+  const raw = value as Record<string, unknown>;
+  const out: WechatIssueSettings = { enabled: raw.enabled === true };
+  if (typeof raw.providerId === "string" && raw.providerId.length > 0) out.providerId = raw.providerId;
+  if (typeof raw.modelId === "string" && raw.modelId.length > 0) out.modelId = raw.modelId;
+  if (typeof raw.autoCloseHours === "number" && Number.isFinite(raw.autoCloseHours) && raw.autoCloseHours > 0) {
+    out.autoCloseHours = Math.min(24 * 30, Math.floor(raw.autoCloseHours));
+  }
+  if (typeof raw.stalledDays === "number" && Number.isFinite(raw.stalledDays) && raw.stalledDays > 0) {
+    out.stalledDays = Math.min(365, Math.floor(raw.stalledDays));
+  }
+  return out;
+}
+
+/** Read-only query for the issue engine; Main-facing, not a renderer channel. */
+export type WechatMessagesSinceQuery = { sessionId: string; sinceMs: number; limit?: number };
+export type WechatMessagesSincePage = {
+  messages: WechatMessageSummary[];
+  truncated: boolean;
+  nextCursor: null;
+};
+
 /**
  * D3: one message-body hit from WeChat's FTS index. `sessionId` is the raw
  * session id that `sessions.list` also returns, so selecting a hit can open
