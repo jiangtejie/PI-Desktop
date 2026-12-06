@@ -28,6 +28,7 @@ import {
   IconSearch,
   IconServer,
   IconSliders,
+  IconSmartphone,
   IconSparkles,
   IconCloudDown,
   IconMic,
@@ -190,7 +191,7 @@ export function SettingsPage() {
       subagents: <IconSparkles size={14} />,
       modes: <IconWorkflow size={14} />,
       projects: <IconArchive size={14} />,
-      wechat: <IconChat size={14} />,
+      wechat: <IconSmartphone size={14} />,
       system: <IconMonitor size={14} />,
       sync: <IconCloudDown size={14} />,
       remoteHosts: <IconGlobe size={14} />,
@@ -268,7 +269,9 @@ export function SettingsPage() {
                 {items.map((item) => (
                   <button
                     key={item.id}
+                    type="button"
                     className={cx("settings-nav-item", tab === item.id && "active")}
+                    aria-current={tab === item.id ? "page" : undefined}
                     onClick={() => {
                       setActiveExtension(null);
                       setSettingsTab(item.id);
@@ -297,7 +300,9 @@ export function SettingsPage() {
                 return (
                   <button
                     key={entry.ref}
+                    type="button"
                     className={cx("settings-nav-item", activeExtension?.ref === entry.ref && "active")}
+                    aria-current={activeExtension?.ref === entry.ref ? "page" : undefined}
                     onClick={() => setActiveExtension(entry)}
                   >
                     <span className="settings-nav-icon"><ExtensionIcon size={14} /></span>

@@ -25,14 +25,14 @@
 }
 
 .computer-use-indicator-budget {
-  color: var(--text-muted);
+  color: var(--ds-text-muted);
 }
 
 /* Permission and backend diagnostics under the platform row. */
 .computer-use-status-error {
   margin: 0;
   font-size: var(--text-sm);
-  color: var(--danger);
+  color: var(--ds-error);
   font-variant-numeric: tabular-nums;
 }
 

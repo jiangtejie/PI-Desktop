@@ -361,7 +361,10 @@ Do not reuse:
   Conversations page and navigation history do not change, and the
   panel reuses the existing PI transcript, session runtime, tools,
   permissions, and approvals. A minimal panel composer sends prompts
-  to that session and can stop its running turn. The prompt context is
+  to that session and can stop its running turn; it follows the global
+  Enter-to-send preference (plain Enter inserts a newline when the
+  preference is off, Cmd/Ctrl+Enter submits, and Shift+Enter always
+  inserts a newline). The prompt context is
   a fixed English line containing only the WeChat session id and
   title, prepended to the conversation's first user message; no
   message bodies enter the prompt, and the model reads bodies with
@@ -601,3 +604,7 @@ Do not reuse:
   fallback ships. The focus banner copy is added to all nine locales.
   The around SQL path has fixture and mocked-adapter coverage only; no
   real-account jump has run.
+- 2026-12-06: Assistant panel composer input follows Settings →
+  Conversation → Enter-to-send instead of always sending on plain Enter.
+  The panel's own session scoping, context prefix, and Stop behavior are
+  unchanged.

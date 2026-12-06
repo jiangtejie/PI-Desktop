@@ -339,7 +339,16 @@ test("the composer submits through the shared prompt path and keeps bodies out",
   );
   assert.doesNotMatch(source, /message\.text/, "message bodies never enter the prompt");
   assert.match(source, /if \(sent\) setText\(""\)/, "a sent prompt clears the input");
-  assert.match(source, /event\.key !== "Enter" \|\| event\.shiftKey/, "Enter sends, Shift+Enter keeps a newline");
+  assert.match(
+    source,
+    /state\.settings\?\.enterToSend \?\? true/,
+    "the composer follows the Enter-to-send setting",
+  );
+  assert.match(
+    source,
+    /assistantComposerSubmits\(event, enterToSend\)/,
+    "the Enter decision uses the shared contract",
+  );
   assert.match(source, /isComposing/, "an IME composition never sends");
   assert.match(
     source,
