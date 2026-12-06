@@ -26,7 +26,6 @@ import {
   DEFAULT_STALLED_DAYS,
   type EngineDeps,
   type EnginePassContext,
-  type EnginePrepareInput,
   type EngineStore,
   type EngineWatchSession,
   type ExtractionCycleResult,
@@ -288,10 +287,10 @@ export function createWechatIssueEngine(wiring: WechatIssueEngineWiring): Wechat
    * Resolve one pass. Settings are re-read every cycle, so turning the switch
    * off, changing the model, or thresholds all apply on the next tick without
    * a restart. A disabled engine returns a context with `enabled: false` and
-   * no model resolution at all, so both timer passes exit before any issue
-   * read or model call; manual analysis still resolves the configured model.
+   * no model resolution at all: both timer passes exit before any issue read
+   * or model call, and the runner refuses manual analysis the same way.
    */
-  const prepare = async (input: EnginePrepareInput): Promise<EnginePassContext | null> => {
+  const prepare = async (): Promise<EnginePassContext | null> => {
     const host = wiring.getHost();
     if (!host) return null;
     let status;
@@ -320,9 +319,9 @@ export function createWechatIssueEngine(wiring: WechatIssueEngineWiring): Wechat
     // Unbound, unresolved, or unreachable providers keep this stamping model:
     // every extraction records MODEL_UNAVAILABLE and sends no request.
     let model: EngineDeps["model"] = unavailableModel("MODEL_UNAVAILABLE");
-    // The global switch off costs no provider resolution; only an explicit
-    // manual analysis still resolves the configured model.
-    if (enabled || input.manual) {
+    // The switch off costs no provider resolution: the runner refuses every
+    // pass, manual included, before this model would be used.
+    if (enabled) {
       const providerId = issueSettings.providerId ?? settings?.defaultProviderId;
       const modelId = issueSettings.modelId ?? settings?.defaultModelId;
       if (

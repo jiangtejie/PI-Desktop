@@ -66,7 +66,7 @@ export type EngineStore = {
   listSettleCandidates(): Promise<SettleCandidate[]>;
   setIssueStatus(
     issueId: string,
-    status: "done" | "stalled",
+    status: "open" | "done" | "stalled",
     extra: { autoDone: boolean; followUp: boolean; followUpAt?: number },
   ): Promise<void>;
 };
@@ -86,8 +86,6 @@ export type EngineDeps = {
 export type ExtractionCycleOptions = {
   maxBatches?: number;
   messageLimit?: number;
-  /** Reserved: settlement thresholds are applied by {@link runSettleCycle}. */
-  autoCloseHours?: number;
 };
 
 export type ExtractionCycleResult = {
@@ -142,7 +140,22 @@ export async function runExtractionCycle(
     const seen = new Set(previousIds);
     const fresh = page.messages.filter((message) => !seen.has(message.id));
     if (fresh.length === 0) {
-      // Nothing unseen: no store writes and no model calls on an idle session.
+      // Nothing unseen. A truncated window whose whole page is already seen
+      // would otherwise be re-read forever, never reaching the older gap: per
+      // design §5.1, record the coverage and jump the watermark to the oldest
+      // returned row so the next read starts below this window.
+      if (page.truncated && page.messages.length > 0) {
+        deps.log("issue extraction truncated window fully seen", session.sessionId);
+        await deps.store.setState(session.sessionId, session.sessionTitle, {
+          watermarkMs: Math.max(session.watermarkMs, page.messages[0].createdAt),
+          ids: previousIds,
+          analyzedAt: deps.now(),
+          method: null,
+          error: null,
+          coverage: "truncated",
+        });
+      }
+      // Otherwise idle: no store writes and no model calls on an idle session.
       return { issuesAdded: 0, merged: 0, batches: 0, errorCode: null };
     }
     const openIssues = await deps.store.listOpenIssues(session.sessionId);
@@ -229,9 +242,11 @@ export async function runExtractionCycle(
  * Candidates are grouped by session and each session is read once from its
  * earliest anchor (clamped to the epoch). A truncated read means the window
  * cannot prove silence or follow-up, so that session keeps its statuses and
- * is logged; every other session still settles. Non-positive thresholds (a
- * settings normalizer can floor a sub-unit value to 0) fall back to defaults
- * so one bad number cannot stall or close everything at once.
+ * is logged; every other session still settles. A settled issue whose
+ * follow-up moment changed is refreshed in place (the row stays open).
+ * Non-positive thresholds (a settings normalizer can floor a sub-unit value
+ * to 0) fall back to defaults so one bad number cannot stall or close
+ * everything at once.
  */
 export async function runSettleCycle(
   deps: EngineDeps,
@@ -271,6 +286,7 @@ export async function runSettleCycle(
     settled.push(...group);
   }
   const updates = settleIssues(settled, messagesBySession, deps.now(), thresholds);
+  const candidatesById = new Map(settled.map((candidate) => [candidate.id, candidate]));
   let closed = 0;
   let stalled = 0;
   for (const update of updates) {
@@ -287,6 +303,20 @@ export async function runSettleCycle(
         followUp: update.followUp,
       });
       stalled += 1;
+    } else {
+      // The follow-up flag feeds the panel, so a refreshed reply moment must
+      // survive the pass. The row is already open, so the host keeps its
+      // status and reopen counter; unchanged candidates cost no write.
+      const candidate = candidatesById.get(update.issueId);
+      if (!candidate) continue;
+      if (candidate.followUp === update.followUp && candidate.followUpAt === update.followUpAt) {
+        continue;
+      }
+      await deps.store.setIssueStatus(update.issueId, "open", {
+        autoDone: false,
+        followUp: update.followUp,
+        followUpAt: update.followUpAt,
+      });
     }
   }
   return { closed, stalled };
@@ -295,8 +325,9 @@ export async function runSettleCycle(
 /** The per-pass state the wiring resolves (settings, provider, account). */
 export type EnginePassContext = {
   /**
-   * False while the user's global switch is off. The watched and settle passes
-   * then do nothing at all; manual analysis stays available.
+   * False while the user's global switch is off. Every pass then does nothing
+   * at all: the timer passes exit before any issue read or model call, and
+   * manual analysis fails closed with `WECHAT_UNSUPPORTED`.
    */
   enabled: boolean;
   thresholds: { autoCloseHours: number; stalledDays: number };
@@ -305,8 +336,8 @@ export type EnginePassContext = {
 
 export type EnginePrepareInput = {
   /**
-   * Manual analysis keeps working while the global switch is off; timer
-   * passes must be cheap no-ops in that state (no model or issue reads).
+   * Tells the wiring which pass it is preparing. The global-switch gate is
+   * the same for both kinds of pass.
    */
   manual: boolean;
 };
@@ -366,9 +397,7 @@ export function createWechatIssueCycleRunner(
     const watched = await context.deps.store.listWatched();
     for (const session of watched) {
       if (session.watched !== true) continue;
-      await runExtractionCycle(context.deps, session, {
-        autoCloseHours: context.thresholds.autoCloseHours,
-      });
+      await runExtractionCycle(context.deps, session);
     }
   }
 
@@ -406,6 +435,13 @@ export function createWechatIssueCycleRunner(
         errorCode: "WECHAT_RESTARTING",
       });
     }
+    // The global switch off means zero model calls and zero issue reads; a
+    // manual request fails closed before it touches the store.
+    if (!context.enabled) {
+      throw Object.assign(new Error("smart issues are disabled"), {
+        errorCode: "WECHAT_UNSUPPORTED",
+      });
+    }
     let state: EngineWatchSession | null = null;
     try {
       state = await context.deps.store.getState(sessionId);
@@ -426,9 +462,7 @@ export function createWechatIssueCycleRunner(
       watermarkMs: state?.watermarkMs ?? 0,
       watermarkIds: state?.watermarkIds ?? [],
     };
-    return runExtractionCycle(context.deps, session, {
-      autoCloseHours: context.thresholds.autoCloseHours,
-    });
+    return runExtractionCycle(context.deps, session);
   }
 
   async function analyzeNow(

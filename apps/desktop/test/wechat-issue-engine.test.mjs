@@ -78,6 +78,7 @@ function fakeStore(init = {}) {
     upserts: [],
     statusUpdates: [],
     setStateCalls: 0,
+    getStateCalls: 0,
     listWatchedCalls: 0,
     listSettleCalls: 0,
     async listWatched() {
@@ -85,6 +86,7 @@ function fakeStore(init = {}) {
       return store.watched;
     },
     async getState() {
+      store.getStateCalls += 1;
       return store.stateRow;
     },
     async setState(sessionId, sessionTitle, state) {
@@ -148,6 +150,23 @@ test("a successful cycle advances the watermark; a failed batch does not", async
     assert.equal(failingStore.state.watermarkMs, 0, "a failed batch keeps the watermark");
     assert.equal(failingStore.state.lastError, "LLM_FAILED");
     assert.equal(failingStore.state.lastMethod, "rule");
+  });
+});
+
+test("a model error keeps its stable code instead of the LLM_FAILED default", async () => {
+  await withEngineModules(async ({ runExtractionCycle }) => {
+    const store = fakeStore();
+    const read = async () => ({ messages: [msg("a", "Li", false, T0, "有尺码表吗")], truncated: false });
+    const model = async () => {
+      throw Object.assign(new Error("no usable binding"), { errorCode: "MODEL_UNAVAILABLE" });
+    };
+    const result = await runExtractionCycle(
+      depsFor(store, { read, model }),
+      { sessionId: "s1", sessionTitle: "S", watermarkMs: 0, watched: true },
+    );
+    assert.equal(result.errorCode, "MODEL_UNAVAILABLE", "the provider code survives the fallback");
+    assert.equal(store.state.lastError, "MODEL_UNAVAILABLE");
+    assert.equal(store.state.watermarkMs, 0, "the failed batch keeps the watermark");
   });
 });
 
@@ -217,6 +236,48 @@ test("the overlap re-read drops seen ids and clamps a zero watermark to the epoc
       { sessionId: "s1", sessionTitle: "S", watermarkMs: 0, watched: true },
     );
     assert.equal(zeroRead.sinceMs, 0, "a fresh watch row reads from the epoch, never negative");
+  });
+});
+
+test("a truncated window whose whole page is seen still advances the watermark", async () => {
+  await withEngineModules(async ({ runExtractionCycle }) => {
+    const store = fakeStore({ watermarkMs: T0, ids: ["seen", "a", "b"] });
+    const logs = [];
+    let modelCalls = 0;
+    const page = [
+      msg("a", "Li", false, T0 + 10 * MINUTE),
+      msg("b", "Li", false, T0 + 20 * MINUTE),
+    ];
+    const result = await runExtractionCycle(
+      depsFor(store, {
+        read: async () => ({ messages: page, truncated: true }),
+        model: async () => {
+          modelCalls += 1;
+          return reply();
+        },
+        log: (message, data) => logs.push([message, data]),
+      }),
+      { sessionId: "s1", sessionTitle: "S", watermarkMs: T0, watermarkIds: ["seen", "a", "b"], watched: true },
+    );
+    assert.deepEqual(result, { issuesAdded: 0, merged: 0, batches: 0, errorCode: null });
+    assert.equal(modelCalls, 0, "a fully seen page never reaches the model");
+    assert.equal(store.setStateCalls, 1, "the stalled corner still records coverage");
+    assert.equal(store.state.watermarkMs, T0 + 10 * MINUTE, "the watermark jumps to the oldest returned row");
+    assert.deepEqual(store.state.ids, ["seen", "a", "b"], "the seen ids stay unchanged");
+    assert.equal(store.state.coverage, "truncated");
+    assert.ok(
+      logs.some(([, data]) => String(data).includes("s1")),
+      "the session is logged",
+    );
+
+    const idle = fakeStore({ watermarkMs: T0, ids: ["a"] });
+    await runExtractionCycle(
+      depsFor(idle, {
+        read: async () => ({ messages: [msg("a", "Li", false, T0)], truncated: false }),
+      }),
+      { sessionId: "s1", sessionTitle: "S", watermarkMs: T0, watermarkIds: ["a"], watched: true },
+    );
+    assert.equal(idle.setStateCalls, 0, "a non-truncated fully seen page stays a no-op");
   });
 });
 
@@ -358,6 +419,31 @@ test("settle skips truncated sessions and applies the rest", async () => {
   });
 });
 
+test("settle persists a refreshed follow-up moment and skips unchanged rows", async () => {
+  await withEngineModules(async ({ runSettleCycle }) => {
+    const store = fakeStore({
+      settleCandidates: [
+        { id: "changed", sessionId: "s1", status: "open", anchorAt: T0, customers: ["Li"], followUp: false, autoDone: false },
+        { id: "same", sessionId: "s2", status: "open", anchorAt: T0, customers: ["Wang"], followUp: true, followUpAt: T0 + HOUR, autoDone: false },
+      ],
+    });
+    // Both sessions got a reply an hour after the anchor and a customer tail
+    // two hours after it, so neither closes; "changed" gains a follow-up
+    // moment, "same" already carries the one the pass would write.
+    const read = async () => ({
+      messages: [msg("reply", "Me", true, T0 + HOUR), msg("tail", "Li", false, T0 + 2 * HOUR)],
+      truncated: false,
+    });
+    const result = await runSettleCycle(depsFor(store, { read, now: () => T0 + 20 * DAY }));
+    assert.deepEqual(result, { closed: 0, stalled: 0 });
+    assert.deepEqual(
+      store.statusUpdates,
+      [{ issueId: "changed", status: "open", autoDone: false, followUp: true, followUpAt: T0 + HOUR }],
+      "only the refreshed follow-up is written; the unchanged row costs no write",
+    );
+  });
+});
+
 test("manual analyze of an unwatched session uses a virtual watermark and does not watch it", async () => {
   await withEngineModules(async ({ createWechatIssueCycleRunner }) => {
     const store = fakeStore();
@@ -373,7 +459,7 @@ test("manual analyze of an unwatched session uses a virtual watermark and does n
     const runner = createWechatIssueCycleRunner({
       prepare: async (input) => {
         purposes.push(input.manual);
-        return { enabled: false, thresholds: { autoCloseHours: 72, stalledDays: 14 }, deps };
+        return { enabled: true, thresholds: { autoCloseHours: 72, stalledDays: 14 }, deps };
       },
       now: () => T0,
       log: () => undefined,
@@ -420,6 +506,35 @@ test("a disabled engine performs no store reads and no model calls", async () =>
     assert.equal(store.listWatchedCalls, 0, "no watch-list read while the engine is off");
     assert.equal(store.listSettleCalls, 0, "no settle candidate read while the engine is off");
     assert.equal(modelCalls, 0);
+  });
+});
+
+test("manual analysis fails closed with WECHAT_UNSUPPORTED while the engine is disabled", async () => {
+  await withEngineModules(async ({ createWechatIssueCycleRunner }) => {
+    const store = fakeStore();
+    let modelCalls = 0;
+    const runner = createWechatIssueCycleRunner({
+      prepare: async () => ({
+        enabled: false,
+        thresholds: { autoCloseHours: 72, stalledDays: 14 },
+        deps: depsFor(store, {
+          model: async () => {
+            modelCalls += 1;
+            return reply();
+          },
+        }),
+      }),
+      now: () => T0,
+      log: () => undefined,
+    });
+    await assert.rejects(
+      runner.analyzeNow("s1", "S"),
+      (error) => error.errorCode === "WECHAT_UNSUPPORTED",
+      "the global switch off refuses manual analysis",
+    );
+    assert.equal(store.getStateCalls, 0, "the disabled manual path reads no issue state");
+    assert.equal(store.setStateCalls, 0);
+    assert.equal(modelCalls, 0, "no model call while disabled");
   });
 });
 
