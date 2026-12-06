@@ -186,6 +186,7 @@ export const ptBR = {
       },
       analyze: "Analisar agora",
       analyzing: "Analisando…",
+      loading: "Carregando tarefas…",
       watch: "Acompanhar esta conversa",
       unwatch: "Parar de acompanhar",
       emptyNotWatchedTitle: "Ainda não acompanhada",

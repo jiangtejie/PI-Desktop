@@ -184,6 +184,7 @@ export const en = {
       },
       analyze: "Analyse now",
       analyzing: "Analysing…",
+      loading: "Loading issues…",
       watch: "Watch this conversation",
       unwatch: "Stop watching",
       emptyNotWatchedTitle: "Not watched yet",

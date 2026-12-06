@@ -3,12 +3,14 @@
  *
  * `IssuesPanel` is the SSR seam for the side panel's issues destination: one
  * `WechatIssuesState` snapshot plus the scope, the engine flag, and intent
- * callbacks, so every state — engine off, not watched, watched with grouped
- * issues, doubt/follow-up/auto-done badges, a stable failure, an empty tab —
- * renders from props with the real English catalog. Server rendering runs no
- * handlers, so the action and evidence-jump wiring is pinned at the source,
- * the same way the other workbench surfaces pin their event wiring instead of
- * simulating clicks.
+ * callbacks, so every state — engine off, the first load, not watched, watched
+ * with grouped issues, doubt/follow-up/auto-done badges, a stable failure, an
+ * empty tab, the last analysis moment — renders from props with the real
+ * English catalog. Server rendering runs no handlers, so the action and
+ * evidence-jump wiring is pinned at the source, the same way the other
+ * workbench surfaces pin their event wiring instead of simulating clicks.
+ * `groupIssuesByStatus` is exported and exercised directly: the tab counts are
+ * the grouping's only rendering, so the split runs as a unit grid too.
  *
  * Only synthetic sessions, issues, and message snippets are used; no account
  * data, keys, or real message bodies.
@@ -107,7 +109,7 @@ async function withPanelModules(run) {
     optimizeDeps: { noDiscovery: true, include: [] },
   });
   try {
-    const { IssuesPanel } = await server.ssrLoadModule(
+    const { IssuesPanel, groupIssuesByStatus } = await server.ssrLoadModule(
       "/src/features/wechat/issues/IssuesPanel.tsx",
     );
     const i18n = createInstance();
@@ -131,7 +133,7 @@ async function withPanelModules(run) {
           }),
         ),
       );
-    return await run({ renderPanel });
+    return await run({ renderPanel, groupIssuesByStatus });
   } finally {
     await server.close();
   }
@@ -221,6 +223,171 @@ test("the all scope explains how to start when nothing is watched", async () => 
     const html = renderPanel({ scope: { kind: "all" }, state: idleState });
     assert.match(html, /No watched conversations/);
     assert.match(html, /Watch a conversation or analyse the open one to start\./);
+  });
+});
+
+test("the first load says it is loading instead of flashing the unwatched state", async () => {
+  await withPanelModules(({ renderPanel }) => {
+    const loadingState = { ...idleState, loading: true };
+    const session = renderPanel({ scope: unwatchedScope, state: loadingState });
+    assert.match(
+      session,
+      /class="private-domain-loading" role="status">Loading issues…</,
+      "the first refresh owns the body",
+    );
+    assert.doesNotMatch(session, /Not watched yet/, "the unwatched state waits for the watch answer");
+    assert.doesNotMatch(session, /Watch this conversation<\/button>/);
+
+    const all = renderPanel({ scope: { kind: "all" }, state: loadingState });
+    assert.match(all, /Loading issues…/);
+    assert.doesNotMatch(all, /No watched conversations/, "the global empty state waits too");
+
+    // Retained watch rows prove the answer already arrived: a refresh in
+    // flight keeps the real state instead of swapping in the loading note.
+    const retained = renderPanel({
+      scope: unwatchedScope,
+      state: { ...idleState, loading: true, sessions: [watchRow] },
+    });
+    assert.doesNotMatch(retained, /Loading issues…/);
+    assert.match(retained, /Not watched yet/);
+
+    // A disabled engine explains its switch without waiting for data.
+    const engineOff = renderPanel({
+      scope: unwatchedScope,
+      state: loadingState,
+      engineEnabled: false,
+    });
+    assert.match(engineOff, /Smart issues are off/);
+    assert.doesNotMatch(engineOff, /Loading issues…/);
+  });
+});
+
+test("all-scope cards name their conversation", async () => {
+  await withPanelModules(({ renderPanel }) => {
+    const all = renderPanel({ scope: { kind: "all" }, state: stateWithIssues });
+    assert.match(
+      all,
+      /class="issues-session">Studio group</,
+      "the card names the conversation it came from",
+    );
+    assert.match(all, /class="issues-card"/);
+    const session = renderPanel({ scope: sessionScope, state: stateWithIssues });
+    assert.doesNotMatch(
+      session,
+      /class="issues-session"/,
+      "a single-conversation scope needs no name on every card",
+    );
+  });
+});
+
+test("an empty tab in the all scope explains the global start state", async () => {
+  await withPanelModules(({ renderPanel }) => {
+    const html = renderPanel({
+      scope: { kind: "all" },
+      state: {
+        ...idleState,
+        sessions: [watchRow],
+        issues: [issue({ id: "done-1", status: "done" })],
+      },
+    });
+    // The open tab is empty while Done holds one issue: the copy explains the
+    // whole scope instead of promising analysis for one conversation.
+    assert.match(html, /No watched conversations/);
+    assert.match(html, /Watch a conversation or analyse the open one to start\./);
+    assert.doesNotMatch(
+      html,
+      /New messages in this conversation are analysed automatically\./,
+      "the conversation-scoped copy stays out of the all scope",
+    );
+  });
+});
+
+test("the watched-empty state repeats when the conversation was last analysed", async () => {
+  await withPanelModules(({ renderPanel }) => {
+    const html = renderPanel({
+      scope: sessionScope,
+      state: {
+        ...idleState,
+        sessions: [{ ...watchRow, lastAnalyzedAt: Date.UTC(2026, 11, 6, 9, 45) }],
+      },
+    });
+    assert.match(
+      html,
+      /class="issues-last-analyzed">Last analysed [^<]+</,
+      "the empty tab carries the last analysis moment",
+    );
+    const plain = renderPanel({
+      scope: sessionScope,
+      state: { ...idleState, sessions: [watchRow] },
+    });
+    assert.doesNotMatch(plain, /Last analysed/, "a watch row without a moment says nothing");
+  });
+});
+
+test("groupIssuesByStatus splits by stored status and archived rows leave the tabs", async () => {
+  await withPanelModules(({ groupIssuesByStatus }) => {
+    const groups = groupIssuesByStatus([
+      issue({ id: "open-1" }),
+      issue({ id: "open-2", doubt: true }),
+      issue({ id: "done-1", status: "done" }),
+      issue({ id: "stalled-1", status: "stalled" }),
+      issue({ id: "archived-1", status: "archived" }),
+    ]);
+    assert.deepEqual(groups.open.map((row) => row.id), ["open-1", "open-2"]);
+    assert.deepEqual(groups.done.map((row) => row.id), ["done-1"]);
+    assert.deepEqual(groups.stalled.map((row) => row.id), ["stalled-1"]);
+    assert.deepEqual(
+      Object.keys(groups).sort(),
+      ["done", "open", "stalled"],
+      "an archived issue gets no tab",
+    );
+    assert.equal(groups.open[1].doubt, true, "a doubtful open issue stays in the open group");
+  });
+});
+
+test("the tabs count their own group", async () => {
+  await withPanelModules(({ renderPanel }) => {
+    const html = renderPanel({
+      scope: sessionScope,
+      state: {
+        ...idleState,
+        sessions: [watchRow],
+        issues: [
+          issue({ id: "open-1" }),
+          issue({ id: "open-2", doubt: true }),
+          issue({ id: "done-1", status: "done" }),
+          issue({ id: "stalled-1", status: "stalled" }),
+          issue({ id: "archived-1", status: "archived", title: "Dismissed thread" }),
+        ],
+      },
+    });
+    assert.match(html, /role="tab"[^>]*>Open<span class="issues-tab-count">2<\/span>/);
+    assert.match(html, /role="tab"[^>]*>Done<span class="issues-tab-count">1<\/span>/);
+    assert.match(html, /role="tab"[^>]*>Stalled<span class="issues-tab-count">1<\/span>/);
+    assert.doesNotMatch(html, /Dismissed thread/, "an archived issue leaves every tab");
+  });
+});
+
+test("the tab strip and its panel are wired with ids", async () => {
+  await withPanelModules(({ renderPanel }) => {
+    const html = renderPanel({ scope: sessionScope, state: stateWithIssues });
+    assert.match(html, /role="tablist"/);
+    for (const key of ["open", "done", "stalled"]) {
+      assert.match(
+        html,
+        new RegExp(
+          `role="tab" id="wechat-issues-tab-${key}" aria-controls="wechat-issues-body"`,
+        ),
+        `${key} names the body it controls`,
+      );
+    }
+    assert.match(html, /aria-selected="true"[^>]*>Open/, "the open tab starts selected");
+    assert.match(
+      html,
+      /id="wechat-issues-body" role="tabpanel" aria-labelledby="wechat-issues-tab-open"/,
+      "the body names its active tab",
+    );
+    assert.equal((html.match(/role="tab"/g) ?? []).length, 3);
   });
 });
 

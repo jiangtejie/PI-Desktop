@@ -186,6 +186,7 @@ export const tr = {
       },
       analyze: "Şimdi analiz et",
       analyzing: "Analiz ediliyor…",
+      loading: "Görevler yükleniyor…",
       watch: "Bu sohbeti izle",
       unwatch: "İzlemeyi bırak",
       emptyNotWatchedTitle: "Henüz izlenmiyor",

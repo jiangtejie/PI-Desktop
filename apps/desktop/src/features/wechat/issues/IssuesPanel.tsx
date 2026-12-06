@@ -13,6 +13,15 @@
  * panel's single scroll region, so neither the tabs nor the action scroll
  * away while the cards do.
  *
+ * The first refresh owns the panel body: while it is in flight and nothing
+ * is retained yet, the panel says it is loading instead of flashing the
+ * unwatched or global-empty state, because the stored watch rows decide which
+ * of those states is even true. The all scope has no single conversation, so
+ * an empty tab there explains how to start rather than promising automatic
+ * analysis for one conversation, and a card names its own conversation. The
+ * session scope's watched-empty state also repeats when this conversation was
+ * last analysed, from the same watch row the thread head's toggle reads.
+ *
  * An evidence point is a button: selecting one asks the workbench to open
  * that message through the message-search focus path, which centers and tints
  * the row in the reading pane. Cards keep the issue's own title, summary,
@@ -113,6 +122,24 @@ export function IssuesPanel({
       </div>
     );
   }
+  // The hook's first refresh has not answered and nothing is retained: the
+  // stored watch rows are unknown, so neither the unwatched state nor the
+  // global empty state may flash before the answer lands.
+  if (
+    state.loading &&
+    state.sessions.length === 0 &&
+    state.issues.length === 0
+  ) {
+    return (
+      <div className="issues-panel">
+        <div className="issues-body is-empty">
+          <p className="private-domain-loading" role="status">
+            {t("privateDomain.issues.loading")}
+          </p>
+        </div>
+      </div>
+    );
+  }
   if (scope.kind === "session" && !scope.watched) {
     return (
       <div className="issues-panel">
@@ -150,9 +177,21 @@ export function IssuesPanel({
       ? state.issues.filter((issue) => issue.sessionId === scope.sessionId)
       : state.issues;
   const groups = groupIssuesByStatus(scoped);
-  // The all scope with nothing stored explains how to start rather than
-  // promising automatic analysis for a conversation nobody watches.
-  const emptyGlobal = scope.kind === "all" && scoped.length === 0;
+  // The all scope has no single conversation to speak for, so an empty tab
+  // there explains how to start instead of promising automatic analysis for
+  // the open conversation.
+  const emptyGlobal = scope.kind === "all";
+  // The watched-empty state repeats the last analysis moment from the same
+  // watch row the thread head's toggle reads; an absent row or a stored zero
+  // has nothing to say.
+  const watchRow =
+    scope.kind === "session"
+      ? state.sessions.find((row) => row.sessionId === scope.sessionId)
+      : undefined;
+  const lastAnalyzed =
+    watchRow?.lastAnalyzedAt === undefined
+      ? null
+      : wechatTimeLabel(watchRow.lastAnalyzedAt, locale);
   return (
     <div className="issues-panel">
       <header className="issues-panel-head">
@@ -203,6 +242,13 @@ export function IssuesPanel({
               <>
                 <h3>{t("privateDomain.issues.emptyWatchedTitle")}</h3>
                 <p>{t("privateDomain.issues.emptyWatchedBody")}</p>
+                {lastAnalyzed === null ? null : (
+                  <p className="issues-last-analyzed">
+                    {t("privateDomain.issues.lastAnalyzed", {
+                      time: lastAnalyzed,
+                    })}
+                  </p>
+                )}
               </>
             )}
           </div>
@@ -217,6 +263,9 @@ export function IssuesPanel({
                   <span className="issues-title">{issue.title}</span>
                 </div>
                 <span className="issues-summary">{issue.summary}</span>
+                {scope.kind === "all" ? (
+                  <span className="issues-session">{issue.sessionTitle}</span>
+                ) : null}
                 <span className="issues-meta">
                   {issue.doubt ? (
                     <em className="issues-flag is-warn">

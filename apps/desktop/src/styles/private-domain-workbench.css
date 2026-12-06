@@ -274,7 +274,8 @@
   line-height: var(--leading-none);
 }
 
-.conversation-unread-label {
+.conversation-unread-label,
+.conversation-issue-label {
   position: absolute;
   width: 1px;
   height: 1px;
@@ -1475,6 +1476,17 @@
   color: var(--ds-text-secondary);
   font-size: var(--text-sm);
   line-height: var(--leading-body);
+}
+
+/* The all scope's card names its conversation: a quiet line under the
+   summary, so a list mixing conversations never reads as one thread. */
+.issues-session {
+  overflow: hidden;
+  color: var(--ds-text-muted);
+  font-size: var(--text-3xs);
+  line-height: var(--leading-tight);
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .issues-meta {

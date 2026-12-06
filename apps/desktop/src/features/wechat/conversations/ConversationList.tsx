@@ -59,7 +59,9 @@ import { wechatListTimeLabel, wechatTimeLabel } from "./wechat-time";
  * The caller may hand the list a per-session open-issue count map (derived
  * from the smart-issue hook, never read here): a row with open issues shows a
  * quiet brand count before its unread badge, so the two counts line up down
- * the column.
+ * the column. The count repeats the unread badge's assistive pattern — a
+ * visually hidden label beside an `aria-hidden` number — because an
+ * `aria-label` on a generic span is not reliably exposed by screen readers.
  */
 export type ConversationListProps = {
   sessions: WechatSessionSummary[];
@@ -200,13 +202,13 @@ export function ConversationList({
                 {summary}
               </span>
               {issueCount > 0 ? (
-                <span
-                  className="conversation-row-issue-count"
-                  aria-label={t("privateDomain.issues.countLabel", {
-                    count: issueCount,
-                  })}
-                >
-                  {issueCount}
+                <span className="conversation-row-issue-count">
+                  <span className="conversation-issue-label">
+                    {t("privateDomain.issues.countLabel", {
+                      count: issueCount,
+                    })}
+                  </span>
+                  <span aria-hidden>{issueCount}</span>
                 </span>
               ) : null}
               {session.unread > 0 ? (

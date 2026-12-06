@@ -186,6 +186,7 @@ export const fr = {
       },
       analyze: "Analyser maintenant",
       analyzing: "Analyse en cours…",
+      loading: "Chargement des tâches…",
       watch: "Suivre cette conversation",
       unwatch: "Ne plus suivre",
       emptyNotWatchedTitle: "Pas encore suivie",

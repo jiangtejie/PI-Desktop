@@ -186,6 +186,7 @@ export const es = {
       },
       analyze: "Analizar ahora",
       analyzing: "Analizando…",
+      loading: "Cargando tareas…",
       watch: "Vigilar esta conversación",
       unwatch: "Dejar de vigilar",
       emptyNotWatchedTitle: "Aún sin vigilancia",

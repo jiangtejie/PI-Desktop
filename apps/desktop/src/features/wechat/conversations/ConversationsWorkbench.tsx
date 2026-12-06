@@ -47,7 +47,9 @@
  * counts the session column badges, reads the active conversation's watch row
  * for the thread head's toggle, and turns an evidence jump into the
  * message-search focus path. The engine switch is the persisted settings
- * snapshot, so the panel never offers analysis the engine cannot run.
+ * snapshot, so the panel never offers analysis the engine cannot run, the
+ * rail badge never counts issues that switch hides, and the thread toggle
+ * appears only once the stored watch flag is known.
  *
  * `ConversationsWorkbenchView` is the presentational seam: it derives the
  * reading pane from `state.activeSession` on every render — the id only marks
@@ -67,7 +69,11 @@
  * narrow-window overlay needs.
  */
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import type { WechatIssue, WechatMessageSearchHit } from "@pi-desktop/shared";
+import type {
+  WechatIssue,
+  WechatIssueCounts,
+  WechatMessageSearchHit,
+} from "@pi-desktop/shared";
 import { normalizeWechatIssueSettings } from "@pi-desktop/shared";
 import {
   MESSAGE_MAX_LIMIT,
@@ -87,6 +93,7 @@ import { useWechatConversations } from "./use-wechat-conversations";
 import { IssuesPanel } from "../issues/IssuesPanel";
 import type { IssuesScope } from "../issues/IssuesPanel";
 import { useWechatIssues } from "../issues/use-wechat-issues";
+import type { WechatIssuesState } from "../issues/use-wechat-issues";
 import { useAppStore } from "../../../stores/app-store";
 import type { WechatDataApi } from "../wechat-data-api";
 
@@ -127,6 +134,32 @@ export function deriveIssueCounts(
     counts[issue.sessionId] = (counts[issue.sessionId] ?? 0) + 1;
   }
   return counts;
+}
+
+/**
+ * The rail's open-issue badge mirrors the issues panel: a disabled engine
+ * shows the settings explanation instead of tabs, so a stale stored count
+ * must not advertise issues the panel cannot present.
+ */
+export function deriveRailIssueCount(
+  engineEnabled: boolean,
+  counts: WechatIssueCounts | null,
+): number {
+  if (!engineEnabled) return 0;
+  return counts?.open ?? 0;
+}
+
+/**
+ * Whether the stored watch flag is known yet. The thread head's toggle is
+ * withheld while the first refresh is unresolved and no watch rows are
+ * retained, so it never offers "Watch this conversation" for a conversation
+ * that is already watched; once any answer lands (even an empty watch list)
+ * an absent row genuinely means unwatched.
+ */
+export function deriveWatchToggleAvailable(
+  state: Pick<WechatIssuesState, "loading" | "sessions">,
+): boolean {
+  return !state.loading || state.sessions.length > 0;
 }
 
 export type ConversationsWorkbenchViewProps = {
@@ -310,6 +343,16 @@ export function ConversationsWorkbench({
       (row) => row.sessionId === activeWechat.id && row.watched,
     );
   const issueCounts = deriveIssueCounts(issuesState.issues);
+  // The rail badge counts only what the panel can present: a disabled engine
+  // shows its settings explanation, never a stored count. The thread toggle
+  // waits for the first watch answer, so it never offers to watch a
+  // conversation whose stored flag is still unknown.
+  const railIssueCount = deriveRailIssueCount(engineEnabled, issuesState.counts);
+  const watchFromThread = deriveWatchToggleAvailable(issuesState)
+    ? (sessionId: string, sessionTitle: string, nextWatched: boolean) => {
+        void issues.setWatch(sessionId, sessionTitle, nextWatched);
+      }
+    : undefined;
   const issuesScope: IssuesScope =
     activeWechat === null
       ? { kind: "all" }
@@ -363,14 +406,12 @@ export function ConversationsWorkbench({
       onClearFocus={() => void clearMessageFocus()}
       issueCounts={issueCounts}
       watched={watched}
-      onSetWatch={(sessionId, sessionTitle, nextWatched) =>
-        void issues.setWatch(sessionId, sessionTitle, nextWatched)
-      }
+      onSetWatch={watchFromThread}
       assistant={
         <WorkbenchSidePanelView
           open={sidePanelOpen}
           mode={sideMode}
-          issueCount={issuesState.counts?.open ?? 0}
+          issueCount={railIssueCount}
           onToggle={toggleSidePanel}
           onModeChange={setSideMode}
           assistant={

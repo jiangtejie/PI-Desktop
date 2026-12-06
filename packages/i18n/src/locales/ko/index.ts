@@ -186,6 +186,7 @@ export const ko = {
       },
       analyze: "지금 분석",
       analyzing: "분석 중…",
+      loading: "할 일을 불러오는 중…",
       watch: "이 대화 주시",
       unwatch: "주시 해제",
       emptyNotWatchedTitle: "아직 주시하지 않음",

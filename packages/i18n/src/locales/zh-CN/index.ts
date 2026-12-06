@@ -186,6 +186,7 @@ export const zhCN = {
       },
       analyze: "立即分析",
       analyzing: "正在分析…",
+      loading: "正在加载待办…",
       watch: "关注本群",
       unwatch: "取消关注",
       emptyNotWatchedTitle: "尚未关注本群",

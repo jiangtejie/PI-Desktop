@@ -149,7 +149,7 @@ async function withWorkbenchModules(run) {
     optimizeDeps: { noDiscovery: true, include: [] },
   });
   try {
-    const { ConversationsWorkbench, ConversationsWorkbenchView, deriveCanLoadOlder, deriveIssueCounts } =
+    const { ConversationsWorkbench, ConversationsWorkbenchView, deriveCanLoadOlder, deriveIssueCounts, deriveRailIssueCount, deriveWatchToggleAvailable } =
       await server.ssrLoadModule(
         "/src/features/wechat/conversations/ConversationsWorkbench.tsx",
       );
@@ -175,6 +175,8 @@ async function withWorkbenchModules(run) {
       ConversationsWorkbenchView,
       deriveCanLoadOlder,
       deriveIssueCounts,
+      deriveRailIssueCount,
+      deriveWatchToggleAvailable,
       conversationsConnectionKey,
       WechatCoverageNotice,
     });
@@ -953,8 +955,13 @@ test("the container hands the side panel the connection identity and the active 
   );
   assert.match(
     source,
-    /issueCount=\{issuesState\.counts\?\.open \?\? 0\}/,
-    "the rail badge counts the stored open issues",
+    /const railIssueCount = deriveRailIssueCount\(engineEnabled, issuesState\.counts\);/,
+    "the rail count is derived through the exported boundary helper",
+  );
+  assert.match(
+    source,
+    /issueCount=\{railIssueCount\}/,
+    "the rail badge reads the engine-gated count",
   );
 });
 
@@ -1024,8 +1031,45 @@ test("the container mounts the issue hook, derives open counts, and wires the pa
   );
   assert.match(
     source,
-    /watched=\{watched\}[\s\S]*?onSetWatch=\{\(sessionId, sessionTitle, nextWatched\) =>\s*void issues\.setWatch\(sessionId, sessionTitle, nextWatched\)\s*\}/,
-    "the thread head's toggle forwards through the container to the hook",
+    /<ConversationsWorkbenchView[\s\S]*?issueCounts=\{issueCounts\}[\s\S]*?watched=\{watched\}[\s\S]*?onSetWatch=\{watchFromThread\}/,
+    "the thread head's toggle reads the derived availability and forwards through the container",
+  );
+  assert.match(
+    source,
+    /const watchFromThread = deriveWatchToggleAvailable\(issuesState\)/,
+    "the toggle's availability is derived through the exported boundary helper",
+  );
+});
+
+test("the rail count and the thread toggle respect the engine switch and the first watch answer", async () => {
+  // Both gates are pure derivations, so they run as a grid instead of a text
+  // pin: a disabled engine counts nothing (the panel shows its settings
+  // explanation, so a stale count would advertise hidden issues), and the
+  // toggle stays hidden while the first watch answer is unresolved.
+  await withWorkbenchModules(
+    ({ deriveRailIssueCount, deriveWatchToggleAvailable }) => {
+      const counts = { open: 3, done: 1, stalled: 0, archived: 0 };
+      assert.equal(deriveRailIssueCount(true, counts), 3, "an enabled engine counts its open issues");
+      assert.equal(deriveRailIssueCount(true, null), 0, "an unresolved count is zero");
+      assert.equal(deriveRailIssueCount(false, counts), 0, "a disabled engine hides the badge");
+      assert.equal(deriveRailIssueCount(false, null), 0);
+
+      assert.equal(
+        deriveWatchToggleAvailable({ loading: true, sessions: [] }),
+        false,
+        "the first refresh with nothing retained withholds the toggle",
+      );
+      assert.equal(
+        deriveWatchToggleAvailable({ loading: true, sessions: [{ sessionId: "s1", watched: true }] }),
+        true,
+        "retained watch rows mean the flag is known even while a refresh runs",
+      );
+      assert.equal(
+        deriveWatchToggleAvailable({ loading: false, sessions: [] }),
+        true,
+        "an answered empty watch list genuinely means unwatched",
+      );
+    },
   );
 });
 
@@ -1048,7 +1092,7 @@ test("the view threads the issue props to the session column and the thread", as
       html.match(/<section class="conversation-list"[\s\S]*?<\/section>/)?.[0] ?? "";
     assert.match(
       list,
-      /class="conversation-row-issue-count" aria-label="3 open issue\(s\)">3</,
+      /class="conversation-row-issue-count"><span class="conversation-issue-label">3 open issue\(s\)<\/span><span aria-hidden="true">3<\/span></,
       "the active row carries its open-issue count",
     );
     assert.match(html, /<button[^>]*>Stop watching<\/button>/, "the thread head shows the watched state");

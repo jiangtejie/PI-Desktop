@@ -186,6 +186,7 @@ export const zhTW = {
       },
       analyze: "立即分析",
       analyzing: "正在分析…",
+      loading: "正在載入待辦…",
       watch: "關注本群",
       unwatch: "取消關注",
       emptyNotWatchedTitle: "尚未關注本群",
