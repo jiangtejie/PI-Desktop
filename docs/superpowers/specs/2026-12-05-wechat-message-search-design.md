@@ -1,6 +1,6 @@
 # Conversations Message-Content Search (D3) Design
 
-- Status: Implemented (D3)
+- Status: Implemented (D3; match highlighting added 2026-12-06)
 - Date: 2026-12-05
 - Related: [Session search](2026-12-05-wechat-session-search-design.md), [P1-B shell design](2026-12-05-wechat-p1b-private-domain-shell-design.md)
 
@@ -30,11 +30,14 @@ In scope:
    section (session title, sender, snippet, time); selecting a hit opens
    that session. No jump-to-message.
 5. i18n and focused tests.
+6. Match highlighting added after D3: while a query is active, the
+   session title, message-hit session title, sender, and snippet mark
+   each literal, case-insensitive occurrence.
 
 Out of scope:
 
 - FTS/LIKE fallback when the index is absent (the UI shows a hint).
-- Snippets with highlighting, jump-to-message, message search model tool.
+- Jump-to-message, message search model tool.
 - Contact/Moments search; any write path.
 
 ## Contract
@@ -99,6 +102,19 @@ UI:
 - The search input, debounce, clearing, active-thread preservation, and
   query-aware retry remain as shipped in D2.
 
+Match highlighting (2026-12-06 polish):
+
+- `highlightSegments(text, query)` trims the query and treats it as
+  literal text: regex metacharacters are escaped, matching is
+  case-insensitive, and a query never becomes a live pattern. Occurrences
+  are non-overlapping and capped at 50 per text; segments always
+  reconstruct the original string.
+- `HighlightedText` renders only React text nodes, wrapping each match in
+  `<mark class="conversation-search-mark">`. A blank query marks nothing,
+  and a title or snippet can never inject markup.
+- The session rows, message-hit titles, senders, and snippets all use the
+  same highlighter. No copy or catalog change is needed.
+
 ## Testing
 
 - Service: mapping (raw id/title/snippet/ms time), limit/empty query,
@@ -108,5 +124,8 @@ UI:
   both, clear/load clears, session error independence, dispose.
 - SSR list: message rows/section, index hint, no-match only when both
   empty, retained hits while loading, select wiring.
+- Highlighter: literal/case-insensitive matching, metacharacter escape,
+  non-overlap, the 50-match cap, segment reconstruction, and SSR escaping
+  of titles/snippets that contain markup.
 - i18n parity; docs.
 - No full Windows suite, no `verify:ui:*`, no real-account UI run.

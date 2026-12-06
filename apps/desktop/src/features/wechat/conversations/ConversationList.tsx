@@ -8,6 +8,7 @@ import { Badge, Button, Input } from "../../../components/ui";
 import { IconRefresh } from "../../../components/icons";
 import { WechatActionErrorNotice } from "../WechatActionErrorNotice";
 import { wechatErrorCopyKey } from "../wechat-api";
+import { HighlightedText } from "./conversation-highlight";
 import { wechatTimeLabel } from "./wechat-time";
 
 /**
@@ -138,7 +139,9 @@ export function ConversationList({
           aria-current={active ? "true" : undefined}
           onClick={() => onSelect(session.id)}
         >
-          <span className="conversation-row-title">{session.title}</span>
+          <span className="conversation-row-title">
+            <HighlightedText text={session.title} query={query} />
+          </span>
           <span className="conversation-row-meta">
             <Badge>{t(KIND_LABEL_KEYS[session.kind])}</Badge>
             {session.unread > 0 ? (
@@ -252,7 +255,7 @@ export function ConversationList({
                         >
                           <span className="conversation-message-hit-head">
                             <span className="conversation-message-hit-title">
-                              {hit.sessionTitle}
+                              <HighlightedText text={hit.sessionTitle} query={query} />
                             </span>
                             <time
                               className="conversation-message-hit-time"
@@ -266,10 +269,10 @@ export function ConversationList({
                             </time>
                           </span>
                           <span className="conversation-message-hit-sender">
-                            {hit.sender}
+                            <HighlightedText text={hit.sender} query={query} />
                           </span>
                           <span className="conversation-message-hit-snippet">
-                            {hit.snippet}
+                            <HighlightedText text={hit.snippet} query={query} />
                           </span>
                         </button>
                       </li>
