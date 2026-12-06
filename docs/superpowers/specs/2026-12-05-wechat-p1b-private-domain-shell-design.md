@@ -228,11 +228,16 @@ and diagnostics.
   Image and voice rows preview per §8.1, video rows play through §8.2,
   and file rows keep the pending placeholder.
 - Keep message content read-only; no composer into WeChat.
-- Load one bounded latest-message page per selected conversation.
-  Loading older messages on demand and preserving scroll position when
-  switching conversations follow in a later slice: the vendored reader
-  exposes only a latest-N query, and correct multi-database cursor
-  paging needs a service-level contract of its own.
+- The thread opens on a bounded latest-message page of 100 and can
+  grow that same latest window to 500 in 100-message steps through an
+  explicit "Load older messages" action, which retains the rows and the
+  reading position and isolates an older-read failure on its own Retry
+  notice. Session switches and full loads reset the window to 100, and
+  the typed `messages.list` cap is 500 while the model-facing
+  `wechat_get_messages` tool keeps its 50-message cap. The vendored
+  reader still exposes only a latest-N query, so messages beyond 500,
+  true multi-database cursor paging, and jump-to-message follow in a
+  later slice with a service-level contract of their own.
 - Show coverage/partial-key banners without exposing keys.
 - Media rows call `wechatMediaGet` only after their message list has
   populated the service's media descriptors.
@@ -469,3 +474,9 @@ adds a new Electron protocol and a data-service method.
   marks P1-B-5 complete; no real-account playback E2E has run, and
   transcoding, network fetching, posters, and token refresh stay out of
   scope.
+- 2026-12-06: Message-paging alignment. Section 6.3 now records the
+  shipped bounded window growth: the thread grows its latest window
+  from 100 to 500 in 100-message steps with retained rows and reading
+  position, an isolated older-read failure with Retry, and a reset on
+  session switch or full load. Cursor paging beyond 500 and
+  jump-to-message remain later work.
