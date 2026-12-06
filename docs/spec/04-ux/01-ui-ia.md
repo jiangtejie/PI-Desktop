@@ -8,8 +8,9 @@
 ## 1. Goal
 
 A clear, restrained, developer-first workbench: one window, one active
-destination, Conversations as the home surface, tools and permissions inline.
-The PI Assistant, Scheduled, and Extensions destinations are secondary: they
+destination, Conversations as the default home surface, tools and permissions
+inline. The PI Assistant is a first-class rail entry so the product home
+cannot hide the agent workspace; Scheduled and Extensions remain secondary and
 are reached from the product rail's More menu.
 
 ## 2. Shell regions
@@ -190,19 +191,23 @@ are reached from the product rail's More menu.
 
 ### 3.1 Conversations (default) and chat home
 
-The app opens on the Conversations product page inside the private-domain
-shell: a 72px navigation rail lists Conversations, Monitor, Customers, and
-Data, with More and Settings in its footer. Product pages render with that
-rail and never mount the PI session sidebar; the legacy session sidebar is the
-navigation of the PI routes. More is the secondary destination menu:
-Assistant (the chat home described below), Scheduled, and Plugins, plus
-Settings, which opens the same modal as the sidebar footer. Activating a
+The app's default home is the Conversations product page inside the
+private-domain shell: a 72px navigation rail lists Conversations, Monitor,
+Customers, and Data, with Assistant, More, and Settings in its footer.
+Product pages render
+with that rail and never mount the PI session sidebar; the legacy session
+sidebar is the navigation of the PI routes. More is the secondary destination
+menu: Scheduled and Plugins, plus Settings, which opens the same modal as the
+sidebar footer. The Assistant footer item opens the chat home described below;
+because the two shells are alternatives, activating it replaces this rail with
+the PI session sidebar. Activating a
 brand/return control — the product titlebar control, the conversation top
 bar's Conversations control, or the Scheduled/Extensions titlebar band —
 returns to Conversations. The rail starts below the macOS traffic-light band,
 so its brand lockup never sits under the native window buttons.
 
-The chat home below is the Assistant destination, reached from More.
+The chat home below is the Assistant destination, reached from the rail's
+Assistant item.
 
 - Empty state: a restrained hero title ("What can I help you build?" — an open
   project turns its name into a dotted-underline
@@ -536,13 +541,20 @@ data connection:
 
 ## 5. Navigation model
 
+- Launch lands on Conversations when no valid shell preference is stored.
+  After the user has opened the Assistant, a later launch reopens that shell
+  instead (renderer-local `pi.desktop.lastShell.v1` memory); it never restores
+  a transcript, and Scheduled, Extensions, and plugin routes are never a
+  landing shell. An absent, unknown, or corrupt stored value falls back to
+  Conversations.
 - `page` state: `conversations | monitor | customers | data | chat |
   scheduled | plugins | pluginView`; `conversations` is the default product
   page, Monitor and Data remain its placeholder destinations, and Customers
   renders the connected account's read-only, searchable contact directory.
-  `chat` is the Assistant route reached from More, and `pluginView` is a
-  sidebar plugin page; none of them is an operating mode. Settings is a modal
-  dialog (`settingsOpen`), not a page; it records no history. The product
+  `chat` is the Assistant route reached from the rail's Assistant item, and
+  `pluginView` is a sidebar plugin page; none of them is an operating mode.
+  Settings is a modal dialog (`settingsOpen`), not a page; it records no
+  history. The product
   pages and the PI routes are alternatives: the product rail and the session
   sidebar are never mounted together. The project archive is the `projects`
   settings tab rather than a standalone page.

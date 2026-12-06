@@ -63,6 +63,8 @@ test("renders the four product destinations in order", async () => {
     assert.match(html, /aria-label="Customers"/);
     assert.match(html, /aria-label="Data"/);
     assert.match(html, /Private-Domain Assistant/);
+    assert.match(html, /aria-label="Assistant"/);
+    assert.match(html, /data-nav="assistant"/);
     assert.match(html, /aria-label="More"/);
     assert.match(html, /aria-haspopup="menu"/);
     assert.match(html, /aria-expanded="false"/);
@@ -94,7 +96,8 @@ test("marks only the current product page as the rail's active destination", asy
     assert.doesNotMatch(products, /data-nav="data"[^>]*aria-current/);
 
     // Routes outside the four products (chat, plugins, plugin views) keep
-    // every destination unmarked.
+    // every destination unmarked. The Assistant entry is a shell switch, not
+    // a current destination on this rail.
     const elsewhere = render({ page: "chat", ...handlers });
     assert.doesNotMatch(elsewhere, /aria-current="page"/);
     assert.doesNotMatch(elsewhere, /class="active"/);

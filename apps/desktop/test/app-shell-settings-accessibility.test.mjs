@@ -54,6 +54,12 @@ test("WeChat and Conversation destinations use different glyphs", () => {
   assert.match(settingsPage, /wechat: <IconSmartphone size=\{14\} \/>/);
 });
 
+test("the shell remembers the last shell only after bootstrap", () => {
+  assert.match(appShell, /const lastShell = lastShellForPage\(page\);/);
+  assert.match(appShell, /if \(!ready \|\| lastShell === null\) return;/);
+  assert.match(appShell, /writeLastShell\(lastShell\)/);
+});
+
 test("chat code loads inside the existing route boundary and stays mounted under Settings", () => {
   assert.match(
     appShell,

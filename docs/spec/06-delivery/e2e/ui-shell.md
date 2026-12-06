@@ -3833,3 +3833,36 @@ PowerShell-launched fixture; activation must not restore the native outline.
   `apps/desktop/test/app-store-sidebar.test.mjs` and
   `apps/desktop/test/project-create-dialog.test.mjs`; full UI scenario remains
   Draft and is run only when explicitly requested in a capable environment.
+
+## E2E-NAV-ASSISTANT-RAIL-LAST-SHELL: Assistant rail entry and remembered shell
+
+- **Preconditions**: Renderer storage is empty for the first launch. A usable
+  local service is not required for the rail assertions.
+- **Steps**:
+  1. Launch with empty renderer storage. Confirm the product rail lists
+     Conversations, Monitor, Customers, and Data above Assistant, More, and
+     Settings.
+  2. Activate Assistant in the rail footer. Confirm the product rail is
+     replaced by the PI session sidebar and the Assistant route opens its
+     empty home (no transcript is restored). The Assistant entry is a shell
+     switch, so no rail row remains current.
+  3. Relaunch. Confirm the Assistant shell reopens at its empty home, not a
+     prior transcript.
+  4. Activate Conversations from the Assistant topbar. Relaunch. Confirm the
+     product home reopens.
+  5. Open More and move through Scheduled, Plugins, and Settings with
+     ArrowDown, ArrowUp, Home, and End; confirm focus wraps and Escape returns
+     focus to the More trigger.
+- **Expected**: With empty storage, the first launch lands on Conversations.
+  Later launches reopen only the shell the user last used; Scheduled,
+  Extensions, and plugin routes never become the landing shell. Assistant is
+  reachable in one click
+  from the default product page and is never a More item. A live plan still
+  takes precedence and opens its owning session.
+- **Specs linked**: `04-ux/01-ui-ia.md` §§3.1 and 5,
+  `04-ux/09-interaction-patterns.md`.
+- **Automation**: `last-shell.test.mjs`, `more-menu-keys.test.mjs`,
+  `bootstrap-landing-page.test.mjs`, `private-domain-nav.test.mjs`, and
+  `private-domain-app-shell.test.mjs`.
+- **Status**: Draft; the source and store checks run in CI, while the relaunch
+  UI walk remains a manual/E2E scenario.

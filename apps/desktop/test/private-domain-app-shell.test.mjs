@@ -40,6 +40,10 @@ const moreMenu = await readFile(
   new URL("../src/features/wechat/shell/MoreMenu.tsx", import.meta.url),
   "utf8",
 );
+const privateDomainNav = await readFile(
+  new URL("../src/features/wechat/shell/PrivateDomainNav.tsx", import.meta.url),
+  "utf8",
+);
 
 // The titlebar renders the real BrandLogo, which reads the theme off the
 // document during render. Server rendering runs no effects: what these tests
@@ -212,7 +216,7 @@ test("the product titlebar shows the page label with a branded return", async ()
   });
 });
 
-test("More lists the PI destinations and Settings in one menu", async () => {
+test("More lists the secondary PI destinations and Settings", async () => {
   await withShell(({ render, MoreMenu }) => {
     const html = render(MoreMenu, {
       onNavigate: noop,
@@ -224,18 +228,25 @@ test("More lists the PI destinations and Settings in one menu", async () => {
     const items = [...html.matchAll(/role="menuitem"[^>]*>([^<]+)</g)].map(
       (match) => match[1],
     );
-    assert.deepEqual(items, ["Assistant", "Scheduled", "Plugins", "Settings"]);
+    assert.deepEqual(items, ["Scheduled", "Plugins", "Settings"]);
     // Stable automation hooks for the destinations behind More, so E2E probes
     // never have to match localized labels.
-    for (const hook of [
-      "more-assistant",
-      "more-scheduled",
-      "more-plugins",
-      "more-settings",
-    ]) {
+    for (const hook of ["more-scheduled", "more-plugins", "more-settings"]) {
       assert.match(html, new RegExp(`data-nav="${hook}"`));
     }
+    assert.doesNotMatch(html, /more-assistant/);
   });
+});
+
+test("the Assistant is a rail destination, not a More item", () => {
+  assert.match(privateDomainNav, /data-nav="assistant"/);
+  assert.match(
+    privateDomainNav,
+    /onClick=\{\(\) => onNavigate\("chat"\)\}/,
+    "the rail item opens the PI Assistant shell",
+  );
+  assert.doesNotMatch(moreMenu, /more-assistant/);
+  assert.doesNotMatch(moreMenu, /privateDomain\.more\.assistant/);
 });
 
 test("More returns keyboard focus to its rail trigger on Escape and selection", () => {
@@ -253,6 +264,8 @@ test("More returns keyboard focus to its rail trigger on Escape and selection", 
     moreMenu,
     /const go = \(page: AppState\["page"\]\) => \{\s*onNavigate\(page\);\s*onClose\(\);\s*returnFocusToTrigger\(\);/,
   );
+  // role="menu" also owns arrow-key roving between its menuitem buttons.
+  assert.match(moreMenu, /nextMenuItemIndex\(/);
   // A pointer dismissal must not steal focus from what the pointer landed on.
   const pointerDismiss = moreMenu.match(
     /const onPointerDown = \(event: PointerEvent\) => \{[\s\S]*?\n    \};/,

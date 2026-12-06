@@ -27,6 +27,7 @@ import { cx, TooltipButton } from "../../components/ui";
 import { WindowControls } from "../../components/WindowControls";
 import { useCopyTex } from "../../hooks/use-copy-tex";
 import { api } from "../../lib/api";
+import { lastShellForPage, writeLastShell } from "../../lib/last-shell";
 import { isPrivateDomainPage } from "../../lib/private-domain-pages";
 import { workPanelLayout } from "../../lib/work-panel-resize";
 import { useAppStore } from "../../stores/app-store";
@@ -124,6 +125,16 @@ export function AppShell() {
   // Product pages own the rail and the PI routes own the session sidebar; the
   // two navigation surfaces are alternatives, never mounted together.
   const productPage = isPrivateDomainPage(page);
+  // Remember which shell the user last used, so the next launch can reopen
+  // the Assistant instead of always dropping a returning agent user back on
+  // the product home. This writes only after bootstrap has chosen the landing
+  // page, never during the boot frame itself.
+  const lastShell = lastShellForPage(page);
+
+  useEffect(() => {
+    if (!ready || lastShell === null) return;
+    writeLastShell(lastShell);
+  }, [ready, lastShell]);
 
   useEffect(() => {
     // The More popover belongs to the product page that opened it.

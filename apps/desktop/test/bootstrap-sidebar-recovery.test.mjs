@@ -51,6 +51,8 @@ test("bootstrap recovers registered project tabs when Chromium state is missing"
     saveSidebarPreferences: sidebar.saveSidebarPreferences,
     preferencesFromState: value => value, rememberProject: () => {},
     switchWorkPanelSession: () => ({}), clearSessionPanes: () => ({}),
+    // This harness covers sidebar restoration, not the landing shell.
+    readLastShell: () => null,
     DEFAULT_PRIVATE_DOMAIN_PAGE,
   };
   const run = new Function(...Object.keys(bindings), code)(...Object.values(bindings));

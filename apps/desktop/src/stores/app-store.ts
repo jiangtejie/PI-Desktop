@@ -33,6 +33,7 @@ import {
   latestPlanProposal,
 } from "../lib/plan-mode-state";
 import { settleBootstrapRequests } from "../lib/bootstrap-result";
+import { readLastShell } from "../lib/last-shell";
 import { DEFAULT_PRIVATE_DOMAIN_PAGE } from "../lib/private-domain-pages";
 import {
   createSessionRuntime,
@@ -418,27 +419,30 @@ export const useAppStore = create<AppState>((set, get) => {
           branch: currentWorkspace.branch,
         });
       }
-      // App startup opens the Conversations home instead of restoring a prior
+      // App startup opens the unpersisted home instead of restoring a prior
       // transcript as the first paint. A live host plan is the exception: its
       // owning session must be visible so approval can be restored after a
-      // renderer reload.
+      // renderer reload. First launch lands on the product home; a returning
+      // user reopens the shell they left (Conversations or Assistant).
       const livePlanSessionId = activePendingPlans[0]?.sessionId;
       if (livePlanSessionId) {
         await get().selectSession(livePlanSessionId);
       } else {
-        // App startup lands on the unpersisted home. Explicit New Task
-        // actions use the durable empty-session slot below, but launch itself
-        // must not create a history row merely because the app was opened.
+        const landingPage: AppState["page"] =
+          readLastShell() === "chat" ? "chat" : DEFAULT_PRIVATE_DOMAIN_PAGE;
+        // Explicit New Task actions use the durable empty-session slot below,
+        // but launch itself must not create a history row merely because the
+        // app was opened.
         set((s) => {
           const stack = s.navStack.slice(0, s.navIndex + 1);
-          const nextStack = [...stack, { page: DEFAULT_PRIVATE_DOMAIN_PAGE }].slice(-50);
+          const nextStack = [...stack, { page: landingPage }].slice(-50);
           return {
             ...switchWorkPanelSession(s, undefined),
             ...clearSessionPanes(),
             activeSessionId: undefined,
             draftConfiguration: null,
             messages: [],
-            page: DEFAULT_PRIVATE_DOMAIN_PAGE,
+            page: landingPage,
             navStack: nextStack,
             navIndex: nextStack.length - 1,
             isRunning: false,

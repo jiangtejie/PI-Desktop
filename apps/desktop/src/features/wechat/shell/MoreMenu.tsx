@@ -1,7 +1,9 @@
 import { useEffect, useRef } from "react";
+import type { KeyboardEvent as ReactKeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "../../../components/ui";
 import type { AppState } from "../../../stores/app-state";
+import { nextMenuItemIndex } from "./more-menu-keys";
 
 /**
  * The popover's anchor is the rail's More trigger. The rail only exists while
@@ -65,22 +67,25 @@ export function MoreMenu({
     returnFocusToTrigger();
   };
 
+  const onMenuKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+    const items = [
+      ...(menuRef.current?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]') ?? []),
+    ];
+    const current = items.indexOf(document.activeElement as HTMLButtonElement);
+    const next = nextMenuItemIndex(current, items.length, event.key);
+    if (next === null) return;
+    event.preventDefault();
+    items[next]?.focus();
+  };
+
   return (
     <div
       ref={menuRef}
       className="private-domain-more-menu"
       role="menu"
       aria-label={t("privateDomain.nav.more")}
+      onKeyDown={onMenuKeyDown}
     >
-      <Button
-        variant="ghost"
-        size="sm"
-        role="menuitem"
-        data-nav="more-assistant"
-        onClick={() => go("chat")}
-      >
-        {t("privateDomain.more.assistant")}
-      </Button>
       <Button
         variant="ghost"
         size="sm"
