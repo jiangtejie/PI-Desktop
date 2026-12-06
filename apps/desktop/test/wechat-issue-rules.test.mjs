@@ -12,7 +12,10 @@ async function withModules(run) {
     const segments = await server.ssrLoadModule("/electron/main/runtime/wechat-issue-engine/segments.ts");
     const similarity = await server.ssrLoadModule("/electron/main/runtime/wechat-issue-engine/similarity.ts");
     const settle = await server.ssrLoadModule("/electron/main/runtime/wechat-issue-engine/settle.ts");
-    return await run({ ...segments, ...similarity, ...settle });
+    const extract = await server.ssrLoadModule("/electron/main/runtime/wechat-issue-engine/extract.ts");
+    const prompt = await server.ssrLoadModule("/electron/main/runtime/wechat-issue-engine/prompt.ts");
+    const rules = await server.ssrLoadModule("/electron/main/runtime/wechat-issue-engine/rules.ts");
+    return await run({ ...segments, ...similarity, ...settle, ...extract, ...prompt, ...rules });
   } finally {
     await server.close();
   }
@@ -65,5 +68,120 @@ test("title similarity merges near duplicates only", async () => {
   await withModules(({ titleSimilarity }) => {
     assert.ok(titleSimilarity("尺码表发我一下", "帮我发一下尺码表") >= 0.4);
     assert.ok(titleSimilarity("尺码表发我一下", "退款进度到哪了") < 0.2);
+  });
+});
+
+test("malformed model output is discarded, never half-applied", async () => {
+  await withModules(({ parseExtractionOutput }) => {
+    assert.equal(parseExtractionOutput("not json"), null);
+    assert.equal(parseExtractionOutput(JSON.stringify({ issues: [{ type: "unknown" }] })), null);
+    const batch = [msg("a", "Li", false, T0, "有尺码表吗")];
+    const ok = parseExtractionOutput(JSON.stringify({
+      issues: [{ type: "inquiry", title: "要尺码表", summary: "客户询问尺码表", customers: ["Li"], anchorMessageId: "a", evidenceMessageIds: ["a"] }],
+      sameAs: [],
+    }), batch);
+    assert.equal(ok.issues.length, 1);
+  });
+});
+
+test("the parser validates every issue, normalizes it, and keeps only in-batch evidence", async () => {
+  await withModules(({ parseExtractionOutput }) => {
+    const batch = [msg("a", "Li", false, T0, "有尺码表吗"), msg("b", "Li", false, T0 + 60_000, "麻烦发我")];
+    const wrap = (issue, sameAs = []) => JSON.stringify({ issues: [issue], sameAs });
+    const good = { type: "inquiry", title: "要尺码表", summary: "客户询问尺码表", customers: ["Li"], severity: "high", anchorMessageId: "a", evidenceMessageIds: ["a"] };
+
+    assert.equal(parseExtractionOutput(JSON.stringify({ issues: "x" })), null);
+    assert.equal(parseExtractionOutput(JSON.stringify({ issues: [null] }), batch), null);
+    assert.equal(parseExtractionOutput(wrap({ ...good, type: "urgent" }), batch), null);
+    assert.equal(parseExtractionOutput(wrap({ ...good, title: "" }), batch), null);
+    assert.equal(parseExtractionOutput(wrap({ ...good, title: "t".repeat(121) }), batch), null);
+    assert.equal(parseExtractionOutput(wrap({ ...good, summary: "s".repeat(401) }), batch), null);
+    assert.equal(parseExtractionOutput(wrap({ ...good, anchorMessageId: "not-in-batch" }), batch), null);
+
+    const parsed = parseExtractionOutput(wrap(
+      { ...good, customers: ["Li", 42, "Wang"], severity: "urgent", evidenceMessageIds: ["a", "not-in-batch", 7, "b"] },
+      [{ index: 0, existingIssueId: "i1" }, { index: "x", existingIssueId: "i2" }, "junk"],
+    ), batch);
+    assert.deepEqual(parsed.issues[0].evidenceMessageIds, ["a", "b"]);
+    assert.deepEqual(parsed.issues[0].customers, ["Li", "Wang"]);
+    assert.equal(parsed.issues[0].severity, "normal");
+    assert.equal(parsed.issues[0].doubt, false);
+    assert.deepEqual(parsed.sameAs, [{ index: 0, existingIssueId: "i1" }]);
+
+    const low = parseExtractionOutput(wrap({ ...good, severity: "low" }), batch);
+    assert.equal(low.issues[0].severity, "low");
+
+    const unbatched = parseExtractionOutput(wrap({ ...good, anchorMessageId: "elsewhere", evidenceMessageIds: ["elsewhere", 3] }));
+    assert.deepEqual(unbatched.issues[0].evidenceMessageIds, ["elsewhere"]);
+  });
+});
+
+test("merge reuses an existing issue when the model points at it", async () => {
+  await withModules(({ mergeExtraction }) => {
+    const open = [{ id: "i1", sessionId: "s1", type: "inquiry", title: "要尺码表" }];
+    const batch = [msg("a", "Li", false, T0, "有尺码表吗")];
+    const output = { issues: [{ type: "inquiry", title: "要尺码表", summary: "s", customers: ["Li"], anchorMessageId: "a", evidenceMessageIds: ["a"] }], sameAs: [{ index: 0, existingIssueId: "i1" }] };
+    const merged = mergeExtraction({ output, openIssues: open });
+    assert.equal(merged.create.length, 0);
+    assert.equal(merged.merge[0].issueId, "i1");
+  });
+});
+
+test("merge falls back from sameAs to title similarity to create", async () => {
+  await withModules(({ mergeExtraction }) => {
+    const open = [{ id: "i1", type: "inquiry", title: "尺码表发我一下", anchorMessageId: "a" }];
+    const draft = { type: "inquiry", title: "帮我发一下尺码表", summary: "s", customers: ["Li"], anchorMessageId: "b", evidenceMessageIds: ["b"], doubt: false };
+
+    const similar = mergeExtraction({ output: { issues: [draft], sameAs: [] }, openIssues: open });
+    assert.equal(similar.create.length, 0);
+    assert.equal(similar.merge[0].issueId, "i1");
+    assert.equal(similar.merge[0].draft.title, draft.title);
+
+    const differentType = mergeExtraction({ output: { issues: [{ ...draft, type: "price" }], sameAs: [] }, openIssues: open });
+    assert.equal(differentType.merge.length, 0);
+    assert.equal(differentType.create.length, 1);
+
+    const dangling = mergeExtraction({ output: { issues: [draft], sameAs: [{ index: 0, existingIssueId: "nope" }] }, openIssues: [] });
+    assert.equal(dangling.create.length, 1);
+    assert.equal(dangling.merge.length, 0);
+  });
+});
+
+test("the extraction prompt keeps the newest tail and appends open issues after the messages", async () => {
+  await withModules(({ buildExtractionPrompt }) => {
+    const messages = [msg("a", "Li", false, T0, "第一行很长很长很长"), msg("b", "Me", true, T0 + 1000, "第二行")];
+    const open = [{ id: "i1", type: "inquiry", title: "要尺码表", anchorMessageId: "a" }];
+    const prompt = buildExtractionPrompt({ messages, openIssues: open });
+    assert.ok(prompt.system.includes("strict JSON"));
+    assert.ok(prompt.user.includes("| Me (me) |"));
+    assert.ok(prompt.user.endsWith("i1 | inquiry | 要尺码表 | anchor: a"));
+
+    const bounded = buildExtractionPrompt({ messages, openIssues: [], maxChars: 20 });
+    assert.equal(bounded.user.length, 20);
+    assert.ok(bounded.user.endsWith("第二行"));
+    assert.ok(!bounded.user.includes("第一行"), "the oldest lines are dropped first");
+    assert.ok(!bounded.user.includes("Open issues:"));
+  });
+});
+
+test("the keyword fallback produces a doubt issue for a trailing customer ask", async () => {
+  await withModules(({ ruleExtraction }) => {
+    const drafts = ruleExtraction([msg("a", "Li", false, T0, "这个还有货吗？")]);
+    assert.equal(drafts.length, 1);
+    assert.equal(drafts[0].doubt, true);
+    assert.equal(drafts[0].type, "inquiry");
+  });
+});
+
+test("the keyword fallback only reads the last non-own message", async () => {
+  await withModules(({ ruleExtraction }) => {
+    assert.deepEqual(ruleExtraction([]), []);
+    assert.deepEqual(ruleExtraction([msg("a", "Li", false, T0, "今天天气不错")]), []);
+    const drafts = ruleExtraction([msg("a", "Li", false, T0, "有尺码表吗"), msg("b", "Me", true, T0 + 1000, "有货")]);
+    assert.equal(drafts.length, 1);
+    assert.equal(drafts[0].anchorMessageId, "a");
+    assert.equal(drafts[0].type, "inquiry");
+    assert.deepEqual(drafts[0].evidenceMessageIds, ["a"]);
+    assert.deepEqual(ruleExtraction([msg("a", "Li", false, T0, "有尺码表吗"), msg("b", "Li", false, T0 + 1000, "好的")]), []);
   });
 });
