@@ -66,8 +66,11 @@ are reached from the product rail's More menu.
   non-product routes keep their own always-visible return to Conversations:
   the conversation top bar carries a labelled Conversations control, and the
   Scheduled/Extensions titlebar band carries the brand return. Product pages
-  carry the same return in their titlebar. `Codex` remains only an external
-  import source or a design-reference term.
+  carry no second return: the product rail's Conversations destination is
+  always visible, so the product titlebar paints only the page label. The
+  chat-only work-panel toggle stays out of the product shell while it is
+  closed (an open panel keeps its close control). `Codex` remains only an
+  external import source or a design-reference term.
 - **Main pane**: exactly one destination at a time; destinations replace the
   pane (they are pages, not modals). Once Settings or Extensions is selected,
   bootstrap completion and background refreshes must not replace that
@@ -217,12 +220,15 @@ the last-activity time on the first line, the retained last-message preview
 (group rows prefix the last sender) and the unread count on the second; a row
 without a retained preview falls back to its kind label so it never reads as
 blank. The selected conversation on the right flows inside a sunken canvas
-with a whisper of brand light: its 48px header band carries the monogram,
+with a whisper of brand light: its 48px header band carries the
+conversation avatar (the account's local image, monogram fallback),
 title, and kind tag; the message list groups entries into time blocks (a gap
 of five minutes or more inserts a relative Today/Yesterday or absolute date
 divider); the sender line and moment appear once per sender run; own messages
 mirror to the right with a brand-tinted bubble; system notices center as one
-quiet pill; a voice message renders as a custom play/pause bubble whose
+quiet pill; a parsed official-account/link card renders as a title-over-body
+card whose body keeps its own line breaks (no flattened `[链接]` text and no
+CDATA); a voice message renders as a custom play/pause bubble whose
 deterministic waveform doubles as the seek bar, with a monospaced duration.
 The contact column's search field, the reading pane's title, and the assistant
 toggle share one 48px header band. The contact column's section heading is
@@ -233,19 +239,23 @@ brand-tinted wash plus a 1px brand hairline. Selecting a contact row reuses
 the same controller read as before; only the presentation changed.
 
 The reading pane's right side is a two-destination side panel: **Issues**
-(the default destination when the panel opens) and **Assistant**. Collapsed,
-it is an icon rail with one button per destination, and the Issues button
-carries the open-issue count as a badge; open, a tab strip names both
-destinations and shows the same count beside the Issues tab, and the body
-renders only the active destination. The Issues destination groups the
+(the default destination when the panel opens) and **Assistant**. The panel
+has no permanent collapsed rail: the reading pane's head carries one
+side-panel toggle (with the open conversation's open-issue count as a badge),
+and while no conversation is open the session column's head carries the
+all-scope issues entry. Open, a tab strip names both destinations and is the
+single switch between them; it shows the account's open-issue count beside
+the Issues tab, and the body renders only the active destination. The Issues
+destination groups the
 account's or the open conversation's issues into **Open / Done / Stalled**
 tabs (待办 / 已办 / 异常; stored `open` / `done` / `stalled`; archived issues
 leave all three tabs), each tab printing its own count, with the panel head
 fixed and carrying the analysis action in the conversation scope. The panel
 scopes to the open conversation and
 shows the account's issues across conversations when none is open; a card in
-the all scope names its conversation. The thread head carries the watch toggle
-(Watch this conversation / Stop watching) beside the kind chip once the stored
+the all scope names its conversation. The thread head carries the watch chip
+(star plus Watch this conversation / Stop watching, tinted while watched)
+beside the kind chip once the stored
 watch flag is known, and a contact row with open issues shows a quiet
 count in its trailing column without displacing the unread badge (the
 count derives from open issues alone; watch state does not gate it). An issue
@@ -256,10 +266,12 @@ evidence row focuses that message through the same centered, tinted,
 Back-to-latest path as a message-search hit. The panel explains the engine-off
 state with a pointer to Settings → WeChat → Smart issues, renders a loading
 state for its first unanswered refresh, and keeps scope-aware empty states: not
-watched (with Watch and Analyse now actions), watched but empty (with the last
+watched (with an Analyse now action; the head's watch chip is the single watch
+entry), watched but empty (with the last
 analysed moment and, when the automatic pass recorded a failure code, a muted
 "Last analysis failed (CODE)" line that leaves the alert for IPC failures),
-and neutral per-tab or global copy in the all scope.
+and neutral per-tab or global copy in the all scope. Empty states centre as
+one block in the panel column, with a bounded reading measure.
 
 - Empty state: a restrained hero title ("What can I help you build?" — an open
   project turns its name into a dotted-underline
@@ -602,7 +614,9 @@ data connection:
 - `page` state: `conversations | monitor | customers | data | chat |
   scheduled | plugins | pluginView`; `conversations` is the default product
   page, Monitor and Data remain its placeholder destinations, and Customers
-  renders the connected account's read-only, searchable contact directory.
+  renders the connected account's read-only, searchable contact directory
+  (a chatroom whose local rows carry no name shows a labeled fallback title
+  and keeps its full id in the meta line).
   `chat` is the Assistant route reached from the rail's Assistant item, and
   `pluginView` is a sidebar plugin page; none of them is an operating mode.
   Settings is a modal dialog (`settingsOpen`), not a page; it records no

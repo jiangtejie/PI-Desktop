@@ -38,13 +38,11 @@ async function renderView(props) {
   }
 }
 
-const base = { open: false, mode: "issues", issueCount: 2, assistant: null, issues: null, onToggle: () => undefined, onModeChange: () => undefined };
+const base = { open: false, mode: "issues", issueCount: 2, assistant: null, issues: null, onModeChange: () => undefined };
 
-test("the collapsed rail keeps both destinations", async () => {
+test("a closed panel renders nothing at all", async () => {
   const html = await renderView(base);
-  assert.match(html, /aria-label="Issues"/);
-  assert.match(html, /aria-label="Assistant"/);
-  assert.match(html, /workbench-side-rail-badge[^>]*>2/);
+  assert.equal(html, "", "the workbench head owns the destinations; no rail exists");
 });
 
 test("the open panel shows both tabs and the active mode content", async () => {
@@ -85,32 +83,22 @@ test("the open assistant tab shows only the assistant child", async () => {
   assert.match(html, /role="tabpanel"/, "the body is the tabs' panel");
 });
 
-test("an empty issue count drops the rail badge and the tab count", async () => {
-  const collapsed = await renderView({ ...base, issueCount: 0 });
-  assert.doesNotMatch(collapsed, /workbench-side-rail-badge/, "zero issues shows no badge");
+test("an empty issue count drops the tab count", async () => {
   const open = await renderView({ ...base, open: true, issueCount: 0 });
   assert.doesNotMatch(open, /workbench-side-tab-count/, "zero issues shows no tab count");
 });
 
-test("the collapse control lives beside the closed tablist, not inside it", async () => {
+test("the open panel carries no collapse control; the tabs are its only chrome", async () => {
   const html = await renderView({ ...base, open: true });
-  // Text order alone cannot prove the structure: the tablist must actually
-  // close before the collapse control starts, so the control can never be
-  // counted as a third tab or an extra child of the tab strip's list.
-  const tablistAt = html.indexOf('role="tablist"');
-  const tablistCloseAt = html.indexOf("</div>", tablistAt);
-  const collapseAt = html.indexOf("assistant-panel-collapse");
-  assert.ok(tablistAt !== -1, "the open panel has its tab strip");
-  assert.ok(collapseAt !== -1, "the collapse control renders");
-  assert.ok(tablistCloseAt !== -1, "the tablist closes");
-  assert.ok(
-    tablistCloseAt < collapseAt,
-    "the tablist closes before the collapse control begins",
+  assert.match(html, /role="tablist"/, "the open panel has its tab strip");
+  assert.doesNotMatch(
+    html,
+    /assistant-panel-collapse/,
+    "the head's side-panel toggle is the only open/close control",
   );
-  assert.match(html, /aria-label="Collapse assistant"/);
   assert.equal(
     (html.match(/role="tab"/g) ?? []).length,
     2,
-    "the collapse control is never a tab",
+    "the tab strip holds exactly the two destinations",
   );
 });

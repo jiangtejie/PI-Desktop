@@ -190,8 +190,9 @@ test("the configured surface renders the conversations workbench boundary", asyn
     // no bridge, no data, but the session-column and reading-pane boundary must
     // already hold where the P1-B-1 placeholder used to sit. The controller
     // starts in the list's loading state, so the first frame is the loading row
-    // instead of a flash of the empty account. The assistant rail is part of
-    // the same boundary: it starts collapsed beside the reading pane.
+    // instead of a flash of the empty account. The side panel starts closed and
+    // renders nothing; the session column's head carries the all-scope issues
+    // entry while no conversation is open.
     const html = render(ConversationsWorkbench, { connectionKey: "acct:1" });
     assert.match(html, /class="conversations-workbench"/);
     assert.match(html, /class="conversation-list"/);
@@ -199,7 +200,12 @@ test("the configured surface renders the conversations workbench boundary", asyn
     assert.match(html, /Loading conversations…/);
     assert.doesNotMatch(html, /No conversations yet/, "the first frame is not the empty state");
     assert.match(html, /Select a conversation/);
-    assert.match(html, /class="assistant-panel-rail"/, "the assistant rail mounts with the workbench");
+    assert.doesNotMatch(html, /assistant-panel-rail/, "no permanent side rail mounts");
+    assert.match(
+      html,
+      /class="conversation-list-issues-toggle"/,
+      "the session column head carries the all-scope issues entry",
+    );
     assert.doesNotMatch(html, /product-placeholder/, "no placeholder card replaces the workbench");
   });
 });

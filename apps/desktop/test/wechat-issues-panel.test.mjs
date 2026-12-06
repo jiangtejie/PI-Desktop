@@ -127,7 +127,6 @@ async function withPanelModules(run) {
           createElement(IssuesPanel, {
             engineEnabled: true,
             onAnalyze: () => undefined,
-            onSetWatch: () => undefined,
             onSetStatus: () => undefined,
             onJump: () => undefined,
             ...props,
@@ -140,12 +139,15 @@ async function withPanelModules(run) {
   }
 }
 
-test("an unwatched conversation explains and offers watch", async () => {
+test("an unwatched conversation explains watching and offers analyse", async () => {
   await withPanelModules(({ renderPanel }) => {
     const html = renderPanel({ scope: unwatchedScope, state: idleState });
     assert.match(html, /Not watched yet/);
     assert.match(html, /Watch this conversation to extract issues from new messages, or analyse it once now\./);
-    assert.match(html, /<button[^>]*>Watch this conversation<\/button>/);
+    // Watching is the reading pane head's chip; the panel keeps only the
+    // one-off analysis action, so the intent has a single entry point.
+    assert.doesNotMatch(html, /<button[^>]*>Watch this conversation<\/button>/);
+    assert.match(html, /<button[^>]*>Analyse now<\/button>/);
     // A failed watch write stays visible in this state, not only after the
     // conversation is watched.
     const failed = renderPanel({
@@ -483,11 +485,6 @@ test("actions and evidence jumps forward their intents", async () => {
     );
     assert.match(source, /onClick=\{\(\) => onSetStatus\(issue\.id, "done"\)\}/);
     assert.match(source, /onClick=\{\(\) => onJump\(issue, point\.messageId\)\}/);
-    assert.match(
-      source,
-      /onClick=\{\(\) => onSetWatch\(scope\.sessionId, scope\.sessionTitle, true\)\}/,
-      "the unwatched state forwards the watch intent for its own conversation",
-    );
     assert.match(
       source,
       /onClick=\{\(\) => onAnalyze\(scope\.sessionId, scope\.sessionTitle\)\}/,

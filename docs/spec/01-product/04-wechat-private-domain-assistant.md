@@ -679,8 +679,10 @@ Do not reuse:
   are trimmed to the newest 50 per issue). Rule-only settlement
   records follow-up, auto-closes after customer silence (72 h
   default), and stalls anchors older than 14 days; the model never
-  closes an issue. The right rail becomes a two-destination panel
-  (Issues default, Assistant); the issues destination groups Open /
+  closes an issue. The right side panel has no permanent rail: the
+  reading pane's head carries the Issues and Assistant toggles and the
+  session column's head carries the all-scope issues entry; the issues
+  destination groups Open /
   Done / Stalled issues with per-tab counts and offers Mark done,
   Reopen, Not an issue, and evidence jumps through the existing
   message-focus path, and a watched contact row with open issues
@@ -718,3 +720,58 @@ Do not reuse:
   contract. New copy is present in all nine locales; tests cover section
   ordering, selectable detail, avatar validation, and the new channel.
   No real-account contact-page walkthrough has run.
+- 2026-12-06: Conversations workbench interaction refinement. The
+  permanent 52px side-panel rail is gone: the panel starts closed and
+  renders nothing, and its two destinations live in context. The
+  reading pane's head carries a trailing action cluster — the watch
+  chip (star plus the stored flag's label, tinted on the brand wash
+  while watched) and one side-panel toggle whose badge is the open
+  conversation's open-issue count; the panel's own tab strip is the
+  single switch between its issues and assistant destinations, so no
+  destination is reachable twice, and the toggle that opened the panel
+  is also its only close control (the panel carries no collapse of its
+  own). The watch chip is likewise the single watch entry: the panel's
+  not-watched state explains it and keeps only the one-off Analyse now
+  action. Empty states centre as one block in the panel column with a
+  bounded reading measure. While no
+  conversation is open, the session column's search row carries the
+  all-scope issues entry instead, so the two scopes never compete. The
+  private-domain rail's duplicate entries are removed: the brand
+  button is the single return path to the PI Assistant shell, and the
+  More menu lists Scheduled and Plugins only, leaving Settings to the
+  rail's gear. Media failure rows are compact: one line of stable copy
+  plus Retry, with the raw error code moved to the frame's tooltip
+  instead of the message body. No IPC, stored data, engine, or
+  assistant behavior changes.
+- 2026-12-06: Conversation avatars. The contact column's rows and the
+  reading pane's head render the account's locally cached `head_image`
+  for the session username through the existing `contacts.avatar`
+  channel — no new IPC, no remote fetch. List rows arm their read only
+  as they near the viewport and share the contact directory's
+  renderer cache and four-slot read queue; the head reads at once and
+  is served from that cache after the row. Missing rows, missing keys,
+  unsupported images, or a null answer keep the title monogram, so the
+  fallback is unchanged. Message sender avatars stay monograms because
+  message rows carry display names, not usernames. The avatar hook and
+  its visibility observer moved from the Customers feature to the
+  WeChat feature root so both surfaces use one loader.
+- 2026-12-06: Official-account and link cards. The data service parses
+  link app messages (`appmsg` type 5/49) out of the raw XML into a
+  bounded card payload (title, description) carried on
+  `WechatMessageSummary.card`; the renderer draws the title over the
+  body and preserves the body's own line breaks instead of the
+  flattened `[链接] title · description` text. The vendored reader's
+  XML value extractor now actually strips CDATA wrappers (a
+  precedence bug left `<![CDATA[…]]>` in titles, descriptions,
+  quotes, and previews), so every app-message field and session
+  preview reads clean. File and other app messages keep their text,
+  and no new IPC, remote fetch, or write ships.
+- 2026-12-06: Contact names. Chatroom names now also resolve from the
+  `stranger` table when the contact row itself carries no name (the
+  contact table always wins and strangers never become listed
+  contacts), so sessions, message sender lines, and the directory share
+  the same name map. A chatroom that still has no stored name renders a
+  labeled fallback (`群聊 <id>`) in the directory list and detail
+  instead of presenting its raw `…@chatroom` username as the title;
+  the full id stays in the meta line and the WeChat ID field, and the
+  meta line no longer repeats the display name.

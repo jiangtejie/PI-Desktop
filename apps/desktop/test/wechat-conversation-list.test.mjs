@@ -542,12 +542,14 @@ test("rows render title, kind label, unread count, and the last-activity time in
 
     const items = [...html.matchAll(/<li>([\s\S]*?)<\/li>/g)].map((match) => match[1]);
 
-    // The data path carries no avatar image, so the row paints a monogram.
+    // Server rendering arms no avatar read, so the row paints its monogram
+    // fallback; a cached head_image replaces it once the row nears the viewport.
     assert.match(
       html,
       /class="conversation-row-avatar" aria-hidden="true">L</,
       "the direct row's monogram is the contact's first glyph",
     );
+    assert.doesNotMatch(html, /<img/, "server rendering issues no avatar read");
 
     // The visible unread affordance is the count inside the badge; the
     // localized word stays in the markup for assistive tech.
@@ -764,7 +766,7 @@ test("the source wires row selection, typing, and the empty action to the caller
   );
   assert.match(
     source,
-    /import \{ Badge, Button, Input \} from "\.\.\/\.\.\/\.\.\/components\/ui"/,
+    /import \{ Badge, Button, Input, TooltipButton \} from "\.\.\/\.\.\/\.\.\/components\/ui"/,
     "the field is the shared Input primitive",
   );
   assert.match(source, /value=\{query\}/, "the search field stays controlled by the caller");
@@ -805,4 +807,75 @@ test("the source wires row selection, typing, and the empty action to the caller
     /WechatCoverageNotice/,
     "coverage is one workbench-level banner, not a per-pane notice",
   );
+});
+
+test("the session-column head carries the all-scope issues entry when wired", async () => {
+  await withListModules(({ render, ConversationList }) => {
+    const withEntry = render(
+      ConversationList,
+      listProps({
+        sessions: [DIRECT],
+        allIssuesAction: { count: 4, pressed: false, onToggle: () => undefined },
+      }),
+    );
+    assert.match(withEntry, /class="conversation-list-head-row"/);
+    assert.match(
+      withEntry,
+      /aria-pressed="false"[^>]*class="conversation-list-issues-toggle"[^>]*aria-label="Smart issues"/,
+      "the head offers the all-scope issues destination",
+    );
+    assert.match(withEntry, /class="conversation-list-issues-badge"[^>]*>4</);
+
+    const pressed = render(
+      ConversationList,
+      listProps({
+        sessions: [DIRECT],
+        allIssuesAction: { count: 4, pressed: true, onToggle: () => undefined },
+      }),
+    );
+    assert.match(pressed, /aria-pressed="true"/, "an open issues destination is reflected");
+
+    const zero = render(
+      ConversationList,
+      listProps({
+        sessions: [DIRECT],
+        allIssuesAction: { count: 0, pressed: false, onToggle: () => undefined },
+      }),
+    );
+    assert.doesNotMatch(zero, /conversation-list-issues-badge/, "zero issues shows no badge");
+
+    const bare = render(ConversationList, listProps({ sessions: [DIRECT] }));
+    assert.doesNotMatch(bare, /conversation-list-issues-toggle/, "no entry without the caller's action");
+  });
+});
+
+test("rows arm the shared local avatar behind the monogram fallback", async () => {
+  const listSource = await readFile(
+    new URL(
+      "../src/features/wechat/conversations/ConversationList.tsx",
+      import.meta.url,
+    ),
+    "utf8",
+  );
+  assert.match(
+    listSource,
+    /<ConversationAvatar[\s\S]*?className="conversation-row-avatar"[\s\S]*?username=\{session\.id\}[\s\S]*?lazy/,
+    "the row avatar is the lazy conversation avatar",
+  );
+  const avatarSource = await readFile(
+    new URL(
+      "../src/features/wechat/conversations/conversation-avatar.tsx",
+      import.meta.url,
+    ),
+    "utf8",
+  );
+  assert.match(avatarSource, /useVisibleOnce\(lazy\)/);
+  assert.match(
+    avatarSource,
+    /useContactAvatar\(lazy && !visible\.armed \? null : username\)/,
+    "an unarmed row never issues the read",
+  );
+  assert.match(avatarSource, /className="conversation-avatar-image"/);
+  assert.match(avatarSource, /src=\{avatar\.dataUrl\}/);
+  assert.match(avatarSource, /conversationInitial\(title\)/, "the fallback stays the monogram");
 });

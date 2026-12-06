@@ -371,6 +371,39 @@ function loadContactMetaMap(state) {
     state.contactMetaCache = { signature, map };
     return map;
 }
+/**
+ * Chatroom display names sometimes live in the `stranger` table (contact-like
+ * rows not yet promoted into the contact set) while the contact row itself has
+ * no name. Only a chatroom name fills a gap here; the contact table always
+ * wins and strangers never become listed contacts.
+ */
+function buildStrangerChatroomNames(db) {
+    const names = new Map();
+    const stranger = queryRows(db, "SELECT name FROM sqlite_master WHERE type='table' AND lower(name) = 'stranger'")[0];
+    if (!stranger)
+        return names;
+    const tableName = String(stranger.name || '');
+    if (!tableName)
+        return names;
+    const columns = contactColumns(db, tableName);
+    if (!columns.username)
+        return names;
+    const rows = queryRows(db, `SELECT ${selectList([
+        { alias: 'username', column: columns.username },
+        { alias: 'remark', column: columns.remark },
+        { alias: 'nick_name', column: columns.nick },
+        { alias: 'alias', column: columns.alias }
+    ])} FROM ${(0, dbUtils_1.quoteIdentifier)(tableName)}`);
+    for (const row of rows) {
+        const username = String(row.username || '');
+        if (!username.endsWith('@chatroom'))
+            continue;
+        const name = String(row.remark || row.nick_name || row.alias || '').trim();
+        if (name && name !== username)
+            names.set(username, name);
+    }
+    return names;
+}
 function buildContactMetaMap(db) {
     const map = new Map();
     const tableName = resolveContactTableName(db);
@@ -399,6 +432,15 @@ function buildContactMetaMap(db) {
             localType: rawLocalType === null || rawLocalType === undefined ? undefined : Number(rawLocalType),
             type: rawType === null || rawType === undefined ? undefined : Number(rawType)
         });
+    }
+    for (const [username, displayName] of buildStrangerChatroomNames(db)) {
+        const entry = map.get(username);
+        if (!entry) {
+            map.set(username, { username, displayName, localType: undefined, type: undefined });
+        }
+        else if (entry.displayName === username) {
+            map.set(username, { ...entry, displayName });
+        }
     }
     return map;
 }

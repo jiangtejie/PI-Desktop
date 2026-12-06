@@ -1,8 +1,9 @@
 import { useTranslation } from "react-i18next";
 import type { WechatContactAvatar, WechatContactSummary } from "@pi-desktop/shared";
 import { conversationInitial } from "../conversations/conversation-initial";
-import { useContactAvatar } from "./use-contact-avatar";
-import { useVisibleOnce } from "./use-visible-once";
+import { useContactAvatar } from "../use-contact-avatar";
+import { contactTitle } from "./contact-name";
+import { useVisibleOnce } from "../use-visible-once";
 
 const KIND_KEYS: Record<string, string> = {
   direct: "privateDomain.conversations.direct",
@@ -63,12 +64,13 @@ function DetailField({ label, value }: { label: string; value: string }) {
 export function ContactDetail({ contact }: { contact: WechatContactSummary }) {
   const { t } = useTranslation();
   const avatar = useContactAvatar(contact.username);
+  const title = contactTitle(contact, t("privateDomain.conversations.group"));
   return (
-    <section className="contact-detail" aria-label={contact.displayName}>
+    <section className="contact-detail" aria-label={title}>
       <div className="contact-detail-head">
         <ContactAvatar contact={contact} size="lg" avatar={avatar} />
         <div className="contact-detail-identity">
-          <h2>{contact.displayName}</h2>
+          <h2>{title}</h2>
           <p>{t(KIND_KEYS[contact.kind ?? "direct"])}</p>
         </div>
       </div>

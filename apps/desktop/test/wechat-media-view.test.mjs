@@ -212,9 +212,9 @@ test("a ready payload whose kind does not match the row shows the unsupported fa
   await withViewModules(({ render }) => {
     const mismatch = { phase: "ready", result: VOICE_RESULT, errorCode: null };
     const html = render({ kind: "image", sender: SENDER, state: mismatch });
-    assert.match(html, /class="wechat-media-error" role="alert"/);
-    assert.match(html, /<code>WECHAT_MEDIA_UNSUPPORTED<\/code>/);
+    assert.match(html, /class="wechat-media-error" role="alert" title="WECHAT_MEDIA_UNSUPPORTED"/);
     assert.match(html, /This media type is not supported and is not delivered\./);
+    assert.doesNotMatch(html, /<code>/, "the raw code stays on the tooltip, not the body");
     assert.match(html, /<button[^>]*>Retry<\/button>/);
     assert.doesNotMatch(html, /src=/, "an unsupported payload must never carry a src");
     assert.doesNotMatch(html, /<img|<audio/);
@@ -240,7 +240,7 @@ test("a ready payload with a non-data URL or a foreign MIME shows the unsupporte
       errorCode: null,
     };
     const remoteHtml = render({ kind: "image", sender: SENDER, state: remoteUrl });
-    assert.match(remoteHtml, /<code>WECHAT_MEDIA_UNSUPPORTED<\/code>/);
+    assert.match(remoteHtml, /title="WECHAT_MEDIA_UNSUPPORTED"/);
     assert.doesNotMatch(remoteHtml, /src=/, "only data URLs may reach a media element");
     assert.doesNotMatch(remoteHtml, /<img|<audio/);
 
@@ -255,7 +255,7 @@ test("a ready payload with a non-data URL or a foreign MIME shows the unsupporte
       errorCode: null,
     };
     const mimeHtml = render({ kind: "image", sender: SENDER, state: foreignMime });
-    assert.match(mimeHtml, /<code>WECHAT_MEDIA_UNSUPPORTED<\/code>/);
+    assert.match(mimeHtml, /title="WECHAT_MEDIA_UNSUPPORTED"/);
     assert.doesNotMatch(mimeHtml, /src=/);
     assert.doesNotMatch(mimeHtml, /<img|<audio/);
 
@@ -272,9 +272,9 @@ test("a failed row shows the stable code, the WeChat copy, and Retry without a s
       sender: SENDER,
       state: errorState("WECHAT_IMAGE_KEY_REQUIRED"),
     });
-    assert.match(html, /class="wechat-media-error" role="alert"/);
-    assert.match(html, /<code>WECHAT_IMAGE_KEY_REQUIRED<\/code>/);
+    assert.match(html, /class="wechat-media-error" role="alert" title="WECHAT_IMAGE_KEY_REQUIRED"/);
     assert.match(html, /Image keys are required for images\. Import image keys and connect again\./);
+    assert.doesNotMatch(html, /<code>/, "the raw code stays on the tooltip, not the body");
     assert.match(html, /<button[^>]*>Retry<\/button>/);
     assert.doesNotMatch(html, /src=/, "a failed read must never carry a src");
     assert.doesNotMatch(html, /<img|<audio/);
@@ -284,7 +284,7 @@ test("a failed row shows the stable code, the WeChat copy, and Retry without a s
 test("a failure without a code falls back to the stable media-unavailable copy", async () => {
   await withViewModules(({ render }) => {
     const html = render({ kind: "voice", sender: SENDER, state: errorState(null) });
-    assert.match(html, /<code>WECHAT_MEDIA_UNAVAILABLE<\/code>/);
+    assert.match(html, /title="WECHAT_MEDIA_UNAVAILABLE"/);
     assert.match(html, /That media item is no longer available\./);
     assert.match(html, /<button[^>]*>Retry<\/button>/);
     assert.doesNotMatch(html, /src=/);

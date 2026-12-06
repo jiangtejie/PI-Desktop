@@ -258,7 +258,7 @@ test("the container is controlled and leaves the chrome to the side panel", asyn
     "the session hook follows the prop, so a collapsed panel never ensures",
   );
   assert.doesNotMatch(source, /useState/, "the container holds no open state of its own");
-  assert.doesNotMatch(source, /assistant-panel-rail/, "the rail moved to the side panel");
+  assert.doesNotMatch(source, /assistant-panel-rail/, "the panel has no rails of its own");
   assert.doesNotMatch(source, /assistant-panel-collapse/, "collapse moved to the side panel");
   assert.doesNotMatch(source, /readAssistantPanelExpanded|writeAssistantPanelExpanded/,
     "expansion memory moved to the workbench that owns the side panel");

@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { createRequire } from "node:module";
 import { createHandler } from "./handler.cjs";
+
+const require = createRequire(import.meta.url);
+const { formatMessageContent } = require("../vendor/wx-decode/dist/watch.js");
 
 const KEY_HEX = "0123456789abcdef".repeat(4);
 const DATA_ROOT = "/tmp/wechat-account";
@@ -975,6 +979,70 @@ test("messages.list accepts a 500-message window while the tool path keeps 50", 
   );
   assert.equal(tool.messages.length, 50);
   assert.deepEqual(calls.listMessages.at(-1), ["session-1", 50]);
+});
+
+test("app message fields drop their CDATA wrappers", () => {
+  const xml =
+    "<msg><appmsg appid=\"\" sdkver=\"0\">" +
+    "<title><![CDATA[医保账户变动提醒]]></title>" +
+    "<des><![CDATA[变动类型：医保消费\n变动原因：关联账户支付 32.80 元]]></des>" +
+    "<type>5</type></appmsg></msg>";
+  const text = formatMessageContent(xml, null, 49);
+  assert.equal(text.includes("<![CDATA["), false, text);
+  assert.equal(text.includes("]]>"), false, text);
+  assert.match(text, /^\[链接\] 医保账户变动提醒 · 变动类型：医保消费/);
+});
+
+test("messages.list turns link app messages into cards, not flattened text", async () => {
+  const cardXml =
+    "<msg><appmsg><title><![CDATA[医保账户变动提醒]]></title>" +
+    "<des><![CDATA[变动类型：医保消费\n变动原因：关联账户支付 32.80 元\n变动时间：2026-11-23 15:29:24]]></des>" +
+    "<type>5</type></appmsg></msg>";
+  const fileXml =
+    "<msg><appmsg><title>报告.pdf</title><type>6</type></appmsg></msg>";
+  const rows = [
+    {
+      localId: 1,
+      serverId: "1",
+      sender: "重庆市医疗保障局",
+      localType: 49,
+      content: "[链接] 医保账户变动提醒 · 变动类型：医保消费",
+      rawContent: cardXml,
+      createTime: 1_796_000_000,
+    },
+    {
+      localId: 2,
+      serverId: "2",
+      sender: "重庆市医疗保障局",
+      localType: 49,
+      content: "[文件] 报告.pdf",
+      rawContent: fileXml,
+      createTime: 1_796_000_001,
+    },
+    {
+      localId: 3,
+      serverId: "3",
+      sender: "peer",
+      localType: 1,
+      content: "普通文本",
+      rawContent: "普通文本",
+      createTime: 1_796_000_002,
+    },
+  ];
+  const { handler } = await connectedMessagesHandler({ rows });
+  const page = await handler.handle({
+    method: "messages.list",
+    params: { sessionId: "session-1" },
+  });
+  assert.equal(page.ok, true, JSON.stringify(page));
+  const [card, file, text] = page.data.messages;
+  assert.deepEqual(card.card, {
+    title: "医保账户变动提醒",
+    description:
+      "变动类型：医保消费\n变动原因：关联账户支付 32.80 元\n变动时间：2026-11-23 15:29:24",
+  });
+  assert.equal(file.card, undefined, "file app messages keep their text");
+  assert.equal(text.card, undefined, "plain text rows never carry a card");
 });
 
 test("messages.list focus reads a window around the fixture anchor", async () => {

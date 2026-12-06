@@ -215,13 +215,10 @@ function getMessageTypeLabel(localType) {
 function extractXmlValue(xml, tagName) {
     const regex = new RegExp('<' + tagName + '>([\\s\\S]*?)</' + tagName + '>', 'i');
     const match = regex.exec(xml);
-    if (!match)
-        return '';
-    return (match?.[1] ??
-        ''
-            .replace(/<!\[CDATA\[/g, '')
-            .replace(/\]\]>/g, '')
-            .trim());
+    return (match?.[1] ?? '')
+        .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1')
+        .replace(/\]\]>/g, '')
+        .trim();
 }
 function extractXmlAttribute(xml, tagName, attrName) {
     const regex = new RegExp('<' + tagName + '[^>]*\\s' + attrName + '\\s*=\\s*[\'"]([^\'"]*)[\'"]', 'i');

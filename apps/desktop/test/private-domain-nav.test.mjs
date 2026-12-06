@@ -63,8 +63,11 @@ test("renders the four product destinations in order", async () => {
     assert.match(html, /aria-label="Customers"/);
     assert.match(html, /aria-label="Data"/);
     assert.match(html, /Private-Domain Assistant/);
-    assert.match(html, /aria-label="Assistant"/);
-    assert.match(html, /data-nav="assistant"/);
+    // The brand is the single return path to the PI Assistant shell; the
+    // footer no longer carries a second assistant icon.
+    assert.match(html, /class="private-domain-brand"/);
+    assert.match(html, /class="private-domain-brand"[^>]*aria-label="Assistant"/);
+    assert.doesNotMatch(html, /data-nav="assistant"/);
     assert.match(html, /aria-label="More"/);
     assert.match(html, /aria-haspopup="menu"/);
     assert.match(html, /aria-expanded="false"/);

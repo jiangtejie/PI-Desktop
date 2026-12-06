@@ -99,6 +99,11 @@ test("work panel code is preloaded on demand behind an accessible dock fallback"
 
 test("a viewport-fixed toggle is the sole pointer collapse control", () => {
   assert.match(appSource, /className="app-work-panel-toggle no-drag"/);
+  assert.match(
+    appSource,
+    /\(!productPage \|\| presentedWorkPanelOpen \|\| workPanelExiting\) && \([\s\S]*?app-work-panel-toggle/,
+    "product pages hide the closed work panel's toggle",
+  );
   assert.match(appSource, /aria-pressed=\{workPanelOpen \|\| presentedWorkPanelOpen\}/);
   assert.match(appSource, /togglePresentedWorkPanel/);
   assert.doesNotMatch(appSource, /onCollapse=/);

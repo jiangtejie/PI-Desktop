@@ -204,7 +204,6 @@ export function AppShell() {
           {productPage && moreOpen ? (
             <MoreMenu
               onNavigate={(target) => setPage(target)}
-              onOpenSettings={() => openSettings()}
               onClose={closeMoreMenu}
             />
           ) : null}
@@ -258,10 +257,7 @@ export function AppShell() {
           {!workPanelMaximized && (
             <section ref={setToastAnchor} className="main-pane">
               {productPage ? (
-                <ProductTitlebar
-                  page={page}
-                  onReturnToConversations={() => setPage("conversations")}
-                />
+                <ProductTitlebar page={page} />
               ) : page === "chat" ? (
                 <ConversationTopbar
                   sidebarCollapsed={sidebarCollapsed}
@@ -423,20 +419,27 @@ export function AppShell() {
             </Suspense>
           )}
 
-          <TooltipButton
-            type="button"
-            className="app-work-panel-toggle no-drag"
-            tooltip={workPanelToggleTooltip}
-            ariaLabel={workPanelToggleTooltip}
-            aria-pressed={workPanelOpen || presentedWorkPanelOpen}
-            disabled={!activeSessionId && !presentedWorkPanelOpen && !workPanelExiting}
-            onClick={togglePresentedWorkPanel}
-          >
-            <span className="app-work-panel-toggle-icon" aria-hidden>
-              <IconPanel size={15} />
-              <IconPanelOpen size={15} />
-            </span>
-          </TooltipButton>
+          {/*
+            The work panel is chat chrome: product pages hide the toggle while
+            it is closed, and keep it only while an already-open panel still
+            needs its close control.
+          */}
+          {(!productPage || presentedWorkPanelOpen || workPanelExiting) && (
+            <TooltipButton
+              type="button"
+              className="app-work-panel-toggle no-drag"
+              tooltip={workPanelToggleTooltip}
+              ariaLabel={workPanelToggleTooltip}
+              aria-pressed={workPanelOpen || presentedWorkPanelOpen}
+              disabled={!activeSessionId && !presentedWorkPanelOpen && !workPanelExiting}
+              onClick={togglePresentedWorkPanel}
+            >
+              <span className="app-work-panel-toggle-icon" aria-hidden>
+                <IconPanel size={15} />
+                <IconPanelOpen size={15} />
+              </span>
+            </TooltipButton>
+          )}
         </div>
         <AppOverlayHost active={!showSplash} />
         <SearchDialog open={searchOpen} onClose={() => setSearchOpen(false)} />

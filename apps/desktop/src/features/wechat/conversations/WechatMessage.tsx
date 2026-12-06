@@ -16,7 +16,9 @@ import { wechatClockLabel } from "./wechat-time";
  * per-row media boundary (`WechatMedia`), and a video row with a media id
  * mounts the video boundary (`WechatVideo`); both own the visibility-armed
  * read and paint the loading, ready (image preview, voice player, or cached
- * video player), or failed frame. The same kinds without an id keep the
+ * video player), or failed frame. A parsed official-account/link card renders
+ * as a title-over-body card instead of the flattened text, so a notice keeps
+ * its own line structure. The same kinds without an id keep the
  * pending placeholder, and file rows stay placeholders until a later phase.
  * The row itself never reads a payload and never injects HTML: an image/voice
  * source is only ever the service's bounded data URL on the boundary's
@@ -76,8 +78,16 @@ export function WechatMessage({
   // speak of and no bubble to reply into.
   const isSystem = message.kind === "other";
 
-  const body =
-    message.kind === "text" ? (
+  const body = message.card ? (
+    <div className="wechat-message-card">
+      <p className="wechat-message-card-title">{message.card.title}</p>
+      {message.card.description ? (
+        <p className="wechat-message-card-description">
+          {message.card.description}
+        </p>
+      ) : null}
+    </div>
+  ) : message.kind === "text" ? (
       <p className="wechat-message-text">{message.text}</p>
     ) : message.kind === "image" ||
       message.kind === "voice" ||

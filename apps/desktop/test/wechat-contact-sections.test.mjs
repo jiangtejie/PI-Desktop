@@ -9,7 +9,7 @@ const { buildContactSections } = await import(
   "../src/features/wechat/customers/contact-sections.ts"
 );
 const { isRenderableContactAvatar } = await import(
-  "../src/features/wechat/customers/use-contact-avatar.ts"
+  "../src/features/wechat/use-contact-avatar.ts"
 );
 
 const contact = (id, displayName, overrides = {}) => ({

@@ -105,6 +105,59 @@
   white-space: nowrap;
 }
 
+/* The head row pairs the caller's search field with the all-scope issues
+   entry; the entry exists only while no conversation is open, so it never
+   competes with the reading pane's own conversation-scoped toggle. */
+.conversation-list-head-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.conversation-list-head-row .conversation-search {
+  flex: 1;
+  min-width: 0;
+}
+
+.conversation-list-issues-toggle {
+  position: relative;
+  display: grid;
+  width: 32px;
+  height: 32px;
+  flex: none;
+  place-items: center;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--ds-text-muted);
+}
+
+.conversation-list-issues-toggle:hover {
+  background: var(--ds-bg-hover);
+  color: var(--ds-text-primary);
+}
+
+.conversation-list-issues-toggle[aria-pressed="true"] {
+  background: var(--ds-bg-active);
+  color: var(--ds-text-primary);
+}
+
+.conversation-list-issues-badge {
+  position: absolute;
+  top: 0;
+  right: 0;
+  display: grid;
+  min-width: 15px;
+  height: 15px;
+  place-items: center;
+  padding: 0 3px;
+  border-radius: var(--radius-full);
+  background: var(--pd-brand);
+  color: var(--pd-on-brand);
+  font-family: var(--font-mono);
+  font-size: var(--text-3xs);
+}
+
 /* The shared alert frame keeps its warning ink but loses its page margins
    inside the column. */
 .conversation-list .settings-config-sync-alert {
@@ -160,6 +213,7 @@
   height: 36px;
   flex: none;
   place-items: center;
+  overflow: hidden;
   border-radius: var(--radius-xs);
   background: var(--ds-tile-deep);
   color: var(--ds-text-secondary);
@@ -167,6 +221,15 @@
   font-weight: var(--font-weight-semibold);
   box-shadow: inset 0 0 0 1px
     color-mix(in oklab, var(--ds-text-primary) 8%, transparent);
+}
+
+/* A cached head_image fills the tile; the monogram underneath keeps the
+   missing/unsupported case unchanged. */
+.conversation-avatar-image {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
 }
 
 .conversation-row[aria-current="true"] .conversation-row-avatar {
@@ -510,6 +573,7 @@
   height: 28px;
   flex: none;
   place-items: center;
+  overflow: hidden;
   border-radius: var(--radius-2xs);
   background: var(--ds-tile-deep);
   color: var(--ds-text-secondary);
@@ -546,10 +610,74 @@
   line-height: var(--leading-none);
 }
 
-/* The watch toggle rides the head's trailing edge, past the kind chip. */
+/*
+  The head's trailing actions: the watch chip, then the single side-panel
+  toggle. The panel's own tab strip is the switch between its destinations;
+  the head only opens and closes it.
+*/
+.conversation-thread-actions {
+  display: flex;
+  min-width: 0;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+  margin-left: auto;
+}
+
+/* The watch toggle carries its state: a star plus the stored flag's label,
+   tinted on the brand wash while the conversation is watched. */
 .conversation-thread-watch {
   flex: none;
-  margin-left: auto;
+}
+
+.conversation-thread-watch.is-watched {
+  background: var(--pd-brand-soft);
+  box-shadow: inset 0 0 0 1px var(--pd-brand-line);
+  color: var(--pd-brand);
+}
+
+.conversation-thread-watch.is-watched:hover:not(:disabled) {
+  background: color-mix(in oklab, var(--pd-brand) 20%, transparent);
+  color: var(--pd-brand);
+}
+
+.conversation-thread-panel-toggle {
+  position: relative;
+  display: grid;
+  width: 32px;
+  height: 32px;
+  flex: none;
+  place-items: center;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--ds-text-muted);
+}
+
+.conversation-thread-panel-toggle:hover {
+  background: var(--ds-bg-hover);
+  color: var(--ds-text-primary);
+}
+
+.conversation-thread-panel-toggle[aria-expanded="true"] {
+  background: var(--ds-bg-active);
+  color: var(--ds-text-primary);
+}
+
+.conversation-thread-count {
+  position: absolute;
+  top: 1px;
+  right: 1px;
+  display: grid;
+  min-width: 15px;
+  height: 15px;
+  place-items: center;
+  padding: 0 3px;
+  border-radius: var(--radius-full);
+  background: var(--pd-brand);
+  color: var(--pd-on-brand);
+  font-family: var(--font-mono);
+  font-size: var(--text-3xs);
 }
 
 /* The neutral pane's monogram plate keeps the same rounded-square language. */
@@ -778,6 +906,44 @@
   font-size: var(--text-base-plus);
   line-height: var(--leading-chat);
   white-space: pre-wrap;
+}
+
+/* One official-account/link card: the parsed title over the body, whose own
+   line structure is preserved. Inside a centered system notice the card is
+   the message and carries its own quiet surface; inside a bubble the bubble
+   is the surface. */
+.wechat-message-card {
+  display: flex;
+  min-width: 0;
+  max-width: min(100%, 420px);
+  flex-direction: column;
+  gap: 6px;
+  text-align: left;
+}
+
+.wechat-message-card-title {
+  margin: 0;
+  overflow-wrap: anywhere;
+  color: var(--ds-text-primary);
+  font-size: var(--text-base-plus);
+  font-weight: var(--font-weight-medium);
+  line-height: var(--leading-body);
+}
+
+.wechat-message-card-description {
+  margin: 0;
+  overflow-wrap: anywhere;
+  color: var(--ds-text-secondary);
+  font-size: var(--text-sm);
+  line-height: var(--leading-body);
+  white-space: pre-line;
+}
+
+.wechat-message-system .wechat-message-card {
+  padding: 10px 12px;
+  border: 1px solid var(--ds-border-subtle);
+  border-radius: var(--radius-md);
+  background: var(--ds-tile);
 }
 
 .wechat-message-pending {
@@ -1031,18 +1197,26 @@
   line-height: var(--leading-body);
 }
 
+/* One compact failure row: the stable copy, then the retry action. The raw
+   code stays on the frame's tooltip instead of the message body. */
 .wechat-media-error {
-  display: grid;
-  justify-items: start;
+  display: flex;
+  align-items: center;
   gap: 8px;
 }
 
 .wechat-media-error p {
   margin: 0;
+  min-width: 0;
+  flex: 1;
   overflow-wrap: anywhere;
   color: var(--ds-text-muted);
   font-size: var(--text-sm);
   line-height: var(--leading-body);
+}
+
+.wechat-media-error .btn {
+  flex: none;
 }
 
 .conversation-thread-empty {
@@ -1069,50 +1243,15 @@
 
 /*
   Assistant panel — the Conversations workbench's right-hand side panel.
-  Collapsed it is a slim rail with two destinations (Issues and Assistant);
-  open it is a bounded column whose tab strip switches between the issues
-  list and the assistant (conversation context card, the existing session
-  transcript, and the minimal composer). Below 1100px the open panel overlays
-  the panes instead of squeezing them.
+  It has no collapsed rail: the reading pane's head carries one side-panel
+  toggle and the session column's head carries the all-scope issues
+  entry, so a closed panel renders nothing. Open it is a bounded column whose
+  tab strip is the single switch between the issues list and the assistant
+  (conversation context card, the existing session transcript, and the
+  minimal composer); it carries no collapse control — the toggle that opened
+  it closes it. Below 1100px the open panel overlays the panes instead of
+  squeezing them.
 */
-
-.assistant-panel-rail {
-  display: flex;
-  flex: 0 0 52px;
-  width: 52px;
-  flex-direction: column;
-  align-items: center;
-  gap: 8px;
-  /* The toggle's centre sits on the same 48px band as the two pane headers. */
-  padding: calc((var(--conversation-head-height, 48px) - 36px) / 2) 0 12px;
-  border-left: 1px solid var(--ds-border-default);
-  background: var(--ds-bg-secondary);
-}
-
-.assistant-panel-toggle,
-.assistant-panel-collapse {
-  display: grid;
-  width: 36px;
-  height: 36px;
-  place-items: center;
-  border: 0;
-  border-radius: var(--radius-sm);
-  background: transparent;
-  color: var(--ds-text-muted);
-  transition:
-    background var(--motion-duration-fast) var(--motion-ease-out),
-    color var(--motion-duration-fast) var(--motion-ease-out);
-}
-
-.assistant-panel-toggle:hover,
-.assistant-panel-collapse:hover {
-  background: var(--ds-bg-hover);
-  color: var(--ds-text-primary);
-}
-
-.assistant-panel-rail .assistant-panel-toggle:hover {
-  color: var(--pd-brand);
-}
 
 .assistant-panel {
   display: flex;
@@ -1167,10 +1306,6 @@
   line-height: var(--leading-body);
 }
 
-.assistant-panel-collapse {
-  flex: none;
-}
-
 .assistant-panel-body {
   display: flex;
   min-height: 0;
@@ -1217,31 +1352,9 @@
 }
 
 /*
-  Side panel chrome — the rail's issue badge and the open panel's tab strip.
-  The rail and column metrics stay on `.assistant-panel-rail` and
-  `.assistant-panel`; these rules add the two-destination tabs on top.
+  Side panel chrome — the open panel's two-destination tab strip. The column
+  metrics stay on `.assistant-panel`; these rules add the tabs on top.
 */
-
-.workbench-side-rail-badge {
-  position: absolute;
-  top: 6px;
-  right: 4px;
-  display: grid;
-  min-width: 16px;
-  height: 16px;
-  place-items: center;
-  padding: 0 4px;
-  border-radius: var(--radius-full);
-  background: var(--pd-brand);
-  color: var(--pd-on-brand);
-  font-family: var(--font-mono);
-  font-size: var(--text-3xs);
-  text-align: center;
-}
-
-.assistant-panel-rail {
-  position: relative;
-}
 
 .workbench-side-tabs {
   display: flex;
@@ -1282,10 +1395,6 @@
 .workbench-side-tab-count {
   font-family: var(--font-mono);
   font-size: var(--text-3xs);
-}
-
-.workbench-side-tabs .assistant-panel-collapse {
-  margin-left: auto;
 }
 
 .workbench-side-body {
@@ -1406,11 +1515,18 @@
   font-size: var(--text-3xs);
 }
 
+/* Empty states centre as one block: horizontally in the column and, because
+   the body drops to `justify-content: center` while it holds no cards,
+   vertically in the free space. The copy keeps a readable measure. */
 .issues-empty {
   display: grid;
-  justify-items: start;
+  width: 100%;
+  max-width: 340px;
+  align-self: center;
+  justify-items: center;
   gap: 8px;
   padding: 8px 4px;
+  text-align: center;
 }
 
 .issues-empty h3 {
@@ -1431,6 +1547,7 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
+  justify-content: center;
   gap: 6px;
 }
 

@@ -258,6 +258,61 @@ test("group chats and official accounts precede the pinyin letters", async () =>
   });
 });
 
+test("an unnamed group gets a labeled title and its id stays the meta", async () => {
+  await withCustomersModules(({ render, CustomersView }) => {
+    const unnamed = {
+      id: "54045626068@chatroom",
+      username: "54045626068@chatroom",
+      displayName: "54045626068@chatroom",
+      kind: "group",
+      sortLetter: "#",
+      sortKey: "54045626068@chatroom",
+    };
+    const named = {
+      id: "456@chatroom",
+      username: "456@chatroom",
+      displayName: "Studio",
+      nickname: "Studio",
+      kind: "group",
+      sortLetter: "#",
+      sortKey: "Studio",
+    };
+    const html = render(
+      CustomersView,
+      viewProps(
+        contactsState({ contacts: [unnamed, named] }),
+        "",
+        { selectedContact: unnamed },
+      ),
+    );
+    assert.match(
+      html,
+      /class="customers-row-title">Group 54045626068</,
+      "the raw chatroom id never becomes the title",
+    );
+    const metas = [...html.matchAll(/class="customers-row-meta">([^<]*)</g)].map(
+      (match) => match[1],
+    );
+    assert.ok(
+      metas.includes("54045626068@chatroom"),
+      "the full id stays as the meta identifier",
+    );
+    assert.ok(
+      metas.includes("456@chatroom"),
+      "a name repeated in the nickname column is not repeated in the meta",
+    );
+    assert.ok(
+      !metas.includes("Studio · 456@chatroom"),
+      "the display name is not duplicated in the meta",
+    );
+    assert.match(
+      html,
+      /class="contact-detail"[^>]*aria-label="Group 54045626068"/,
+      "the detail card uses the same labeled title",
+    );
+  });
+});
+
 test("selecting a contact opens its read-only identity card", async () => {
   await withCustomersModules(({ render, CustomersView }) => {
     const state = contactsState({
@@ -700,14 +755,14 @@ test("list avatars arm on visibility and share a bounded avatar read queue", asy
   assert.match(detail, /useContactAvatar\(visible\.armed \? contact\.username : null\)/);
 
   const visible = await readFile(
-    new URL("../src/features/wechat/customers/use-visible-once.ts", import.meta.url),
+    new URL("../src/features/wechat/use-visible-once.ts", import.meta.url),
     "utf8",
   );
   assert.match(visible, /new IntersectionObserver\(/);
   assert.match(visible, /rootMargin: "160px"/);
 
   const avatar = await readFile(
-    new URL("../src/features/wechat/customers/use-contact-avatar.ts", import.meta.url),
+    new URL("../src/features/wechat/use-contact-avatar.ts", import.meta.url),
     "utf8",
   );
   assert.match(avatar, /activeLoads < 4/, "avatar reads share a four-slot queue");
