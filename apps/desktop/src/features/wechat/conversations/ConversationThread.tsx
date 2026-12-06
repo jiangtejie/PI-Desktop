@@ -27,11 +27,14 @@ import type { ConversationsSessionRef } from "./conversations-controller";
  * The latest-message window grows on demand: when the current page fills the
  * window, a compact "Load older messages" row sits above the list (the
  * container derives `canLoadOlder`; an in-flight older read keeps the rows
- * and disables the action). A click records the list height and the layout
- * effect below adds the height delta once the larger page renders, so the
- * reader stays on the messages already on screen. An older-read failure is a
- * muted stable-code notice with Retry on that row, never the pane-level alert,
- * which stays reserved for initial and selection reads.
+ * and disables the action). A click records the list's height and its
+ * viewport top; the layout effect below re-anchors the reader once the larger
+ * page renders — the height delta covers the rows prepended above the
+ * viewport, and the top delta covers the action row itself joining or leaving
+ * the layout, because the exhausting read unmounts it above the list. An
+ * older-read failure is a muted stable-code notice announced to assistive
+ * tech, with Retry on that row, never the pane-level alert, which stays
+ * reserved for initial and selection reads.
  *
  * Rows render their text and, for image and voice kinds that carry a media
  * id, the per-row media boundary; video and file kinds stay placeholders until
@@ -49,8 +52,8 @@ export type ConversationThreadProps = {
   errorCode?: string | null;
   /**
    * A wider latest-message window is possible: the current page fills the
-   * window, the window is below the service cap, and no initial or selection
-   * read owns the pane.
+   * window, the window is below the service cap, no initial or selection
+   * read owns the pane, and no list refresh is in flight.
    */
   canLoadOlder: boolean;
   /** An older-page read is in flight; the retained rows stay on screen. */
@@ -76,8 +79,11 @@ export function ConversationThread({
 }: ConversationThreadProps) {
   const { t } = useTranslation();
   const listRef = useRef<HTMLOListElement | null>(null);
-  // The list height when the last load-older click ran; null between reads.
-  const olderScrollHeightRef = useRef<number | null>(null);
+  // The list's scroll height and viewport top when the last load-older click
+  // ran; null between reads.
+  const olderAnchorRef = useRef<{ scrollHeight: number; top: number } | null>(
+    null,
+  );
 
   // Stable, so unrelated re-renders never re-run the mount pin: the browser
   // calls it only when the list actually attaches or detaches.
@@ -93,28 +99,41 @@ export function ConversationThread({
   // A pending anchor belongs to the thread that asked for it: a session
   // switch drops it before the new history can render.
   useLayoutEffect(() => {
-    olderScrollHeightRef.current = null;
+    olderAnchorRef.current = null;
   }, [sessionId]);
 
-  // The larger page prepends older rows, so the list height jumps upward;
-  // adding the delta keeps the reader on the messages already on screen. A
-  // full re-read unmounts the list (its mount pin owns that frame), so a
-  // pending anchor is dropped instead of jumping the fresh thread. Layout
-  // effects never run during server rendering, so this stays SSR-safe.
+  // The larger page prepends older rows, so the list height jumps upward; the
+  // exhausting read also unmounts the older row above the list, so the list's
+  // own top moves. Adding both deltas keeps the reader on the messages already
+  // on screen. A full re-read unmounts the list (its mount pin owns that
+  // frame), so a pending anchor is dropped instead of jumping the fresh
+  // thread. Layout effects never run during server rendering, so this stays
+  // SSR-safe.
   useLayoutEffect(() => {
     const list = listRef.current;
-    const previousHeight = olderScrollHeightRef.current;
-    if (previousHeight === null) return;
-    olderScrollHeightRef.current = null;
+    const anchor = olderAnchorRef.current;
+    if (anchor === null) return;
+    olderAnchorRef.current = null;
     if (list === null) return;
-    list.scrollTop += list.scrollHeight - previousHeight;
+    list.scrollTop +=
+      list.scrollHeight -
+      anchor.scrollHeight +
+      (list.getBoundingClientRect().top - anchor.top);
   }, [messages]);
 
   // Records the reading anchor before the controller swaps in the larger
-  // window; the effect above restores the offset once the rows render.
+  // window: both the list height and its viewport top, because the action row
+  // above the list may join or leave the layout with the same answer. The
+  // effect above restores the offset once the rows render.
   const handleLoadOlder = () => {
     const list = listRef.current;
-    olderScrollHeightRef.current = list === null ? null : list.scrollHeight;
+    olderAnchorRef.current =
+      list === null
+        ? null
+        : {
+            scrollHeight: list.scrollHeight,
+            top: list.getBoundingClientRect().top,
+          };
     onLoadOlder();
   };
 
@@ -156,7 +175,7 @@ export function ConversationThread({
           {showOlder ? (
             <div className="conversation-thread-older" key="older">
               {olderErrorCode !== null ? (
-                <p className="conversation-thread-older-error">
+                <p className="conversation-thread-older-error" role="status">
                   {t(wechatErrorCopyKey(olderErrorCode))} <code>{olderErrorCode}</code>
                 </p>
               ) : loadingOlder ? (

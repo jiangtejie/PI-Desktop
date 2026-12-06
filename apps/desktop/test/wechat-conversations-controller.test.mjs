@@ -1648,6 +1648,61 @@ test("loadOlder requires an active session and an idle thread", async () => {
   assert.deepEqual(reads.at(-1), { sessionId: "a", limit: 200 });
 });
 
+test("loadOlder refuses while a list refresh is in flight", async () => {
+  // A refresh owns the whole workbench even though the thread itself is idle
+  // (no initial or selection read is pending). The container hides the action
+  // in the same state; if a read slipped through here, the button would
+  // silently no-op.
+  const refreshGate = deferred();
+  const reads = [];
+  let sessionsCalls = 0;
+  const api = {
+    ensureConnected: async () => CONNECTED,
+    sessions: () => {
+      sessionsCalls += 1;
+      return sessionsCalls === 1
+        ? Promise.resolve({ sessions: [SESSION_A], nextCursor: null })
+        : refreshGate.promise;
+    },
+    messages: async (query) => {
+      reads.push(query.limit);
+      return { messages: [MESSAGE_A], nextCursor: null };
+    },
+  };
+  const controller = createConversationsController(api);
+  await controller.load();
+  assert.deepEqual(reads, [100]);
+
+  const refreshing = controller.refresh();
+  const atRefresh = controller.getState();
+  assert.equal(atRefresh.sessionsLoading, true, "the refresh owns the list");
+  assert.equal(atRefresh.messagesLoading, false, "the thread read is idle");
+  assert.equal(atRefresh.loadingOlder, false);
+  assert.equal(atRefresh.messageLimit, 100, "the refresh resets the window below the cap");
+  assert.equal(atRefresh.activeSessionId, "a", "the open thread survives until the page lands");
+
+  await controller.loadOlder();
+  assert.deepEqual(
+    reads,
+    [100],
+    "a list refresh in flight blocks the older read before it reaches the API",
+  );
+  assert.equal(controller.getState().loadingOlder, false, "the refused call raises no busy flag");
+
+  refreshGate.resolve({ sessions: [SESSION_A], nextCursor: null });
+  await refreshing;
+  assert.deepEqual(
+    reads,
+    [100, 100],
+    "the refresh re-reads the open thread instead of growing it",
+  );
+  const state = controller.getState();
+  assert.equal(state.sessionsLoading, false);
+  assert.equal(state.messageLimit, 100);
+  assert.equal(state.loadingOlder, false);
+  assert.equal(state.olderErrorCode, null);
+});
+
 test("a failed older read keeps the rows and lands only on olderErrorCode", async () => {
   let messageCalls = 0;
   const api = {

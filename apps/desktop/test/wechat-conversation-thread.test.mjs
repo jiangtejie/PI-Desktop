@@ -608,6 +608,11 @@ test("an older-read failure stays a compact code notice with Retry, not the pane
     assert.match(html, /class="conversation-thread-older"/);
     assert.match(html, /<code>WECHAT_TIMEOUT<\/code>/, "the stable code stays visible");
     assert.match(html, /did not answer in time/, "the shared code copy explains the failure");
+    assert.match(
+      html,
+      /<p class="conversation-thread-older-error" role="status">/,
+      "the compact failure is announced to assistive tech",
+    );
     assert.match(html, /<button[^>]*>[\s\S]*?Retry/, "the older row offers Retry");
     assert.doesNotMatch(html, /<button[^>]*disabled[^>]*>[\s\S]*?Retry/, "an idle Retry is enabled");
     assert.doesNotMatch(html, /Load older messages/, "Retry replaces the plain action");
@@ -686,17 +691,17 @@ test("the source keeps the shared notice, the mount scroll, and the catalog time
   );
   assert.match(
     threadSource,
-    /const handleLoadOlder = \(\) => \{[\s\S]*?olderScrollHeightRef\.current = list === null \? null : list\.scrollHeight;[\s\S]*?onLoadOlder\(\);[\s\S]*?\};/,
-    "the click records the list height before asking for the larger page",
+    /const handleLoadOlder = \(\) => \{[\s\S]*?olderAnchorRef\.current =[\s\S]*?scrollHeight: list\.scrollHeight,[\s\S]*?top: list\.getBoundingClientRect\(\)\.top,[\s\S]*?onLoadOlder\(\);[\s\S]*?\};/,
+    "the click records the list height and viewport top before asking for the larger page",
   );
   assert.match(
     threadSource,
-    /useLayoutEffect\(\(\) => \{\s*const list = listRef\.current;\s*const previousHeight = olderScrollHeightRef\.current;\s*if \(previousHeight === null\) return;\s*olderScrollHeightRef\.current = null;\s*if \(list === null\) return;\s*list\.scrollTop \+= list\.scrollHeight - previousHeight;\s*\}, \[messages\]\);/,
-    "the larger page restores the reading position by the height delta",
+    /useLayoutEffect\(\(\) => \{\s*const list = listRef\.current;\s*const anchor = olderAnchorRef\.current;\s*if \(anchor === null\) return;\s*olderAnchorRef\.current = null;\s*if \(list === null\) return;\s*list\.scrollTop \+=\s*list\.scrollHeight -\s*anchor\.scrollHeight \+\s*\(list\.getBoundingClientRect\(\)\.top - anchor\.top\);\s*\}, \[messages\]\);/,
+    "the larger page re-anchors by the height delta plus the list-top delta, so the exhausting read that unmounts the older row above the list moves nothing",
   );
   assert.match(
     threadSource,
-    /useLayoutEffect\(\(\) => \{\s*olderScrollHeightRef\.current = null;\s*\}, \[sessionId\]\);/,
+    /useLayoutEffect\(\(\) => \{\s*olderAnchorRef\.current = null;\s*\}, \[sessionId\]\);/,
     "a session switch drops a pending anchor",
   );
   assert.match(

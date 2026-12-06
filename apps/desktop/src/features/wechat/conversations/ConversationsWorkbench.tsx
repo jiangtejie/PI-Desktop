@@ -41,9 +41,9 @@
  * message-body hits with their own loading and hint fields; a hit is not a
  * row of the session page, so selecting one asks the container to open its
  * session with the hit's own title. The container derives the thread's
- * load-older flag (a full window below the service cap on an idle pane) and
- * threads the controller's paging fields through the view. Each pane takes
- * its own failure field, so
+ * load-older flag (a full window below the service cap on an idle pane and an
+ * idle list) and threads the controller's paging fields through the view.
+ * Each pane takes its own failure field, so
  * a failed thread never paints as a failed list, and the partial-key coverage
  * banner renders once here above both panes instead of once per pane. The
  * `assistant` slot is the panes' last child, which is the anchor the
@@ -65,6 +65,24 @@ import type { WechatDataApi } from "../wechat-data-api";
 /** How long typing settles before a query reaches the data service. */
 const SEARCH_DEBOUNCE_MS = 200;
 
+/**
+ * A wider window is only worth offering while the current page fills it:
+ * fewer rows than the window means the history is exhausted, the cap has no
+ * wider read, an initial or selection read owns the pane, and a list refresh
+ * owns the whole workbench — the controller's `loadOlder` refuses during
+ * `sessionsLoading` too, so an action shown then would silently no-op and
+ * leave a stray scroll anchor. The controller enforces the same guards again;
+ * this derivation only decides whether the action is shown.
+ */
+export function deriveCanLoadOlder(state: ConversationsState): boolean {
+  return (
+    state.messages.length >= state.messageLimit &&
+    state.messageLimit < MESSAGE_MAX_LIMIT &&
+    !state.messagesLoading &&
+    !state.sessionsLoading
+  );
+}
+
 export type ConversationsWorkbenchViewProps = {
   state: ConversationsState;
   /** The search text currently in the list field, owned by the container. */
@@ -79,8 +97,8 @@ export type ConversationsWorkbenchViewProps = {
   onRetry: () => void;
   /**
    * A wider latest-message window is possible. Derived by the container from
-   * the snapshot's window, the service cap, and the pane's loading flag; the
-   * view only threads it to the reading pane.
+   * the snapshot's window, the service cap, and the pane's and list's loading
+   * flags; the view only threads it to the reading pane.
    */
   canLoadOlder: boolean;
   /** An older-page read is in flight; the thread keeps its rows. */
@@ -201,15 +219,7 @@ export function ConversationsWorkbench({
   // The list can be filtered to rows that no longer contain the open session,
   // so the panel reads the controller's summary of the thread on screen.
   const activeWechat = state.activeSession;
-  // A wider window is only worth offering while the current page fills it:
-  // fewer rows than the window means the history is exhausted, the cap has no
-  // wider read, and an initial or selection read owns the pane. The
-  // controller enforces the same guards again in `loadOlder`; this flag only
-  // decides whether the action is shown.
-  const canLoadOlder =
-    state.messages.length >= state.messageLimit &&
-    state.messageLimit < MESSAGE_MAX_LIMIT &&
-    !state.messagesLoading;
+  const canLoadOlder = deriveCanLoadOlder(state);
   return (
     <ConversationsWorkbenchView
       state={state}

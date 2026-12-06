@@ -147,7 +147,7 @@ async function withWorkbenchModules(run) {
     optimizeDeps: { noDiscovery: true, include: [] },
   });
   try {
-    const { ConversationsWorkbench, ConversationsWorkbenchView } =
+    const { ConversationsWorkbench, ConversationsWorkbenchView, deriveCanLoadOlder } =
       await server.ssrLoadModule(
         "/src/features/wechat/conversations/ConversationsWorkbench.tsx",
       );
@@ -171,6 +171,7 @@ async function withWorkbenchModules(run) {
       render,
       ConversationsWorkbench,
       ConversationsWorkbenchView,
+      deriveCanLoadOlder,
       conversationsConnectionKey,
       WechatCoverageNotice,
     });
@@ -603,8 +604,9 @@ test("the view threads the container's load-older fields into the reading pane",
 
 test("the container derives the load-older flag and threads the paging fields", async () => {
   // The flag is a derivation, not controller state: it reads the snapshot's
-  // window, the service cap, and the pane's loading flag. The wiring check is
-  // a source check for the same reason as the other event wiring in this file.
+  // window, the service cap, and the pane's and list's loading flags. The
+  // wiring check is a source check for the same reason as the other event
+  // wiring in this file; the derivation itself is exercised by the next test.
   const source = await readFile(
     new URL(
       "../src/features/wechat/conversations/ConversationsWorkbench.tsx",
@@ -624,8 +626,8 @@ test("the container derives the load-older flag and threads the paging fields", 
   );
   assert.match(
     source,
-    /const canLoadOlder =\s*state\.messages\.length >= state\.messageLimit &&\s*state\.messageLimit < MESSAGE_MAX_LIMIT &&\s*!state\.messagesLoading;/,
-    "a full window below the cap on an idle pane is the only loadable state",
+    /const canLoadOlder = deriveCanLoadOlder\(state\);/,
+    "the container derives the action through the exported boundary helper",
   );
   assert.match(
     source,
@@ -637,6 +639,54 @@ test("the container derives the load-older flag and threads the paging fields", 
     /<ConversationThread[\s\S]*?canLoadOlder=\{canLoadOlder\}[\s\S]*?loadingOlder=\{loadingOlder\}[\s\S]*?olderErrorCode=\{olderErrorCode\}[\s\S]*?onLoadOlder=\{onLoadOlder\}/,
     "the view threads the paging fields into the reading pane",
   );
+});
+
+test("the load-older derivation requires a full window on an idle pane and an idle list", async () => {
+  // The container itself is not server-renderable with a meaningful paging
+  // state, so the snapshot grid runs against the exported derivation the
+  // container calls on every render.
+  await withWorkbenchModules(({ deriveCanLoadOlder }) => {
+    const fullWindow = Array.from({ length: 100 }, (_, index) => ({
+      ...MESSAGE_DIRECT,
+      id: `direct-1:${index + 1}`,
+    }));
+    const base = conversationsState({
+      sessions: [DIRECT],
+      activeSessionId: DIRECT.id,
+      activeSession: DIRECT,
+      messages: fullWindow,
+    });
+    assert.equal(
+      deriveCanLoadOlder(base),
+      true,
+      "a full 100-row window below the cap on an idle pane is loadable",
+    );
+    assert.equal(
+      deriveCanLoadOlder({ ...base, sessionsLoading: true }),
+      false,
+      "a list refresh in flight hides the action, matching loadOlder's guard",
+    );
+    assert.equal(
+      deriveCanLoadOlder({ ...base, messagesLoading: true }),
+      false,
+      "an initial or selection read hides the action",
+    );
+    assert.equal(
+      deriveCanLoadOlder({ ...base, loadingOlder: true }),
+      true,
+      "the busy flag keeps the action row mounted (and disabled) while the older read runs",
+    );
+    assert.equal(
+      deriveCanLoadOlder({ ...base, messageLimit: 500 }),
+      false,
+      "the service cap has no wider read",
+    );
+    assert.equal(
+      deriveCanLoadOlder({ ...base, messages: fullWindow.slice(0, 99) }),
+      false,
+      "fewer rows than the window means the history is exhausted",
+    );
+  });
 });
 
 test("the workbench forwards row selection, both retry scopes, the search field, and the per-pane errors", async () => {
