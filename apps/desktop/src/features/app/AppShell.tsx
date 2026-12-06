@@ -180,7 +180,12 @@ export function AppShell() {
   if (ready) {
     shell = (
       <>
-        <div className="app-chat-shell">
+        <div
+          className={cx(
+            "app-chat-shell",
+            productPage && "product-surface",
+          )}
+        >
           {productPage ? (
             <PrivateDomainNav
               page={page}

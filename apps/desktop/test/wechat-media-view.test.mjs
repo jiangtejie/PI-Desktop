@@ -87,7 +87,12 @@ async function withViewModules(run) {
         ),
       );
     const render = (props) =>
-      renderWith(WechatMediaView, { onRetry: () => undefined, ...props });
+      renderWith(WechatMediaView, {
+        kind: "voice",
+        messageId: "message-1",
+        onRetry: () => undefined,
+        ...props,
+      });
     const renderPreview = (props) => renderWith(WechatImagePreview, props);
     return await run({ render, renderPreview, WechatMediaView, WechatImagePreview });
   } finally {
@@ -170,17 +175,33 @@ test("the lightbox renders the same image in a labeled dialog with a close actio
   });
 });
 
-test("a ready voice renders an accessible audio player with the decoded payload", async () => {
+test("a ready voice renders the custom bubble with the decoded payload", async () => {
   await withViewModules(({ render }) => {
     const html = render({ kind: "voice", sender: SENDER, state: READY_VOICE });
+    assert.match(html, /class="wechat-voice"/, "a ready voice note renders the custom player");
+    const play = html.match(/<button[^>]*class="wechat-voice-play"[^>]*>/);
+    assert.ok(play, "the bubble carries one play/pause key");
+    assert.match(play[0], /aria-label="Play voice message"/);
+    assert.doesNotMatch(play[0], /is-playing/, "a fresh bubble starts paused");
+
+    const wave = html.match(/<div[^>]*class="wechat-voice-wave"([^>]*)>/);
+    assert.ok(wave, "the waveform is the seek bar");
+    assert.match(wave[1], /role="slider"/);
+    assert.match(wave[1], /aria-label="Voice message from Li Wei"/);
+    assert.equal(
+      (html.match(/<i style="height:/g) ?? []).length,
+      17,
+      "the deterministic waveform paints its full bar count",
+    );
+
     const audio = html.match(/<audio([^>]*)>/);
-    assert.ok(audio, "a ready voice note renders an <audio>");
+    assert.ok(audio, "the decoded payload still reaches a hidden audio element");
     const attrs = audio[1];
-    assert.match(attrs, /class="wechat-media-voice"/);
+    assert.match(attrs, /class="wechat-voice-audio"/);
     assert.match(attrs, new RegExp(`src="${VOICE_DATA_URL}"`));
-    assert.match(attrs, /controls=""/);
+    assert.doesNotMatch(attrs, /controls=/, "the platform chrome stays out of the bubble");
     assert.match(attrs, /preload="metadata"/);
-    assert.match(attrs, /aria-label="Voice message from Li Wei"/);
+    assert.match(html, /class="wechat-voice-duration"/);
     assert.doesNotMatch(html, /wechat-media-loading/);
     assert.doesNotMatch(html, /wechat-media-error/);
     assert.doesNotMatch(html, /<img/);
@@ -201,7 +222,7 @@ test("a ready payload whose kind does not match the row shows the unsupported fa
     // The same payload on its matching row still renders: the gate rejects
     // the pairing, not the payload shape.
     const valid = render({ kind: "voice", sender: SENDER, state: { phase: "ready", result: VOICE_RESULT, errorCode: null } });
-    assert.match(valid, /<audio/);
+    assert.match(valid, /class="wechat-voice"/);
     assert.doesNotMatch(valid, /wechat-media-error/);
   });
 });
@@ -286,6 +307,7 @@ test("sender text is React-escaped, never an HTML injection path", async () => {
     assert.match(
       voice,
       /aria-label="Voice message from Li &lt;b&gt;Wei&lt;\/b&gt; &amp; &quot;co&quot;"/,
+      "the seek slider name is escaped sender text",
     );
     assert.doesNotMatch(voice, /<b>Wei<\/b>/);
   });

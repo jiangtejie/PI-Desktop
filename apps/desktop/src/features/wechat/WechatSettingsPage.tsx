@@ -37,7 +37,7 @@ export function WechatSettingsPage() {
 
   if (state.status === null) {
     return (
-      <div className="settings-stack" aria-busy={state.loading || undefined}>
+      <div className="settings-stack wechat-settings" aria-busy={state.loading || undefined}>
         {actionErrorNotice ?? (
           <SettingsCard title={t("wechat.connection.title")}>
             <div className="settings-config-sync-refresh" role="status">
@@ -51,7 +51,7 @@ export function WechatSettingsPage() {
   }
 
   return (
-    <div className="settings-stack">
+    <div className="settings-stack wechat-settings">
       {actionErrorNotice}
       <WechatConnectionCard
         status={state.status}

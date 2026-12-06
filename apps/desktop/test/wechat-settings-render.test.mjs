@@ -369,7 +369,7 @@ test("the settings destination wires the page and no component calls invoke dire
   assert.match(search, /titleKey: "settings\.wechat"/);
 
   const page = await read("features/settings/SettingsPage.tsx");
-  assert.match(page, /wechat: <IconChat size=\{14\} \/>/);
+  assert.match(page, /wechat: <IconSmartphone size=\{14\} \/>/);
 
   const destination = await read("features/settings/SettingsDestinationContent.tsx");
   assert.match(destination, /tab === "wechat" && <WechatSettingsPage \/>/);

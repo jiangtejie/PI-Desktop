@@ -501,6 +501,14 @@ Implementation constraints:
   is presentation only; Main remains authoritative.
 - The first-run onboarding and Conversations workbench are P1-B.
 
+P1-B extends the retained UI reads with two display-only optional fields
+(additive and backward-compatible; the model-facing tool payloads are
+unchanged): `sessions.list` rows may carry `lastMessagePreview` (bounded to
+120 characters) and `lastSender`, and `messages.list` rows may carry
+`isSend` when the reader can tell the account's own messages. An absent
+field renders as unknown: no preview falls back to the kind label, and a
+message without `isSend` stays on the received side instead of guessing.
+
 ## 8. Security and privacy
 
 - Read-only: no WeChat writes, no sending, no UI automation.

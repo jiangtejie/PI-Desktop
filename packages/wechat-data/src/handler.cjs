@@ -33,6 +33,9 @@ const MESSAGE_SEARCH_LIMIT_DEFAULT = 20;
 const MESSAGE_SEARCH_LIMIT_MAX = 50;
 const MESSAGE_SEARCH_SNIPPET_MAX = 200;
 
+/** The session row's last-message preview stays a bounded one-liner. */
+const SESSION_PREVIEW_MAX = 120;
+
 /** The typed latest-message window is wider than the model-facing tool cap. */
 const MESSAGES_LIST_LIMIT_DEFAULT = 10;
 const MESSAGES_LIST_LIMIT_MAX = 500;
@@ -134,13 +137,20 @@ function mapSession(row) {
           ? "direct"
           : "official";
   const last = Number(row["最后时间"] ?? 0);
-  return {
+  const session = {
     id: String(row["会话"] ?? ""),
     title: String(row["显示名"] ?? row["会话"] ?? ""),
     kind,
     unread: Number(row["未读"] ?? 0),
     lastMessageAt: last > 0 && last < 1e12 ? last * 1000 : last,
   };
+  // The reader already carries the retained summary and its sender; they stay
+  // optional so a fixture without them never claims an empty preview.
+  const preview = String(row["摘要"] ?? "").trim();
+  if (preview) session.lastMessagePreview = truncateText(preview, SESSION_PREVIEW_MAX);
+  const lastSender = String(row["最后发送者"] ?? "").trim();
+  if (lastSender) session.lastSender = truncateText(lastSender, TOOL_TITLE_MAX);
+  return session;
 }
 
 /** Session search matches the display title or the session id, case-insensitively. */
@@ -320,7 +330,7 @@ function createHandler({
       Number.isFinite(createTime) && createTime > 0
         ? createTime * 1000
         : Date.parse(String(row.time ?? "").replace(/\//g, "-"));
-    return {
+    const message = {
       id: serverId && serverId !== "0" ? `srv:${serverId}` : `${sessionId}:${localId || index}`,
       sessionId,
       sender: String(row.sender ?? ""),
@@ -331,6 +341,10 @@ function createHandler({
       mediaId,
       mediaKind,
     };
+    // The reader marks the account's own messages; a row without the flag
+    // keeps the field absent instead of claiming a direction.
+    if (typeof row.isSend === "boolean") message.isSend = row.isSend;
+    return message;
   }
 
   /**

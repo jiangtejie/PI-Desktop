@@ -119,7 +119,7 @@ async function withListModules(run) {
     const { ConversationList } = await server.ssrLoadModule(
       "/src/features/wechat/conversations/ConversationList.tsx",
     );
-    const { wechatTimeLabel } = await server.ssrLoadModule(
+    const { wechatTimeLabel, wechatListTimeLabel } = await server.ssrLoadModule(
       "/src/features/wechat/conversations/wechat-time.ts",
     );
     const { highlightSegments } = await server.ssrLoadModule(
@@ -135,7 +135,7 @@ async function withListModules(run) {
       renderToStaticMarkup(
         createElement(I18nextProvider, { i18n }, createElement(Component, props)),
       );
-    return await run({ render, ConversationList, wechatTimeLabel, highlightSegments });
+    return await run({ render, ConversationList, wechatTimeLabel, wechatListTimeLabel, highlightSegments });
   } finally {
     await server.close();
   }
@@ -508,7 +508,7 @@ test("a message search with nothing retained yet shows its loading note", async 
 });
 
 test("rows render title, kind label, unread count, and the last-activity time in service order", async () => {
-  await withListModules(({ render, ConversationList }) => {
+  await withListModules(({ render, ConversationList, wechatListTimeLabel }) => {
     const html = render(
       ConversationList,
       listProps({ sessions: [DIRECT, GROUP, OFFICIAL], activeSessionId: "group-1" }),
@@ -524,11 +524,21 @@ test("rows render title, kind label, unread count, and the last-activity time in
     const official = html.indexOf("Product updates");
     assert.ok(direct !== -1 && direct < group && group < official, "rows keep service order");
 
-    // The kind is visible row text; the badge's class string is presentation
-    // and would churn with the design system, so it is not pinned here.
-    assert.match(html, />Direct<\/span>/);
-    assert.match(html, />Group<\/span>/);
-    assert.match(html, />Official<\/span>/);
+    // Groups and official accounts carry a small kind tag beside the title;
+    // a direct chat needs none. Without a retained preview the kind label
+    // still fills the second line, so the row never reads as blank.
+    assert.match(html, /class="conversation-row-kind">Group<\/span>/);
+    assert.match(html, /class="conversation-row-kind">Official<\/span>/);
+    assert.doesNotMatch(
+      html,
+      /class="conversation-row-kind">Direct<\/span>/,
+      "a direct chat carries no kind tag",
+    );
+    assert.match(
+      html,
+      /class="conversation-row-summary"[^>]*>Direct<\/span>/,
+      "without a preview the kind labels the second line",
+    );
 
     const items = [...html.matchAll(/<li>([\s\S]*?)<\/li>/g)].map((match) => match[1]);
 
@@ -558,8 +568,37 @@ test("rows render title, kind label, unread count, and the last-activity time in
       /<time class="conversation-row-time" dateTime="([^"]*)">([^<]*)<\/time>/i,
     );
     assert.ok(time, "each row carries a <time> label for lastMessageAt");
-    assert.equal(time[2], expectedTime(GROUP.lastMessageAt));
+    assert.equal(
+      time[2],
+      wechatListTimeLabel(GROUP.lastMessageAt, "en", { yesterday: "Yesterday" }),
+      "the row uses the relative list label",
+    );
     assert.equal(time[1], new Date(GROUP.lastMessageAt).toISOString());
+  });
+});
+
+test("retained previews label the second line and groups prefix their sender", async () => {
+  await withListModules(({ render, ConversationList }) => {
+    const direct = { ...DIRECT, lastMessagePreview: "Thanks!" };
+    const group = {
+      ...GROUP,
+      lastMessagePreview: "See you at six.",
+      lastSender: "Chen Yu",
+    };
+    const html = render(
+      ConversationList,
+      listProps({ sessions: [direct, group] }),
+    );
+    assert.match(
+      html,
+      /class="conversation-row-summary" title="Thanks!">Thanks!<\/span>/,
+      "a direct chat shows the preview alone",
+    );
+    assert.match(
+      html,
+      /class="conversation-row-summary" title="Chen Yu: See you at six\.">Chen Yu: See you at six\.<\/span>/,
+      "a group chat prefixes the last sender",
+    );
   });
 });
 
@@ -719,7 +758,11 @@ test("the source wires row selection, typing, and the empty action to the caller
     /<h3 className="conversation-list-section-title" id=\{SESSIONS_SECTION_ID\}>\s*\{t\("privateDomain\.conversations\.sessionsSection"\)\}/,
     "the sessions section has its own heading copy, not the page title",
   );
-  assert.match(source, /wechatTimeLabel\(session\.lastMessageAt, locale\)/);
+  assert.match(
+    source,
+    /wechatListTimeLabel\(session\.lastMessageAt, locale, \{/,
+    "the row uses the relative list label",
+  );
   assert.doesNotMatch(source, /t\(`/, "copy keys are literals, never built from a template");
   assert.doesNotMatch(
     source,

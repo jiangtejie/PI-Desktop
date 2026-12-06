@@ -1,12 +1,22 @@
-import { useCallback, useLayoutEffect, useRef } from "react";
+import { useCallback, useLayoutEffect, useMemo, useRef } from "react";
 import { useTranslation } from "react-i18next";
-import type { WechatMessageSummary } from "@pi-desktop/shared";
+import type { WechatMessageSummary, WechatSessionKind } from "@pi-desktop/shared";
 import { Button } from "../../../components/ui";
 import { IconChat, IconRefresh } from "../../../components/icons";
 import { wechatErrorCopyKey } from "../wechat-api";
 import { WechatActionErrorNotice } from "../WechatActionErrorNotice";
 import { WechatMessage } from "./WechatMessage";
+import { conversationInitial } from "./conversation-initial";
+import { groupWechatMessages } from "./wechat-message-groups";
+import { wechatDividerParts } from "./wechat-time";
 import type { ConversationsSessionRef } from "./conversations-controller";
+
+/** Literal catalog keys per kind, so the parity scan sees every key. */
+const KIND_LABEL_KEYS: Record<WechatSessionKind, string> = {
+  group: "privateDomain.conversations.group",
+  direct: "privateDomain.conversations.direct",
+  official: "privateDomain.conversations.official",
+};
 
 /**
  * The Conversations workbench's reading pane.
@@ -91,7 +101,8 @@ export function ConversationThread({
   onLoadOlder,
   onRetry,
 }: ConversationThreadProps) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const locale = i18n.resolvedLanguage ?? i18n.language;
   const listRef = useRef<HTMLOListElement | null>(null);
   const focusRowRef = useRef<HTMLLIElement | null>(null);
   const focusScrolledRef = useRef<string | null>(null);
@@ -115,6 +126,21 @@ export function ConversationThread({
   }, []);
 
   const sessionId = session === null ? null : session.id;
+  // The page arrives oldest first; the grouped rows add time dividers and
+  // hide repeated sender lines. Memoized so unrelated re-renders keep the
+  // item identity (and the focus row ref lookup) stable.
+  const threadItems = useMemo(() => groupWechatMessages(messages), [messages]);
+  const dividerLabel = (at: number): string => {
+    const parts = wechatDividerParts(at, locale);
+    if (parts === null) return "";
+    if (parts.relative === "today") {
+      return `${t("privateDomain.conversations.timeToday")} ${parts.text}`;
+    }
+    if (parts.relative === "yesterday") {
+      return `${t("privateDomain.conversations.timeYesterday")} ${parts.text}`;
+    }
+    return parts.text;
+  };
 
   // A pending anchor belongs to the thread that asked for it: a session
   // switch drops it before the new history can render.
@@ -201,9 +227,17 @@ export function ConversationThread({
   return (
     <section className="conversation-thread" aria-labelledby={TITLE_ID}>
       <header className="conversation-thread-head">
+        <span className="conversation-thread-avatar" aria-hidden>
+          {conversationInitial(session.title)}
+        </span>
         <h2 className="conversation-thread-title" id={TITLE_ID}>
           {session.title}
         </h2>
+        {session.kind ? (
+          <span className="conversation-thread-kind">
+            {t(KIND_LABEL_KEYS[session.kind])}
+          </span>
+        ) : null}
       </header>
       {errorCode === null ? null : (
         <WechatActionErrorNotice
@@ -261,16 +295,29 @@ export function ConversationThread({
             ref={attachMessageList}
             key="messages"
           >
-            {messages.map((message) => (
-              <WechatMessage
-                key={message.id}
-                message={message}
-                highlighted={message.id === focusMessageId}
-                rowRef={
-                  message.id === focusMessageId ? attachFocusRow : undefined
-                }
-              />
-            ))}
+            {threadItems.map((item) =>
+              item.type === "divider" ? (
+                // A time divider is a visual landmark, not content: it stays
+                // out of the accessible message sequence.
+                <li
+                  key={item.key}
+                  className="wechat-thread-divider"
+                  aria-hidden="true"
+                >
+                  <span>{dividerLabel(item.at)}</span>
+                </li>
+              ) : (
+                <WechatMessage
+                  key={item.key}
+                  message={item.message}
+                  showHead={item.showHead}
+                  highlighted={item.message.id === focusMessageId}
+                  rowRef={
+                    item.message.id === focusMessageId ? attachFocusRow : undefined
+                  }
+                />
+              ),
+            )}
           </ol>
         </>
       ) : errorCode === null ? (

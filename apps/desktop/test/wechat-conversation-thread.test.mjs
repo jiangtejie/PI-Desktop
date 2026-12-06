@@ -49,10 +49,9 @@ function message(overrides = {}) {
   };
 }
 
+// The head line shows the clock only; the time divider carries the date.
 const expectedTime = (ms) =>
-  new Intl.DateTimeFormat("en", { dateStyle: "short", timeStyle: "short" }).format(
-    new Date(ms),
-  );
+  new Intl.DateTimeFormat("en", { timeStyle: "short" }).format(new Date(ms));
 
 const expectedIso = (ms) => new Date(ms).toISOString();
 
@@ -143,7 +142,7 @@ test("a selected session heads the thread and text rows carry sender, text, and 
 
     const list = html.match(/<ol([^>]*)>/);
     assert.ok(list, "the thread renders one semantic message list");
-    const items = [...html.matchAll(/<li[^>]*>([\s\S]*?)<\/li>/g)].map((match) => match[1]);
+    const items = [...html.matchAll(/<li[^>]*class="wechat-message[^"]*"[^>]*>([\s\S]*?)<\/li>/g)].map((match) => match[1]);
     assert.equal(items.length, 2);
 
     assert.match(items[0], /Li Wei/, "the sender is visible on the row");
@@ -175,6 +174,47 @@ test("a selected session heads the thread and text rows carry sender, text, and 
       secondTime[1],
       new RegExp(`dateTime="${expectedIso(withTimeText.createdAt).replace(/\./g, "\\.")}"`, "i"),
     );
+  });
+});
+
+test("own messages mirror the row and a sender run hides repeated heads", async () => {
+  await withThreadModules(({ render, ConversationThread }) => {
+    const html = render(
+      ConversationThread,
+      threadProps({
+        messages: [
+          message({ id: "peer-1", sender: "Li Wei", isSend: false }),
+          message({ id: "own-1", sender: "Me", isSend: true, createdAt: CREATED_AT + 1_000 }),
+          message({ id: "own-2", sender: "Me", isSend: true, createdAt: CREATED_AT + 2_000 }),
+        ],
+      }),
+    );
+    assert.equal(
+      (html.match(/class="wechat-thread-divider"/g) ?? []).length,
+      1,
+      "one time block gets one divider",
+    );
+    const items = [...html.matchAll(/<li[^>]*class="wechat-message[^"]*"[^>]*>([\s\S]*?)<\/li>/g)].map(
+      (match) => match[1],
+    );
+    assert.equal(items.length, 3);
+    assert.equal(
+      (html.match(/<li class="wechat-message"/g) ?? []).length,
+      1,
+      "a received row carries no direction class",
+    );
+    assert.equal(
+      (html.match(/class="wechat-message is-send"/g) ?? []).length,
+      2,
+      "the own rows mirror to the right",
+    );
+    assert.equal(
+      (items[1].match(/wechat-message-head/g) ?? []).length,
+      1,
+      "a direction change starts a new head line",
+    );
+    assert.doesNotMatch(items[2], /wechat-message-head/, "a continued run hides its head line");
+    assert.equal((items[2].match(/<time/g) ?? []).length, 0, "the continued row repeats no moment");
   });
 });
 
@@ -267,7 +307,7 @@ test("image and voice rows with a media id mount the media boundary below the me
         ],
       }),
     );
-    const items = [...html.matchAll(/<li[^>]*>([\s\S]*?)<\/li>/g)].map((match) => match[1]);
+    const items = [...html.matchAll(/<li[^>]*class="wechat-message[^"]*"[^>]*>([\s\S]*?)<\/li>/g)].map((match) => match[1]);
     assert.equal(items.length, 2);
 
     assert.match(
@@ -338,7 +378,7 @@ test("image and voice rows without a usable media id keep the pending copy", asy
         ],
       }),
     );
-    const items = [...html.matchAll(/<li[^>]*>([\s\S]*?)<\/li>/g)].map((match) => match[1]);
+    const items = [...html.matchAll(/<li[^>]*class="wechat-message[^"]*"[^>]*>([\s\S]*?)<\/li>/g)].map((match) => match[1]);
     assert.equal(items.length, 4);
     for (const item of items) {
       assert.match(item, /Media preview is not available yet/);
@@ -372,7 +412,7 @@ test("a video row with a media id mounts the video boundary below its caption", 
         ],
       }),
     );
-    const items = [...html.matchAll(/<li[^>]*>([\s\S]*?)<\/li>/g)].map((match) => match[1]);
+    const items = [...html.matchAll(/<li[^>]*class="wechat-message[^"]*"[^>]*>([\s\S]*?)<\/li>/g)].map((match) => match[1]);
     assert.equal(items.length, 1);
     assert.match(
       items[0],
@@ -430,7 +470,7 @@ test("video rows without a usable media id and file rows keep the pending copy",
       4,
       "video rows without an id and the file row render the pending copy",
     );
-    const items = [...html.matchAll(/<li[^>]*>([\s\S]*?)<\/li>/g)].map((match) => match[1]);
+    const items = [...html.matchAll(/<li[^>]*class="wechat-message[^"]*"[^>]*>([\s\S]*?)<\/li>/g)].map((match) => match[1]);
     assert.equal(items.length, 4);
     assert.match(items[0], /Clip/, "the video text still renders next to the placeholder");
     assert.ok(
@@ -462,7 +502,7 @@ test("system notices render their text and an empty row falls back to the pendin
         ],
       }),
     );
-    const items = [...html.matchAll(/<li[^>]*>([\s\S]*?)<\/li>/g)].map((match) => match[1]);
+    const items = [...html.matchAll(/<li[^>]*class="wechat-message[^"]*"[^>]*>([\s\S]*?)<\/li>/g)].map((match) => match[1]);
     assert.equal(items.length, 2);
     assert.match(items[0], /You joined the group\./);
     assert.match(
@@ -709,7 +749,7 @@ test("a focused search hit swaps older paging for a banner and tints its row", a
 test("the source keeps the shared notice, the mount scroll, and the catalog time label", async () => {
   // SSR markup carries no event wiring, so the retry/time contract is pinned at
   // the source: the thread must keep the shared error notice and the message
-  // row must derive its label through wechatTimeLabel. React text rendering
+  // row must derive its label through wechatClockLabel. React text rendering
   // must stay the only path for message text.
   const threadSource = await readFile(
     new URL("../src/features/wechat/conversations/ConversationThread.tsx", import.meta.url),
@@ -807,7 +847,11 @@ test("the source keeps the shared notice, the mount scroll, and the catalog time
     new URL("../src/features/wechat/conversations/WechatMessage.tsx", import.meta.url),
     "utf8",
   );
-  assert.match(messageSource, /wechatTimeLabel\(message\.createdAt, locale\)/);
+  assert.match(
+    messageSource,
+    /wechatClockLabel\(message\.createdAt, locale\)/,
+    "the head line shows the clock; the divider carries the date",
+  );
   // The media boundary is the shared per-row container; the row itself never
   // reads a payload or injects markup.
   assert.match(

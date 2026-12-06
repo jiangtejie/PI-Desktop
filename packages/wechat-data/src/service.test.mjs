@@ -152,6 +152,49 @@ test("lists the latest sessions with the requested limit when no query is given"
   assert.equal(blank.data.sessions.length, 2);
 });
 
+test("sessions.list carries the reader's preview and sender only when present", async () => {
+  const rows = [
+    {
+      会话: "group-1",
+      显示名: "Studio",
+      sessionType: "group",
+      未读: 2,
+      最后时间: 1_796_000_300,
+      摘要: "  See you at six.  ",
+      最后发送者: "Li Wei",
+    },
+    {
+      会话: "direct-1",
+      显示名: "Chen",
+      sessionType: "private",
+      未读: 0,
+      最后时间: 1_796_000_200,
+      摘要: "   ",
+      最后发送者: "",
+    },
+    {
+      会话: "long-1",
+      显示名: "Long",
+      sessionType: "official",
+      未读: 0,
+      最后时间: 1_796_000_100,
+      摘要: "x".repeat(400),
+      最后发送者: "y".repeat(400),
+    },
+  ];
+  const { handler } = await connectedSessionHandler(rows);
+  const page = await handler.handle({ method: "sessions.list", params: { limit: 3 } });
+  assert.equal(page.ok, true, JSON.stringify(page));
+  const [group, direct, long] = page.data.sessions;
+  assert.equal(group.lastMessagePreview, "See you at six.");
+  assert.equal(group.lastSender, "Li Wei");
+  assert.equal("lastMessagePreview" in direct, false, "a blank summary stays absent");
+  assert.equal("lastSender" in direct, false, "a blank sender stays absent");
+  assert.equal(long.lastMessagePreview.length, 120, "the preview is bounded");
+  assert.equal(long.lastSender.length, TOOL_TITLE_MAX, "the sender is bounded");
+});
+
+
 test("filters sessions by title or id case-insensitively", async () => {
   const rows = [
     { 会话: "GROUP-SALES", 显示名: "产品交流群", sessionType: "group", 未读: 3, 最后时间: 1_796_000_300 },
@@ -990,6 +1033,48 @@ test("messages.list focus reads a window around the fixture anchor", async () =>
     assert.equal(invalid.error.code, "INVALID_ARGUMENT", String(focusAt));
   }
 });
+
+test("messages.list maps the reader's own-message flag without guessing", async () => {
+  const rows = [
+    {
+      localId: 1,
+      serverId: "11",
+      sender: "我",
+      localType: 1,
+      content: "on my way",
+      createTime: 1_796_000_001,
+      isSend: true,
+    },
+    {
+      localId: 2,
+      serverId: "12",
+      sender: "Li Wei",
+      localType: 1,
+      content: "ok",
+      createTime: 1_796_000_002,
+      isSend: false,
+    },
+    {
+      localId: 3,
+      serverId: "13",
+      sender: "Li Wei",
+      localType: 1,
+      content: "no flag",
+      createTime: 1_796_000_003,
+    },
+  ];
+  const { handler } = await connectedMessagesHandler({ rows });
+  const page = await handler.handle({
+    method: "messages.list",
+    params: { sessionId: "session-1", limit: 10 },
+  });
+  assert.equal(page.ok, true, JSON.stringify(page));
+  const [sent, received, unknown] = page.data.messages;
+  assert.equal(sent.isSend, true);
+  assert.equal(received.isSend, false);
+  assert.equal("isSend" in unknown, false, "a row without the flag keeps the field absent");
+});
+
 
 test("messages.list focus uses the around reader and marks the closest row", async () => {
   const rows = [1, 2, 3].map((index) => ({

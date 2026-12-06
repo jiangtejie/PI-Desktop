@@ -3,7 +3,7 @@ import type { WechatMessageKind, WechatMessageSummary } from "@pi-desktop/shared
 import { WechatMedia } from "./WechatMedia";
 import { WechatVideo } from "./WechatVideo";
 import { conversationInitial } from "./conversation-initial";
-import { wechatTimeLabel } from "./wechat-time";
+import { wechatClockLabel } from "./wechat-time";
 
 /**
  * One message row in the conversation thread.
@@ -47,12 +47,18 @@ export type WechatMessageProps = {
   highlighted?: boolean;
   /** The focused row's node, so the thread can scroll it into view once. */
   rowRef?: (node: HTMLLIElement | null) => void;
+  /**
+   * The sender line renders on the first row of a run; consecutive rows from
+   * the same sender hide it. Standalone renders default to showing it.
+   */
+  showHead?: boolean;
 };
 
 export function WechatMessage({
   message,
   highlighted = false,
   rowRef,
+  showHead = true,
 }: WechatMessageProps) {
   const { t, i18n } = useTranslation();
   const locale = i18n.resolvedLanguage ?? i18n.language;
@@ -62,7 +68,9 @@ export function WechatMessage({
       ? sentAt.toISOString()
       : undefined;
   const providedTime = message.timeText?.trim();
-  const timeLabel = providedTime || wechatTimeLabel(message.createdAt, locale);
+  // The head line shows the clock only; the time divider above the block
+  // already carries the date.
+  const timeLabel = providedTime || wechatClockLabel(message.createdAt, locale);
   const hasText = message.text.trim().length > 0;
   // A system notice is a centered row of its own: it has no sender row to
   // speak of and no bubble to reply into.
@@ -106,7 +114,13 @@ export function WechatMessage({
   return (
     <li
       ref={rowRef}
-      className={highlighted ? "wechat-message wechat-message-focus" : "wechat-message"}
+      className={[
+        "wechat-message",
+        message.isSend === true ? "is-send" : null,
+        highlighted ? "wechat-message-focus" : null,
+      ]
+        .filter(Boolean)
+        .join(" ")}
       data-message-id={message.id}
     >
       {isSystem ? (
@@ -117,12 +131,14 @@ export function WechatMessage({
             {conversationInitial(message.sender)}
           </span>
           <div className="wechat-message-body">
-            <div className="wechat-message-head">
-              <span className="wechat-message-sender">{message.sender}</span>
-              <time className="wechat-message-time" dateTime={machineTime}>
-                {timeLabel ?? t("privateDomain.conversations.messageTimeUnknown")}
-              </time>
-            </div>
+            {showHead ? (
+              <div className="wechat-message-head">
+                <span className="wechat-message-sender">{message.sender}</span>
+                <time className="wechat-message-time" dateTime={machineTime}>
+                  {timeLabel ?? t("privateDomain.conversations.messageTimeUnknown")}
+                </time>
+              </div>
+            ) : null}
             <div className="wechat-message-bubble">{body}</div>
           </div>
         </>

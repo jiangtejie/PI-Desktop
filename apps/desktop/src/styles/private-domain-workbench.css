@@ -1,0 +1,1230 @@
+/*
+  Conversations workbench — the WeChat reading surface.
+
+  Layout: the session column (raised panel) | the message canvas (sunken with a
+  whisper of brand light) | the assistant rail. The three column headers share
+  one 48px band, so the column titles, the search field, and the assistant
+  toggle land on a single baseline.
+
+  Selection is one expression across the product: a brand-tinted wash plus a
+  1px brand hairline. Times, counts, and voice durations use the mono face so
+  the trailing columns line up down the list. Glow is reserved for the focused
+  row; hover only changes the fill.
+*/
+
+.conversations-surface {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  /* The product titlebar is an absolutely positioned drag band; without the
+     reserve the workbench's first rows paint underneath it. */
+  padding-top: var(--ds-toolbar-height);
+  flex-direction: column;
+  overflow-y: auto;
+  background: var(--ds-bg-primary);
+}
+
+.conversations-workbench {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  /* Shared header band: the contact column's search, the reading pane's title,
+     and the assistant rail's toggle all start on this one 48px line. */
+  --conversation-head-height: 48px;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+/* The single coverage banner spans both panes. */
+.conversations-workbench > .wechat-coverage-notice {
+  flex: none;
+  margin: 12px 12px 0;
+}
+
+.conversations-workbench-panes {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+
+.conversations-workbench-panes .conversation-list {
+  flex: 0 0 auto;
+  /* Wide enough for the kind tag plus a multi-glyph WeChat title at the
+     default window, and capped so the reading pane keeps the majority. */
+  width: clamp(256px, 23%, 296px);
+  overflow: hidden;
+}
+
+.conversations-workbench-panes .conversation-thread {
+  overflow: hidden;
+}
+
+/*
+  Conversation list — the workbench's contact column. One bounded scroll
+  region of monogram rows in the service's last-activity order: the avatar,
+  the conversation title (with a small kind tag for groups/official accounts)
+  and its last-activity time on the first line, the retained last-message
+  preview and the unread count on the second. The section heading is visually
+  hidden because the product titlebar already names the page; it stays the
+  `aria-labelledby` target.
+*/
+
+.conversation-list {
+  position: relative;
+  display: flex;
+  min-height: 0;
+  flex-direction: column;
+  gap: 8px;
+  padding: 6px 8px 12px;
+  border-right: 1px solid var(--ds-border-default);
+  /* The contact column is the raised panel; the reading pane keeps the
+     sunken canvas, and one hairline does the partition. */
+  background: var(--ds-bg-secondary);
+}
+
+.conversation-list-head {
+  display: flex;
+  height: var(--conversation-head-height);
+  flex: none;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: center;
+  padding: 0 4px;
+  /* The same hairline the reading pane draws under its title, so the two
+     column headers end on one line across the workbench. */
+  border-bottom: 1px solid var(--ds-border-subtle);
+}
+
+.conversation-list-title {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* The shared alert frame keeps its warning ink but loses its page margins
+   inside the column. */
+.conversation-list .settings-config-sync-alert {
+  margin: 0;
+}
+
+.conversation-list-items {
+  display: flex;
+  min-height: 0;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+/* One row: the monogram plate beside a two-line body (title + moment, then
+   preview + unread count). The fill carries selection; the body never
+   reflows between kinds because the trailing column is fixed. */
+.conversation-row {
+  display: flex;
+  width: 100%;
+  min-height: 56px;
+  align-items: center;
+  gap: 10px;
+  border: 0;
+  border-radius: var(--radius-md);
+  padding: 8px 10px;
+  background: transparent;
+  text-align: left;
+  transition:
+    background var(--motion-duration-fast) var(--motion-ease-out);
+}
+
+.conversation-row:hover {
+  background: var(--ds-bg-hover);
+}
+
+/* Selection = one brand wash plus a 1px brand hairline. */
+.conversation-row[aria-current="true"] {
+  background: var(--pd-brand-soft);
+  box-shadow: inset 0 0 0 1px var(--pd-brand-line);
+}
+
+.conversation-row:active {
+  transform: scale(0.995);
+}
+
+.conversation-row-avatar {
+  display: grid;
+  width: 36px;
+  height: 36px;
+  flex: none;
+  place-items: center;
+  border-radius: var(--radius-xs);
+  background: var(--ds-tile-deep);
+  color: var(--ds-text-secondary);
+  font-size: var(--text-lg);
+  font-weight: var(--font-weight-semibold);
+  box-shadow: inset 0 0 0 1px
+    color-mix(in oklab, var(--ds-text-primary) 8%, transparent);
+}
+
+.conversation-row[aria-current="true"] .conversation-row-avatar {
+  background: var(--pd-brand-soft);
+  color: var(--pd-brand);
+  box-shadow: inset 0 0 0 1px var(--pd-brand-line);
+}
+
+.conversation-row-main {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+  gap: 3px;
+  justify-content: center;
+}
+
+.conversation-row-top,
+.conversation-row-bottom {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 8px;
+}
+
+.conversation-row-title {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  align-items: center;
+  gap: 5px;
+  overflow: hidden;
+  color: var(--ds-text-primary);
+  font-size: var(--text-md);
+  font-weight: var(--font-weight-semibold);
+  line-height: var(--leading-tight);
+}
+
+.conversation-row-title-text {
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Group / official marker: one outline chip in the brand tint, so the kind
+   reads without a second text line. A direct chat needs no tag. */
+.conversation-row-kind {
+  display: inline-flex;
+  height: 16px;
+  flex: none;
+  align-items: center;
+  padding: 0 5px;
+  border: 1px solid var(--pd-brand-line);
+  border-radius: var(--radius-3xs);
+  background: var(--pd-brand-soft);
+  color: var(--pd-brand);
+  font-size: var(--text-3xs);
+  font-weight: var(--font-weight-semibold);
+  line-height: var(--leading-none);
+}
+
+.conversation-row-time {
+  flex: none;
+  color: var(--ds-text-muted);
+  font-family: var(--font-mono);
+  font-size: var(--text-3xs);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: var(--tracking-tight);
+  line-height: var(--leading-tight);
+  white-space: nowrap;
+}
+
+.conversation-row-bottom .conversation-row-summary {
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+  color: var(--ds-text-muted);
+  font-size: var(--text-sm);
+  line-height: var(--leading-tight);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The count alone in a soft status pill, WeChat-style. The localized word
+   stays in the markup for assistive tech without widening the badge. */
+.conversation-row-unread {
+  display: inline-flex;
+  min-width: 18px;
+  height: 18px;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  margin-left: auto;
+  padding: 0 5px;
+  border: 1px solid color-mix(in oklab, var(--ds-error) 34%, transparent);
+  border-radius: var(--radius-full);
+  background: color-mix(in oklab, var(--ds-error) 12%, transparent);
+  color: var(--ds-error);
+  font-family: var(--font-mono);
+  font-size: var(--text-3xs);
+  font-variant-numeric: tabular-nums;
+  font-weight: var(--font-weight-medium);
+  line-height: var(--leading-none);
+}
+
+.conversation-unread-label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.conversation-list-empty {
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+  padding: 12px;
+}
+
+.conversation-list-empty h3 {
+  margin: 0;
+  color: var(--ds-text-primary);
+  font-size: var(--text-md);
+  font-weight: var(--font-weight-medium);
+}
+
+.conversation-list-empty p {
+  margin: 0;
+  color: var(--ds-text-muted);
+  font-size: var(--text-sm);
+  line-height: var(--leading-body);
+}
+
+/*
+  Mixed search results. A query splits the column into its two result kinds:
+  session rows under "Conversations" and message-body hits under "Messages".
+  One scroll container holds both sections.
+*/
+
+.conversation-list-results {
+  display: flex;
+  min-height: 0;
+  flex-direction: column;
+  gap: 12px;
+  overflow-y: auto;
+}
+
+.conversation-list-results .conversation-list-items {
+  overflow: visible;
+}
+
+.conversation-list-section {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.conversation-list-section-title {
+  margin: 0;
+  color: var(--ds-text-muted);
+  font-size: var(--text-xs-plus);
+  font-weight: var(--font-weight-semibold);
+  letter-spacing: var(--tracking-wide);
+  text-transform: uppercase;
+}
+
+:lang(zh-CN) .conversation-list-section-title,
+:lang(zh-TW) .conversation-list-section-title {
+  letter-spacing: var(--tracking-normal);
+  text-transform: none;
+}
+
+/* A message hit is a button row: session title and moment on the head, the
+   sender above the bounded snippet. */
+.conversation-message-hits {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.conversation-message-hit {
+  display: flex;
+  width: 100%;
+  flex-direction: column;
+  gap: 2px;
+  border: 0;
+  border-radius: var(--radius-md);
+  padding: 8px 10px;
+  background: transparent;
+  text-align: left;
+  transition: background var(--motion-duration-fast) var(--motion-ease-out);
+}
+
+.conversation-message-hit:hover {
+  background: var(--ds-bg-hover);
+}
+
+.conversation-message-hit-head {
+  display: flex;
+  min-width: 0;
+  align-items: baseline;
+  gap: 6px;
+}
+
+.conversation-message-hit-title {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--ds-text-primary);
+  font-size: var(--text-md);
+  font-weight: var(--font-weight-medium);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.conversation-message-hit-time {
+  flex: none;
+  margin-left: auto;
+  color: var(--ds-text-muted);
+  font-family: var(--font-mono);
+  font-size: var(--text-3xs);
+}
+
+.conversation-message-hit-sender {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--ds-text-muted);
+  font-size: var(--text-xs-plus);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.conversation-message-hit-snippet {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--ds-text-secondary);
+  font-size: var(--text-sm);
+  line-height: var(--leading-body);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.conversation-search-mark {
+  border-radius: var(--radius-3xs);
+  padding: 0 1px;
+  background: color-mix(in oklab, var(--pd-brand) 22%, transparent);
+  color: inherit;
+}
+
+.conversation-list-section-status,
+.conversation-message-search-note {
+  margin: 0;
+  padding: 2px 10px;
+  color: var(--ds-text-muted);
+  font-size: var(--text-xs);
+  line-height: var(--leading-body);
+}
+
+/*
+  Conversation thread — the reading pane. The selected session's title heads
+  one semantic message list: a header band with the monogram, title, and kind
+  tag; time dividers between blocks; and WeChat-style entries where the
+  sender line appears once per run and the own side sits on the right.
+*/
+
+.conversation-thread {
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+  flex: 1;
+  flex-direction: column;
+  gap: 6px;
+  padding: 0 16px 16px;
+  background-color: var(--ds-bg-primary);
+  background-image: var(--pd-canvas-wash);
+}
+
+/* The one neutral state: nothing is selected, so the pane only explains how
+   to start reading. */
+.conversation-thread-select {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 24px;
+  text-align: center;
+}
+
+.conversation-thread .settings-config-sync-alert {
+  margin: 0;
+}
+
+/* The header band is full-bleed across the pane's side padding so it reads as
+   chrome above the sunken canvas. */
+.conversation-thread-head {
+  display: flex;
+  min-height: var(--conversation-head-height, 48px);
+  height: var(--conversation-head-height, 48px);
+  flex: none;
+  align-items: center;
+  gap: 10px;
+  margin: 0 -16px;
+  padding: 0 16px;
+  border-bottom: 1px solid var(--ds-border-subtle);
+  background: var(--ds-bg-secondary);
+}
+
+.conversation-thread-avatar {
+  display: grid;
+  width: 28px;
+  height: 28px;
+  flex: none;
+  place-items: center;
+  border-radius: var(--radius-2xs);
+  background: var(--ds-tile-deep);
+  color: var(--ds-text-secondary);
+  font-size: var(--text-sm);
+  font-weight: var(--font-weight-semibold);
+  box-shadow: inset 0 0 0 1px
+    color-mix(in oklab, var(--ds-text-primary) 8%, transparent);
+}
+
+.conversation-thread-title {
+  margin: 0;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--ds-text-primary);
+  font-size: var(--text-base-plus);
+  font-weight: var(--font-weight-semibold);
+  letter-spacing: var(--tracking-tight);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.conversation-thread-kind {
+  display: inline-flex;
+  height: 18px;
+  flex: none;
+  align-items: center;
+  padding: 0 7px;
+  border: 1px solid var(--pd-brand-line);
+  border-radius: var(--radius-3xs);
+  background: var(--pd-brand-soft);
+  color: var(--pd-brand);
+  font-size: var(--text-2xs);
+  font-weight: var(--font-weight-semibold);
+  line-height: var(--leading-none);
+}
+
+/* The neutral pane's monogram plate keeps the same rounded-square language. */
+.conversation-thread-select-glyph {
+  display: grid;
+  width: 52px;
+  height: 52px;
+  place-items: center;
+  margin-bottom: 4px;
+  border: 1px solid var(--pd-brand-line);
+  border-radius: var(--radius-lg);
+  background: var(--pd-brand-soft);
+  color: var(--pd-brand);
+}
+
+/* The load-older row above the list: one compact dashed capsule, quiet
+   against the message body. */
+.conversation-thread-older {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+
+.conversation-thread-older .btn {
+  border: 1px dashed var(--ds-border-default);
+  border-radius: var(--radius-full);
+  padding: 3px 14px;
+  background: transparent;
+  color: var(--ds-text-muted);
+  font-size: var(--text-xs);
+}
+
+.conversation-thread-older .btn:hover:not(:disabled) {
+  border-color: var(--pd-brand-line);
+  background: var(--pd-brand-soft);
+  color: var(--pd-brand);
+}
+
+.conversation-thread-older-status,
+.conversation-thread-older-error {
+  margin: 0;
+  overflow-wrap: anywhere;
+  color: var(--ds-text-muted);
+  font-size: var(--text-sm);
+  line-height: var(--leading-body);
+}
+
+/* The search-jump banner replaces the older row while a hit owns the page. */
+.conversation-thread-focus {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  border-radius: var(--radius-md);
+  padding: 4px 10px;
+  background: var(--pd-brand-soft);
+  box-shadow: inset 0 0 0 1px var(--pd-brand-line);
+}
+
+.conversation-thread-focus-status {
+  margin: 0;
+  color: var(--ds-text-secondary);
+  font-size: var(--text-sm);
+  line-height: var(--leading-body);
+}
+
+.conversation-thread-messages {
+  display: flex;
+  min-height: 0;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 8px 2px 16px;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.wechat-message-focus {
+  scroll-margin-block: 12px;
+}
+
+.wechat-message-focus .wechat-message-bubble {
+  border-color: var(--pd-brand);
+  background: color-mix(in oklab, var(--pd-brand) 10%, var(--ds-bg-primary));
+}
+
+/* Time divider: the canvas's only time landmark, centered between two
+   fading hairlines. */
+.wechat-thread-divider {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 6px 0 2px;
+  color: var(--ds-text-muted);
+  font-family: var(--font-mono);
+  font-size: var(--text-3xs);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: var(--tracking-wide);
+  line-height: var(--leading-tight);
+  user-select: none;
+}
+
+.wechat-thread-divider::before,
+.wechat-thread-divider::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, var(--ds-border-default), transparent);
+}
+
+/* One chat entry: the monogram, then the head line and bubble. Own messages
+   mirror the row and tint the bubble with the brand. */
+.wechat-message {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 2px 0;
+}
+
+.wechat-message.is-send {
+  flex-direction: row-reverse;
+}
+
+.wechat-message-avatar {
+  display: grid;
+  width: 36px;
+  height: 36px;
+  flex: none;
+  place-items: center;
+  border-radius: var(--radius-xs);
+  background: var(--ds-tile-deep);
+  color: var(--ds-text-secondary);
+  font-size: var(--text-lg);
+  font-weight: var(--font-weight-semibold);
+  box-shadow: inset 0 0 0 1px
+    color-mix(in oklab, var(--ds-text-primary) 8%, transparent);
+}
+
+.wechat-message.is-send .wechat-message-avatar {
+  background: var(--pd-brand-soft);
+  color: var(--pd-brand);
+  box-shadow: inset 0 0 0 1px var(--pd-brand-line);
+}
+
+.wechat-message-body {
+  display: flex;
+  min-width: 0;
+  max-width: min(72%, 520px);
+  flex-direction: column;
+  gap: 3px;
+}
+
+.wechat-message.is-send .wechat-message-body {
+  align-items: flex-end;
+}
+
+.wechat-message-head {
+  display: flex;
+  min-width: 0;
+  align-items: baseline;
+  gap: 8px;
+  padding: 0 2px;
+  color: var(--ds-text-muted);
+  font-size: var(--text-3xs);
+  line-height: var(--leading-tight);
+}
+
+.wechat-message-sender {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--ds-text-secondary);
+  font-size: var(--text-sm);
+  font-weight: var(--font-weight-medium);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wechat-message-time {
+  flex: none;
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: var(--tracking-tight);
+  white-space: nowrap;
+}
+
+/* Received bubble: a hairline plate lifted off the canvas by tone, one small
+   corner where the avatar points, no shadow. */
+.wechat-message-bubble {
+  display: flex;
+  width: fit-content;
+  max-width: 100%;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 12px;
+  border: 1px solid var(--ds-border-subtle);
+  border-radius: var(--radius-md);
+  border-top-left-radius: var(--radius-3xs);
+  background: color-mix(in oklab, var(--ds-text-primary) 6%, var(--ds-bg-primary));
+  transition:
+    border-color var(--motion-duration-fast) var(--motion-ease-out),
+    background var(--motion-duration-fast) var(--motion-ease-out);
+}
+
+.wechat-message-bubble:hover {
+  border-color: var(--ds-border-default);
+}
+
+/* Own bubble: the brand tint plus a brand hairline, mirrored corner. */
+.wechat-message.is-send .wechat-message-bubble {
+  border-color: var(--pd-brand-line);
+  border-top-left-radius: var(--radius-md);
+  border-top-right-radius: var(--radius-3xs);
+  background: color-mix(in oklab, var(--pd-brand) 13%, var(--ds-bg-primary));
+}
+
+.wechat-message.is-send .wechat-message-bubble:hover {
+  border-color: var(--pd-brand);
+}
+
+.wechat-message-text {
+  margin: 0;
+  overflow-wrap: anywhere;
+  color: var(--ds-text-primary);
+  font-size: var(--text-base-plus);
+  line-height: var(--leading-chat);
+  white-space: pre-wrap;
+}
+
+.wechat-message-pending {
+  margin: 0;
+  color: var(--ds-text-muted);
+  font-size: var(--text-sm);
+  font-style: italic;
+  line-height: var(--leading-body);
+}
+
+/* A system/`other` notice is not a chat entry: it centers as one quiet pill
+   with no avatar, sender row, or reply bubble. */
+.wechat-message-system {
+  display: flex;
+  width: 100%;
+  justify-content: center;
+}
+
+.wechat-message-system .wechat-message-text,
+.wechat-message-system .wechat-message-pending {
+  max-width: min(80%, 520px);
+  padding: 3px 12px;
+  border: 1px solid var(--ds-border-subtle);
+  border-radius: var(--radius-full);
+  background: var(--ds-tile);
+  color: var(--ds-text-muted);
+  font-size: var(--text-xs);
+  font-style: normal;
+  line-height: var(--leading-body);
+  text-align: center;
+}
+
+/*
+  Media boundaries inside a bubble.
+*/
+
+.wechat-media {
+  min-width: 0;
+}
+
+.wechat-media-image {
+  display: block;
+  max-width: min(100%, 320px);
+  max-height: 240px;
+  width: auto;
+  height: auto;
+  border: 1px solid var(--ds-border-default);
+  border-radius: var(--radius-md);
+  object-fit: contain;
+}
+
+.wechat-media-image-button {
+  display: block;
+  max-width: min(100%, 320px);
+  border-radius: var(--radius-md);
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: zoom-in;
+}
+
+.wechat-media-image-button:focus-visible {
+  outline: 2px solid var(--pd-brand);
+  outline-offset: 2px;
+}
+
+.wechat-media-image-button .wechat-media-image {
+  max-width: 100%;
+}
+
+/* Full-view lightbox for one image. */
+.wechat-image-preview {
+  box-sizing: border-box;
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100dvh;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 24px;
+  border: 0;
+  background: transparent;
+  color: var(--gray-0);
+  overflow: hidden;
+  -webkit-app-region: no-drag;
+}
+
+.wechat-image-preview[open] {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.wechat-image-preview::backdrop {
+  background: color-mix(in oklab, var(--gray-1000) 92%, transparent);
+}
+
+.wechat-image-preview-head {
+  display: flex;
+  flex: 0 0 auto;
+  justify-content: flex-end;
+}
+
+.wechat-image-preview-close {
+  display: inline-flex;
+  width: 36px;
+  height: 36px;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+
+.wechat-image-preview-close:hover {
+  background: var(--gray-700);
+}
+
+.wechat-image-preview-close:focus-visible {
+  outline: 2px solid var(--gray-0);
+  outline-offset: 2px;
+}
+
+.wechat-image-preview-viewport {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+}
+
+.wechat-image-preview-viewport img {
+  display: block;
+  max-width: 100%;
+  max-height: 100%;
+  border-radius: var(--radius-md);
+  object-fit: contain;
+  user-select: none;
+}
+
+/* Voice bubble: one round brand play/pause key, the waveform as the seek
+   bar, and the mono duration. The decoded audio element itself stays out of
+   the layout. */
+.wechat-voice {
+  display: flex;
+  min-width: 200px;
+  max-width: 340px;
+  align-items: center;
+  gap: 10px;
+}
+
+.wechat-voice-play {
+  display: inline-grid;
+  width: 30px;
+  height: 30px;
+  flex: none;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-round);
+  background: var(--pd-brand);
+  color: var(--pd-on-brand);
+  cursor: pointer;
+  transition:
+    background var(--motion-duration-fast) var(--motion-ease-out),
+    transform var(--motion-duration-fast) var(--motion-ease-out);
+}
+
+.wechat-voice-play:hover {
+  background: var(--pd-brand-strong);
+}
+
+.wechat-voice-play:active {
+  transform: scale(0.92);
+}
+
+.wechat-voice-play svg {
+  display: block;
+}
+
+.wechat-voice-wave {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  height: 24px;
+  align-items: center;
+  gap: 2px;
+  padding: 0 2px;
+  cursor: pointer;
+  outline: none;
+  touch-action: none;
+}
+
+.wechat-voice-wave:focus-visible {
+  border-radius: var(--radius-sm);
+  outline: 2px solid var(--pd-brand);
+  outline-offset: 2px;
+}
+
+.wechat-voice-wave i {
+  min-width: 2px;
+  flex: 1 1 0;
+  border-radius: var(--radius-3xs);
+  background: color-mix(in oklab, var(--ds-text-muted) 34%, transparent);
+  transition: background 0.12s linear;
+}
+
+.wechat-voice-wave i.is-played {
+  background: var(--pd-brand);
+}
+
+.wechat-voice-wave:hover i {
+  background: color-mix(in oklab, var(--ds-text-muted) 52%, transparent);
+}
+
+.wechat-voice-wave:hover i.is-played {
+  background: var(--pd-brand-strong);
+}
+
+.wechat-voice-duration {
+  flex: none;
+  color: var(--ds-text-muted);
+  font-family: var(--font-mono);
+  font-size: var(--text-3xs);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.wechat-voice-audio {
+  display: none;
+}
+
+.wechat-media-video {
+  display: block;
+  width: min(100%, 320px);
+  max-height: 240px;
+  border: 1px solid var(--ds-border-default);
+  border-radius: var(--radius-md);
+  background: var(--ds-bg-inset);
+  object-fit: contain;
+}
+
+.wechat-media-loading {
+  margin: 0;
+  color: var(--ds-text-muted);
+  font-size: var(--text-sm);
+  line-height: var(--leading-body);
+}
+
+.wechat-media-error {
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+}
+
+.wechat-media-error p {
+  margin: 0;
+  overflow-wrap: anywhere;
+  color: var(--ds-text-muted);
+  font-size: var(--text-sm);
+  line-height: var(--leading-body);
+}
+
+.conversation-thread-empty {
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+  padding: 12px;
+}
+
+.conversation-thread-empty h3 {
+  margin: 0;
+  color: var(--ds-text-primary);
+  font-size: var(--text-md);
+  font-weight: var(--font-weight-medium);
+}
+
+.conversation-thread-empty p,
+.conversation-thread-select p {
+  margin: 0;
+  color: var(--ds-text-muted);
+  font-size: var(--text-sm);
+  line-height: var(--leading-body);
+}
+
+/*
+  Assistant panel — the Conversations workbench's right-hand assistant.
+  Collapsed it is a slim rail beside the reading pane; open it is a bounded
+  column with the conversation context card, the existing session transcript,
+  and the minimal composer. Below 1100px the open panel overlays the panes
+  instead of squeezing them.
+*/
+
+.assistant-panel-rail {
+  display: flex;
+  flex: 0 0 52px;
+  width: 52px;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  /* The toggle's centre sits on the same 48px band as the two pane headers. */
+  padding: calc((var(--conversation-head-height, 48px) - 36px) / 2) 0 12px;
+  border-left: 1px solid var(--ds-border-default);
+  background: var(--ds-bg-secondary);
+}
+
+.assistant-panel-toggle,
+.assistant-panel-collapse {
+  display: grid;
+  width: 36px;
+  height: 36px;
+  place-items: center;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--ds-text-muted);
+  transition:
+    background var(--motion-duration-fast) var(--motion-ease-out),
+    color var(--motion-duration-fast) var(--motion-ease-out);
+}
+
+.assistant-panel-toggle:hover,
+.assistant-panel-collapse:hover {
+  background: var(--ds-bg-hover);
+  color: var(--ds-text-primary);
+}
+
+.assistant-panel-rail .assistant-panel-toggle:hover {
+  color: var(--pd-brand);
+}
+
+.assistant-panel {
+  display: flex;
+  flex: 0 0 auto;
+  width: clamp(320px, 34%, 420px);
+  min-height: 0;
+  flex-direction: column;
+  overflow: hidden;
+  border-left: 1px solid var(--ds-border-default);
+  background: var(--ds-bg-secondary);
+}
+
+.assistant-panel-head {
+  display: flex;
+  flex: none;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  border-bottom: 1px solid var(--ds-border-default);
+  padding: 16px;
+}
+
+.assistant-panel-context {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.assistant-panel-context-label {
+  color: var(--ds-text-muted);
+  font-size: var(--text-xs);
+  font-weight: var(--font-weight-medium);
+  letter-spacing: var(--tracking-wide);
+}
+
+.assistant-panel-context-title {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--ds-text-primary);
+  font-size: var(--text-md);
+  font-weight: var(--font-weight-semibold);
+  letter-spacing: var(--tracking-tight);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.assistant-panel-context-hint {
+  margin: 0;
+  color: var(--ds-text-muted);
+  font-size: var(--text-xs);
+  line-height: var(--leading-body);
+}
+
+.assistant-panel-collapse {
+  flex: none;
+}
+
+.assistant-panel-body {
+  display: flex;
+  min-height: 0;
+  flex: 1;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--ds-bg-primary);
+}
+
+.assistant-panel-empty,
+.assistant-panel-error {
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+  padding: 12px;
+}
+
+.assistant-panel-empty h3 {
+  margin: 0;
+  color: var(--ds-text-primary);
+  font-size: var(--text-md);
+  font-weight: var(--font-weight-medium);
+}
+
+.assistant-panel-empty p,
+.assistant-panel-error p {
+  margin: 0;
+  color: var(--ds-text-muted);
+  font-size: var(--text-sm);
+  line-height: var(--leading-body);
+}
+
+.assistant-panel-transcript {
+  display: flex;
+  min-height: 0;
+  flex: 1;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.assistant-panel-transcript .session-pane {
+  flex: 1;
+  min-height: 0;
+}
+
+.assistant-composer {
+  display: flex;
+  flex: none;
+  align-items: flex-end;
+  gap: 8px;
+  border-top: 1px solid var(--ds-border-default);
+  padding: 12px;
+  background: var(--ds-bg-secondary);
+}
+
+.assistant-composer-input {
+  flex: 1;
+  resize: none;
+}
+
+.assistant-composer-actions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+}
+
+/*
+  A narrow window keeps both panes usable: the open panel lifts out of the row
+  and overlays the reading pane from the right edge.
+*/
+@media (max-width: 1100px) {
+  .conversations-workbench-panes {
+    position: relative;
+  }
+
+  .assistant-panel {
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 30;
+    max-width: 100%;
+    box-shadow: var(--ds-shadow-dialog);
+  }
+}
