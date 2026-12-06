@@ -2,8 +2,11 @@ export const PROTOCOL_VERSION = 11 as const;
 export const SCHEMA_VERSION = 36 as const;
 export const APP_ID = "net.aiuo.pi-desktop";
 export const APP_NAME = "PI-Desktop";
-/** User-facing product name; the installer, app ID and updater keep APP_NAME. */
-export const APP_DISPLAY_NAME = "Private-Domain Assistant";
+/**
+ * User-facing product name. The installer, executable, app ID, user-data
+ * directory, and updater keep APP_NAME until a signed rename migration ships.
+ */
+export const APP_DISPLAY_NAME = "SY-Agent";
 export const APP_VERSION = "0.25.0-beta.2";
 
 export const APP_MENU_COMMANDS = [

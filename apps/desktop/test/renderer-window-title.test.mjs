@@ -11,7 +11,7 @@ const ROOT = fileURLToPath(new URL("..", import.meta.url));
 test("the document title follows app.shellName across language changes", async () => {
   const previousDocument = globalThis.document;
   globalThis.document = {
-    title: "Private-Domain Assistant",
+    title: "SY-Agent",
     documentElement: { lang: "" },
   };
   const server = await createServer({
@@ -35,11 +35,11 @@ test("the document title follows app.shellName across language changes", async (
     });
 
     await applyAppLanguage("en");
-    assert.equal(globalThis.document.title, "Private-Domain Assistant");
+    assert.equal(globalThis.document.title, "SY-Agent");
     assert.equal(globalThis.document.documentElement.lang, "en");
 
     await applyAppLanguage("zh-CN");
-    assert.equal(globalThis.document.title, "私域助手");
+    assert.equal(globalThis.document.title, "SY-Agent");
     assert.equal(globalThis.document.documentElement.lang, "zh-CN");
   } finally {
     await server.close();

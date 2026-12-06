@@ -462,9 +462,14 @@ async function connectRenderer(state) {
       try {
         const targets = await fetchJsonList(state.cdpPort);
         // The shell document title follows the localized app.shellName, so a
-        // dev-server run can identify the renderer by the product name instead
-        // of only the historical PI-Desktop title.
-        const appTitles = new Set(["PI-Desktop", "Private-Domain Assistant", "私域助手"]);
+        // dev-server run can identify the renderer by the product name; the
+        // old titles stay accepted while an older packaged build is under test.
+        const appTitles = new Set([
+          "SY-Agent",
+          "PI-Desktop",
+          "Private-Domain Assistant",
+          "私域助手",
+        ]);
         return targets.find(
           (target) =>
             target.type === "page" &&

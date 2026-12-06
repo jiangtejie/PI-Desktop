@@ -532,7 +532,7 @@ test("a legacy pending response tells the user to restart the desktop", { timeou
     document.querySelector('.pair button[type="submit"]').click();
     while (performance.now() < deadline) {
       const status = document.getElementById("pair-status")?.textContent ?? "";
-      if (/Restart PI-Desktop|重启 PI-Desktop/.test(status)) return JSON.stringify(true);
+      if (/Restart (?:SY-Agent|PI-Desktop)|重启 (?:SY-Agent|PI-Desktop)/.test(status)) return JSON.stringify(true);
       await new Promise(requestAnimationFrame);
     }
     throw new Error("Missing restart guidance for the old pairing response");
