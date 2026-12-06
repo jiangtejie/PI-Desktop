@@ -284,12 +284,17 @@ It does not introduce a second agent loop.
 
 ### 8.1 Images and voice
 
-Shipped in P1-B-4.
+Shipped in P1-B-4; click-to-enlarge added 2026-12-06.
 
 - Image rows read the existing `media.get` full image result and render
   a bounded preview: the service owns an 8 MB decoded cap, the row caps
   the image at 320×240 CSS pixels, and the `<img>` is lazy-decoded with
   a sender `alt`.
+- The thumbnail is a keyboard-reachable button that opens a native modal
+  lightbox with the same bounded data URL at up to the viewport size.
+  Escape, the close button, or a click on the surrounding dark area
+  dismisses it, and focus returns to the thumbnail. The lightbox issues
+  no additional media read.
 - Voice rows render the service's decoded WAV in a native-controls
   `<audio>` player labelled by sender; the service owns a 10 MB delivery
   cap.

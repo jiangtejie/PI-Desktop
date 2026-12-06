@@ -5,8 +5,9 @@ import type {
 } from "@pi-desktop/shared";
 import { wechatDataApi } from "../wechat-data-api";
 import { MediaErrorFrame } from "./media-error-frame";
-import type { WechatMediaState } from "./wechat-media-controller";
 import { useArmedMedia } from "./use-armed-media";
+import { WechatImage } from "./WechatImage";
+import type { WechatMediaState } from "./wechat-media-controller";
 
 /** Image MIME types a data-URL `<img>` is expected to decode. */
 const IMAGE_MEDIA_MIMES: ReadonlySet<string> = new Set([
@@ -48,7 +49,9 @@ export function isRenderableMediaResult(
  *
  * The view is the SSR seam: it renders a single controller snapshot, so the
  * loading, ready, unsupported, and failed frames are reachable without the
- * preload bridge or a real decode. A ready frame renders the payload only when
+ * preload bridge or a real decode. A ready image frame renders a bounded
+ * thumbnail button whose local lightbox reuses the same data URL; a ready
+ * voice frame renders its audio player. A payload renders only when
  * `isRenderableMediaResult` accepts it; anything else shows the
  * `WECHAT_MEDIA_UNSUPPORTED` fallback with the shared Retry copy and no `src`.
  * The container defers the read to the shared armed-media hook: a 100-message
@@ -81,15 +84,7 @@ export function WechatMediaView({ kind, sender, state, onRetry }: WechatMediaVie
       return <MediaErrorFrame code="WECHAT_MEDIA_UNSUPPORTED" onRetry={onRetry} />;
     }
     if (kind === "image") {
-      return (
-        <img
-          className="wechat-media-image"
-          src={state.result.dataUrl}
-          alt={t("privateDomain.conversations.mediaImageAlt", { sender })}
-          loading="lazy"
-          decoding="async"
-        />
-      );
+      return <WechatImage src={state.result.dataUrl} sender={sender} />;
     }
     return (
       <audio
