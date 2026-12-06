@@ -128,8 +128,10 @@ writing to WeChat or sending a message:
   deduped by message id) and extracts actionable issues through the
   operator's configured provider, with a deterministic keyword
   fallback when the model fails. Each tick analyses at most three
-  watched conversations, least recently analysed first, so a longer
-  watchlist rotates fairly within ceil(N/3) minutes. A rule-only
+  watched conversations in a cursor-based round-robin — the first pass
+  starts from the least recently analysed conversation, and later ticks
+  continue after the last visited session — so every watched
+  conversation is visited within ceil(N/3) ticks. A rule-only
   settlement pass runs every 2 minutes and never calls a model.
 - **State machine.** Issues start `open` (a weak rule-only hit carries
   a doubt flag that needs confirmation) and move to `done` (operator,

@@ -198,7 +198,7 @@ the new account key after an account replacement without a restart; there
 is no separate stop control.
 
 ```
-poll (60s) ─▶ the 3 least recently analysed watched sessions:
+poll (60s) ─▶ up to 3 watched sessions, cursor round-robin:
               read since (watermark - 5min, ≤200)
               ─▶ LLM extract (open issues appendix + rules config)
               ─▶ merge/dedupe ─▶ upsert issues + evidence
@@ -212,15 +212,19 @@ manual ─▶ "Analyse now" runs the same extraction path once for the open
 
 - **Batching**: global concurrency 1 — the serialized extraction pass runs
   at most one session at a time. One 60 s tick analyses at most three
-  watched sessions (`WATCHED_SESSIONS_PER_PASS = 3`), least recently
-  analysed first with a never-analysed row ahead of any analysed one and
-  ties by session id, so a watchlist of N conversations is covered fairly
-  within ceil(N / 3) minutes. Within one session at most 3 LLM batches per
-  cycle; messages split by ≥15-minute gaps, ≤200 rows per batch; leftover
-  rows continue next cycle. A batch failure runs the keyword fallback
-  exactly once, records the stable code on the session stamp, and does not
-  advance the watermark, so the next poll retries; L1 has no
-  consecutive-failure circuit breaker.
+  watched sessions (`WATCHED_SESSIONS_PER_PASS = 3`); every watched
+  session is visited within ceil(N / 3) ticks. The first pass orders the
+  watchlist fairly — least recently analysed first, a never-analysed row
+  ahead of any analysed one, ties by session id — and each later tick
+  continues after an in-memory cursor (the last visited session id) in
+  session-id order with wraparound, so idle passes that write no state
+  cannot pin the same rows and starve the rest; a cursor whose session is
+  no longer watched restarts from the first ordered row. Within one
+  session at most 3 LLM batches per cycle; messages split by ≥15-minute
+  gaps, ≤200 rows per batch; leftover rows continue next cycle. A batch
+  failure runs the keyword fallback exactly once, records the stable code
+  on the session stamp, and does not advance the watermark, so the next
+  poll retries; L1 has no consecutive-failure circuit breaker.
 - **Prompt**: system prompt describes a private-domain issue extractor and
   returns strict JSON: `issues[] { type, title, summary, customers,
   severity?, anchorMessageId, evidenceMessageIds }` and
@@ -489,12 +493,18 @@ the reviewed draft. This section records the sync points:
   batch with `LLM_TIMEOUT` through the normal fallback path, so the
   serialized pass slot is always released.
 - **Per-tick session budget.** The watched pass analyses at most three
-  sessions per tick, least recently analysed first, instead of every
-  watched session in one tick. The shipped order and cap are
+  sessions per tick in a cursor-based round-robin instead of every
+  watched session in one tick: the first pass starts from the fair order
+  (least recently analysed first), each later tick continues after the
+  in-memory cursor in session-id order with wraparound, and every watched
+  session is visited within ceil(N / 3) ticks. The cursor lives in the
+  runner wiring (`index.ts`), never in the store. The cap is
   `WATCHED_SESSIONS_PER_PASS` in `cycle.ts`.
 - **Failure stamp surfaced.** The watched-empty state renders the stored
-  `lastError` as a muted line; the alert remains reserved for IPC
-  failures.
+  `lastError` as a muted line, but only a non-empty string counts as a
+  stamp: the host serializes an absent one as `null`, which (like
+  `undefined` or `""`) renders nothing. The alert remains reserved for
+  IPC failures.
 - **Archived reopen.** The panel has no archived view in L1, so archived
   rows are kept in the table and reopening one stays an RPC capability;
   the panel's Reopen action covers done and stalled issues.

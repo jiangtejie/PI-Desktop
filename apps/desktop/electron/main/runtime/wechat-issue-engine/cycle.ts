@@ -432,8 +432,13 @@ export type EngineCycleRunnerState = {
 };
 
 export type EngineCycleRunner = {
-  /** The timer tick body: processes watched sessions, one pass at a time. */
-  runWatchedPass(): Promise<void>;
+  /**
+   * The timer tick body: processes watched sessions, one pass at a time.
+   * Takes the round-robin cursor (the last visited session id, `null` on a
+   * fresh start) and resolves the cursor for the next tick, so the caller
+   * owns the only copy and no rotation state reaches the store.
+   */
+  runWatchedPass(cursor?: string | null): Promise<string | null>;
   /** The settle tick body: rule-only status transitions for open issues. */
   runSettlePass(): Promise<void>;
   /** The manual entry point: one extraction for the given session. */
@@ -442,9 +447,9 @@ export type EngineCycleRunner = {
 };
 
 /**
- * Fair batch order for the watched pass: least recently analysed first (a
- * never-analysed row sorts before any analysed one), ties by session id so
- * the order is stable across ticks.
+ * Fair initial order: least recently analysed first (a never-analysed row
+ * sorts before any analysed one), ties by session id so the order is stable
+ * across ticks.
  */
 function compareWatchedSessions(left: EngineWatchSession, right: EngineWatchSession): number {
   const leftAt = left.lastAnalyzedAt ?? Number.NEGATIVE_INFINITY;
@@ -455,6 +460,37 @@ function compareWatchedSessions(left: EngineWatchSession, right: EngineWatchSess
 }
 
 /**
+ * Round-robin selection for one watched tick.
+ *
+ * A first pass (no cursor) or a lost cursor starts from the fair order above.
+ * Every later pass continues after the cursor in session-id order with
+ * wraparound, so a pass that writes no state — an idle conversation — still
+ * advances the rotation: every watched session is visited within
+ * ceil(N / perPass) ticks. Pure selection; the caller keeps the cursor.
+ */
+export function selectWatchedBatch(
+  watched: EngineWatchSession[],
+  cursor: string | null = null,
+  perPass: number = WATCHED_SESSIONS_PER_PASS,
+): { batch: EngineWatchSession[]; nextCursor: string | null } {
+  if (watched.length === 0 || perPass < 1) return { batch: [], nextCursor: null };
+  const byId = [...watched].sort((left, right) =>
+    left.sessionId < right.sessionId ? -1 : left.sessionId > right.sessionId ? 1 : 0,
+  );
+  // An unwatched or forgotten cursor restarts from the fair order's first row.
+  const anchor = cursor === null ? -1 : byId.findIndex((row) => row.sessionId === cursor);
+  if (anchor < 0) {
+    const batch = [...watched].sort(compareWatchedSessions).slice(0, perPass);
+    return { batch, nextCursor: batch[batch.length - 1]?.sessionId ?? null };
+  }
+  const batch: EngineWatchSession[] = [];
+  for (let offset = 1; offset <= Math.min(perPass, byId.length); offset += 1) {
+    batch.push(byId[(anchor + offset) % byId.length]);
+  }
+  return { batch, nextCursor: batch[batch.length - 1]?.sessionId ?? null };
+}
+
+/**
  * Serialised engine passes. Exactly one extraction runs at a time: a timer
  * tick while busy is dropped (the next tick catches up), and manual analysis
  * waits for the in-flight pass before taking the slot itself.
@@ -462,19 +498,19 @@ function compareWatchedSessions(left: EngineWatchSession, right: EngineWatchSess
 export function createWechatIssueCycleRunner(
   options: EngineCycleRunnerOptions,
 ): EngineCycleRunner {
-  let extractionInFlight: Promise<void> | null = null;
+  let extractionInFlight: Promise<unknown> | null = null;
   let settleBusy = false;
   const extractionOptions: ExtractionCycleOptions | undefined =
     options.modelTimeoutMs === undefined
       ? undefined
       : { modelTimeoutMs: options.modelTimeoutMs };
 
-  function trackExtraction(run: Promise<unknown>): Promise<void> {
-    const tracked = run
-      .then(
-        () => undefined,
-        (error) => options.log("issue extraction pass failed", String(error)),
-      )
+  function trackExtraction<T>(run: Promise<T>, fallback: T): Promise<T> {
+    const tracked: Promise<T> = run
+      .catch((error) => {
+        options.log("issue extraction pass failed", String(error));
+        return fallback;
+      })
       .finally(() => {
         if (extractionInFlight === tracked) extractionInFlight = null;
       });
@@ -482,26 +518,28 @@ export function createWechatIssueCycleRunner(
     return tracked;
   }
 
-  async function executeWatchedPass(): Promise<void> {
+  async function executeWatchedPass(cursor: string | null): Promise<string | null> {
     const context = await options.prepare({ manual: false });
-    if (!context || !context.enabled) return;
+    if (!context || !context.enabled) return cursor;
     const watched = (await context.deps.store.listWatched()).filter(
       (session) => session.watched === true,
     );
-    // One tick analyses the least recently analysed WATCHED_SESSIONS_PER_PASS
-    // sessions, so a long watchlist rotates fairly within ceil(N / 3) ticks
-    // instead of starving its tail. A never-analysed row sorts first.
-    const batch = watched
-      .sort(compareWatchedSessions)
-      .slice(0, WATCHED_SESSIONS_PER_PASS);
+    // Cursor-based round-robin (see selectWatchedBatch): each tick visits the
+    // next WATCHED_SESSIONS_PER_PASS sessions after the previous tick's last
+    // one, so an idle pass — which writes no state — cannot pin the same rows
+    // and starve the rest of the watchlist.
+    const { batch, nextCursor } = selectWatchedBatch(watched, cursor);
     for (const session of batch) {
       await runExtractionCycle(context.deps, session, extractionOptions);
     }
+    return nextCursor;
   }
 
-  function runWatchedPass(): Promise<void> {
-    if (extractionInFlight) return Promise.resolve();
-    return trackExtraction(executeWatchedPass());
+  function runWatchedPass(cursor: string | null = null): Promise<string | null> {
+    // A dropped tick leaves the rotation where it was: the next tick continues
+    // from the same cursor instead of skipping a window.
+    if (extractionInFlight) return Promise.resolve(cursor);
+    return trackExtraction(executeWatchedPass(cursor), cursor);
   }
 
   async function executeSettlePass(): Promise<void> {

@@ -366,6 +366,13 @@ export function createWechatIssueEngine(wiring: WechatIssueEngineWiring): Wechat
   const runner = createWechatIssueCycleRunner({ prepare, now, log: wiring.log });
   let running = false;
   let stopped = false;
+  /**
+   * Round-robin cursor across ticks: the last watched session the previous
+   * pass visited. In-memory only — the fairness window needs no persisted
+   * field, and a fresh start (or a cursor whose session left the watchlist)
+   * simply restarts from the fair order inside the runner.
+   */
+  let watchedCursor: string | null = null;
   let extractionTimer: ReturnType<typeof setInterval> | null = null;
   let settleTimer: ReturnType<typeof setInterval> | null = null;
 
@@ -374,7 +381,11 @@ export function createWechatIssueEngine(wiring: WechatIssueEngineWiring): Wechat
       if (running || stopped) return;
       running = true;
       extractionTimer = setInterval(
-        () => void runner.runWatchedPass(),
+        () => {
+          void runner.runWatchedPass(watchedCursor).then((nextCursor) => {
+            watchedCursor = nextCursor;
+          });
+        },
         wiring.extractionIntervalMs ?? EXTRACTION_INTERVAL_MS,
       );
       extractionTimer.unref();

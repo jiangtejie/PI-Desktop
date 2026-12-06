@@ -376,6 +376,22 @@ test("the watched-empty state surfaces the stored failure stamp as a muted line"
     });
     assert.doesNotMatch(plain, /class="issues-last-error"/, "a watch row without a stamp says nothing");
 
+    // The host serializes an absent stamp as `lastError: null` (an optional
+    // Rust string without `skip_serializing_if`); a healthy or never-run watch
+    // row must not render "Last analysis failed ()" with an empty code.
+    const healthy = renderPanel({
+      scope: sessionScope,
+      state: {
+        ...idleState,
+        sessions: [
+          { ...watchRow, lastAnalyzedAt: Date.UTC(2026, 11, 6, 9, 45), lastError: null },
+        ],
+      },
+    });
+    assert.doesNotMatch(healthy, /class="issues-last-error"/, "a null stamp is not a failure");
+    assert.doesNotMatch(healthy, /Last analysis failed/, "the empty-code failure line stays out");
+    assert.match(healthy, /Last analysed/, "the healthy row still shows its last analysis moment");
+
     // An IPC failure keeps its alert and the stored stamp still shows: the
     // two failures describe different things.
     const both = renderPanel({

@@ -513,7 +513,7 @@ test("a model call past its deadline fails the batch with LLM_TIMEOUT and frees 
   });
 });
 
-test("a watched pass analyses the three least recently analysed sessions per tick", async () => {
+test("a watched pass starts from the fair order and continues round-robin from the cursor", async () => {
   await withEngineModules(async ({ createWechatIssueCycleRunner }) => {
     const watched = [
       { sessionId: "s1", sessionTitle: "S1", watched: true, watermarkMs: 0, lastAnalyzedAt: T0 - 10 * MINUTE },
@@ -538,13 +538,32 @@ test("a watched pass analyses the three least recently analysed sessions per tic
       now: () => T0,
       log: () => undefined,
     });
-    await runner.runWatchedPass();
+    let cursor = await runner.runWatchedPass();
     assert.deepEqual(
       reads,
       ["s5", "s2", "s3"],
-      "the never-analysed row goes first, then the oldest analysis moments; the rest wait for later ticks",
+      "the first pass keeps the fair order: the never-analysed row goes first, then the oldest analysis moments",
     );
+    assert.equal(cursor, "s3", "the cursor is the last visited session");
     assert.equal(store.listWatchedCalls, 1);
+
+    // The first tick wrote no state (idle reads), yet the second tick must
+    // not re-select the same oldest stamps: it continues after the cursor in
+    // session-id order with wraparound and reaches the sessions behind them.
+    reads.length = 0;
+    cursor = await runner.runWatchedPass(cursor);
+    assert.deepEqual(reads, ["s4", "s5", "s1"], "the second tick visits the remaining sessions, not the same three");
+    assert.equal(cursor, "s1", "the cursor advances to the second tick's last session");
+    const visited = new Set(["s5", "s2", "s3", ...reads]);
+    assert.equal(visited.size, 5, "two ticks cover the whole watchlist (ceil(5 / 3) = 2)");
+
+    // A cursor whose session left the watchlist restarts from the fair
+    // order's first row instead of stalling the rotation.
+    reads.length = 0;
+    store.watched = watched.filter((row) => row.sessionId !== "s1");
+    cursor = await runner.runWatchedPass("s1");
+    assert.deepEqual(reads, ["s5", "s2", "s3"], "a lost cursor restarts from the fair order");
+    assert.equal(cursor, "s3");
   });
 });
 

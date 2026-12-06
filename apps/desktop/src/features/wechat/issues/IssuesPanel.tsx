@@ -200,6 +200,13 @@ export function IssuesPanel({
     watchRow?.lastAnalyzedAt === undefined
       ? null
       : wechatTimeLabel(watchRow.lastAnalyzedAt, locale);
+  // The host serializes an absent stamp as `lastError: null` (an optional
+  // Rust string without `skip_serializing_if`), so only a non-empty string is
+  // a recorded failure; `undefined`, `null`, and "" all mean "no failure".
+  const lastErrorCode =
+    typeof watchRow?.lastError === "string" && watchRow.lastError.length > 0
+      ? watchRow.lastError
+      : null;
   return (
     <div className="issues-panel">
       <header className="issues-panel-head">
@@ -268,10 +275,10 @@ export function IssuesPanel({
                     watch row; the empty state repeats it as a quiet line so a
                     silent retry loop is visible. The alert stays reserved for
                     IPC failures above. */}
-                {watchRow?.lastError === undefined ? null : (
+                {lastErrorCode === null ? null : (
                   <p className="issues-last-error">
                     {/* "Last analysis failed (CODE)"; the code keeps its own element. */}
-                    {t("privateDomain.issues.lastErrorLine")} (<code>{watchRow.lastError}</code>)
+                    {t("privateDomain.issues.lastErrorLine")} (<code>{lastErrorCode}</code>)
                   </p>
                 )}
               </>
