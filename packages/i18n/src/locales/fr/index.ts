@@ -195,6 +195,8 @@ export const fr = {
       emptyWatchedBody: "Les nouveaux messages de cette conversation sont analysés automatiquement.",
       emptyGlobalTitle: "Aucune conversation suivie",
       emptyGlobalBody: "Suivez une conversation ou analysez celle qui est ouverte pour commencer.",
+      emptyTabTitle: "Rien ici",
+      emptyTabBody: "Aucune tâche dans cet onglet.",
       lastAnalyzed: "Dernière analyse {{time}}",
       engineOffTitle: "Les tâches intelligentes sont désactivées",
       engineOffBody: "Activez-les dans Réglages > WeChat > Tâches intelligentes.",

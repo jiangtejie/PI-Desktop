@@ -151,15 +151,16 @@ export function deriveRailIssueCount(
 
 /**
  * Whether the stored watch flag is known yet. The thread head's toggle is
- * withheld while the first refresh is unresolved and no watch rows are
- * retained, so it never offers "Watch this conversation" for a conversation
- * that is already watched; once any answer lands (even an empty watch list)
- * an absent row genuinely means unwatched.
+ * withheld while no refresh has answered yet (`!loadedOnce`) and no watch
+ * rows are retained, so it never offers "Watch this conversation" for a
+ * conversation that is already watched; once any answer lands (even an empty
+ * watch list) an absent row genuinely means unwatched, and a later poll on an
+ * account with no watch rows never hides the toggle again.
  */
 export function deriveWatchToggleAvailable(
-  state: Pick<WechatIssuesState, "loading" | "sessions">,
+  state: Pick<WechatIssuesState, "loading" | "loadedOnce" | "sessions">,
 ): boolean {
-  return !state.loading || state.sessions.length > 0;
+  return !state.loading || state.loadedOnce || state.sessions.length > 0;
 }
 
 export type ConversationsWorkbenchViewProps = {

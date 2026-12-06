@@ -13,14 +13,17 @@
  * panel's single scroll region, so neither the tabs nor the action scroll
  * away while the cards do.
  *
- * The first refresh owns the panel body: while it is in flight and nothing
- * is retained yet, the panel says it is loading instead of flashing the
- * unwatched or global-empty state, because the stored watch rows decide which
- * of those states is even true. The all scope has no single conversation, so
- * an empty tab there explains how to start rather than promising automatic
- * analysis for one conversation, and a card names its own conversation. The
- * session scope's watched-empty state also repeats when this conversation was
- * last analysed, from the same watch row the thread head's toggle reads.
+ * The first refresh owns the panel body only until a refresh has actually
+ * answered (`loadedOnce`): while it is in flight and nothing is retained yet,
+ * the panel says it is loading instead of flashing the unwatched or
+ * global-empty state, because the stored watch rows decide which of those
+ * states is even true. Once an answer has landed, a later poll keeps the real
+ * state even when the account has no watch rows or issues. The all scope has
+ * no single conversation, so an empty tab there is neutral ("Nothing here")
+ * when the scope holds issues elsewhere, a wholly empty scope explains how to
+ * start, and a card names its own conversation. The session scope's
+ * watched-empty state also repeats when this conversation was last analysed,
+ * from the same watch row the thread head's toggle reads.
  *
  * An evidence point is a button: selecting one asks the workbench to open
  * that message through the message-search focus path, which centers and tints
@@ -124,9 +127,12 @@ export function IssuesPanel({
   }
   // The hook's first refresh has not answered and nothing is retained: the
   // stored watch rows are unknown, so neither the unwatched state nor the
-  // global empty state may flash before the answer lands.
+  // global empty state may flash before the answer lands. `loadedOnce` keeps
+  // later polls out of this state, so an empty account never flashes the note
+  // again on its 60 s refresh.
   if (
     state.loading &&
+    !state.loadedOnce &&
     state.sessions.length === 0 &&
     state.issues.length === 0
   ) {
@@ -177,10 +183,12 @@ export function IssuesPanel({
       ? state.issues.filter((issue) => issue.sessionId === scope.sessionId)
       : state.issues;
   const groups = groupIssuesByStatus(scoped);
-  // The all scope has no single conversation to speak for, so an empty tab
-  // there explains how to start instead of promising automatic analysis for
-  // the open conversation.
+  // The all scope has no single conversation to speak for: an empty tab there
+  // says nothing else lives in this tab, and only a wholly empty scope
+  // explains how to start instead of promising automatic analysis for the
+  // open conversation.
   const emptyGlobal = scope.kind === "all";
+  const scopeEmpty = emptyGlobal && scoped.length === 0;
   // The watched-empty state repeats the last analysis moment from the same
   // watch row the thread head's toggle reads; an absent row or a stored zero
   // has nothing to say.
@@ -234,10 +242,17 @@ export function IssuesPanel({
         {groups[tab].length === 0 ? (
           <div className="issues-empty">
             {emptyGlobal ? (
-              <>
-                <h3>{t("privateDomain.issues.emptyGlobalTitle")}</h3>
-                <p>{t("privateDomain.issues.emptyGlobalBody")}</p>
-              </>
+              scopeEmpty ? (
+                <>
+                  <h3>{t("privateDomain.issues.emptyGlobalTitle")}</h3>
+                  <p>{t("privateDomain.issues.emptyGlobalBody")}</p>
+                </>
+              ) : (
+                <>
+                  <h3>{t("privateDomain.issues.emptyTabTitle")}</h3>
+                  <p>{t("privateDomain.issues.emptyTabBody")}</p>
+                </>
+              )
             ) : (
               <>
                 <h3>{t("privateDomain.issues.emptyWatchedTitle")}</h3>

@@ -195,6 +195,8 @@ export const ptBR = {
       emptyWatchedBody: "As novas mensagens desta conversa são analisadas automaticamente.",
       emptyGlobalTitle: "Nenhuma conversa acompanhada",
       emptyGlobalBody: "Acompanhe uma conversa ou analise a que está aberta para começar.",
+      emptyTabTitle: "Nada aqui",
+      emptyTabBody: "Nenhuma tarefa nesta aba.",
       lastAnalyzed: "Última análise {{time}}",
       engineOffTitle: "As tarefas inteligentes estão desativadas",
       engineOffBody: "Ative-as em Configurações > WeChat > Tarefas inteligentes.",

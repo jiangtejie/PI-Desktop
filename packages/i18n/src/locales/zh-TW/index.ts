@@ -195,6 +195,8 @@ export const zhTW = {
       emptyWatchedBody: "本群的新訊息會自動分析。",
       emptyGlobalTitle: "沒有關注的對話",
       emptyGlobalBody: "關注一個會話，或分析目前開啟的會話。",
+      emptyTabTitle: "暫無內容",
+      emptyTabBody: "目前分類沒有待辦。",
       lastAnalyzed: "上次分析 {{time}}",
       engineOffTitle: "智慧待辦未開啟",
       engineOffBody: "請到 設定 > 微信 > 智慧待辦 中開啟。",

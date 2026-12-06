@@ -195,6 +195,8 @@ export const es = {
       emptyWatchedBody: "Los mensajes nuevos de esta conversación se analizan automáticamente.",
       emptyGlobalTitle: "Ninguna conversación vigilada",
       emptyGlobalBody: "Vigila una conversación o analiza la que está abierta para empezar.",
+      emptyTabTitle: "Nada aquí",
+      emptyTabBody: "No hay tareas en esta pestaña.",
       lastAnalyzed: "Último análisis {{time}}",
       engineOffTitle: "Las tareas inteligentes están desactivadas",
       engineOffBody: "Actívalas en Ajustes > WeChat > Tareas inteligentes.",

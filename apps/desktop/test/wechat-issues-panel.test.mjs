@@ -33,6 +33,7 @@ const idleState = {
   issues: [],
   counts: null,
   loading: false,
+  loadedOnce: false,
   analyzing: false,
   errorCode: null,
 };
@@ -223,12 +224,20 @@ test("the all scope explains how to start when nothing is watched", async () => 
     const html = renderPanel({ scope: { kind: "all" }, state: idleState });
     assert.match(html, /No watched conversations/);
     assert.match(html, /Watch a conversation or analyse the open one to start\./);
+    // Watch rows without any issue still leave the whole all-scope list
+    // empty, so the start copy stays and the neutral tab copy stays out.
+    const watched = renderPanel({
+      scope: { kind: "all" },
+      state: { ...idleState, sessions: [watchRow] },
+    });
+    assert.match(watched, /No watched conversations/);
+    assert.doesNotMatch(watched, /Nothing here/);
   });
 });
 
 test("the first load says it is loading instead of flashing the unwatched state", async () => {
   await withPanelModules(({ renderPanel }) => {
-    const loadingState = { ...idleState, loading: true };
+    const loadingState = { ...idleState, loading: true, loadedOnce: false };
     const session = renderPanel({ scope: unwatchedScope, state: loadingState });
     assert.match(
       session,
@@ -246,7 +255,7 @@ test("the first load says it is loading instead of flashing the unwatched state"
     // flight keeps the real state instead of swapping in the loading note.
     const retained = renderPanel({
       scope: unwatchedScope,
-      state: { ...idleState, loading: true, sessions: [watchRow] },
+      state: { ...idleState, loading: true, loadedOnce: true, sessions: [watchRow] },
     });
     assert.doesNotMatch(retained, /Loading issues…/);
     assert.match(retained, /Not watched yet/);
@@ -259,6 +268,22 @@ test("the first load says it is loading instead of flashing the unwatched state"
     });
     assert.match(engineOff, /Smart issues are off/);
     assert.doesNotMatch(engineOff, /Loading issues…/);
+  });
+});
+
+test("a later poll on an empty account keeps its real state instead of the loading note", async () => {
+  await withPanelModules(({ renderPanel }) => {
+    // The first refresh already answered with no watch rows and no issues;
+    // the next 60 s poll raises `loading` again. Because the account loaded
+    // once, the real states must stay instead of flashing the note each tick.
+    const poll = { ...idleState, loading: true, loadedOnce: true };
+    const session = renderPanel({ scope: unwatchedScope, state: poll });
+    assert.doesNotMatch(session, /Loading issues…/, "a poll is not a first load");
+    assert.match(session, /Not watched yet/);
+
+    const all = renderPanel({ scope: { kind: "all" }, state: poll });
+    assert.doesNotMatch(all, /Loading issues…/, "the global empty state survives the poll");
+    assert.match(all, /No watched conversations/);
   });
 });
 
@@ -280,7 +305,7 @@ test("all-scope cards name their conversation", async () => {
   });
 });
 
-test("an empty tab in the all scope explains the global start state", async () => {
+test("an empty tab in the all scope says nothing is in this tab", async () => {
   await withPanelModules(({ renderPanel }) => {
     const html = renderPanel({
       scope: { kind: "all" },
@@ -290,10 +315,15 @@ test("an empty tab in the all scope explains the global start state", async () =
         issues: [issue({ id: "done-1", status: "done" })],
       },
     });
-    // The open tab is empty while Done holds one issue: the copy explains the
-    // whole scope instead of promising analysis for one conversation.
-    assert.match(html, /No watched conversations/);
-    assert.match(html, /Watch a conversation or analyse the open one to start\./);
+    // The open tab is empty while Done holds one issue: the copy is neutral
+    // about this tab instead of claiming nothing is watched at all.
+    assert.match(html, /Nothing here/);
+    assert.match(html, /No issues in this tab\./);
+    assert.doesNotMatch(
+      html,
+      /No watched conversations/,
+      "the global start copy belongs to a wholly empty all-scope list",
+    );
     assert.doesNotMatch(
       html,
       /New messages in this conversation are analysed automatically\./,

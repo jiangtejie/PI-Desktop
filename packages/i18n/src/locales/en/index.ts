@@ -193,6 +193,8 @@ export const en = {
       emptyWatchedBody: "New messages in this conversation are analysed automatically.",
       emptyGlobalTitle: "No watched conversations",
       emptyGlobalBody: "Watch a conversation or analyse the open one to start.",
+      emptyTabTitle: "Nothing here",
+      emptyTabBody: "No issues in this tab.",
       lastAnalyzed: "Last analysed {{time}}",
       engineOffTitle: "Smart issues are off",
       engineOffBody: "Turn them on in Settings > WeChat > Smart issues.",

@@ -195,6 +195,8 @@ export const zhCN = {
       emptyWatchedBody: "本群的新消息会自动分析。",
       emptyGlobalTitle: "没有关注的对话",
       emptyGlobalBody: "关注一个会话，或分析当前打开的会话。",
+      emptyTabTitle: "暂无内容",
+      emptyTabBody: "当前分类没有待办。",
       lastAnalyzed: "上次分析 {{time}}",
       engineOffTitle: "智能待办未开启",
       engineOffBody: "请到 设置 > 微信 > 智能待办 中开启。",

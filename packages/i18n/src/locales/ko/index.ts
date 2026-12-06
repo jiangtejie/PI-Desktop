@@ -195,6 +195,8 @@ export const ko = {
       emptyWatchedBody: "이 대화의 새 메시지는 자동으로 분석됩니다.",
       emptyGlobalTitle: "주시 중인 대화 없음",
       emptyGlobalBody: "대화를 주시하거나 열려 있는 대화를 분석해 시작하세요.",
+      emptyTabTitle: "여기에는 없습니다",
+      emptyTabBody: "이 탭에는 할 일이 없습니다.",
       lastAnalyzed: "마지막 분석 {{time}}",
       engineOffTitle: "스마트 할 일이 꺼져 있습니다",
       engineOffBody: "설정 > WeChat > 스마트 할 일에서 켜세요.",

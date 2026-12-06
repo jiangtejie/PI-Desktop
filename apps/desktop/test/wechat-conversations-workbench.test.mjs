@@ -1055,17 +1055,30 @@ test("the rail count and the thread toggle respect the engine switch and the fir
       assert.equal(deriveRailIssueCount(false, null), 0);
 
       assert.equal(
-        deriveWatchToggleAvailable({ loading: true, sessions: [] }),
+        deriveWatchToggleAvailable({ loading: true, loadedOnce: false, sessions: [] }),
         false,
         "the first refresh with nothing retained withholds the toggle",
       );
       assert.equal(
-        deriveWatchToggleAvailable({ loading: true, sessions: [{ sessionId: "s1", watched: true }] }),
+        deriveWatchToggleAvailable({
+          loading: true,
+          loadedOnce: true,
+          sessions: [],
+        }),
+        true,
+        "an account that already answered keeps its toggle through a poll",
+      );
+      assert.equal(
+        deriveWatchToggleAvailable({
+          loading: true,
+          loadedOnce: false,
+          sessions: [{ sessionId: "s1", watched: true }],
+        }),
         true,
         "retained watch rows mean the flag is known even while a refresh runs",
       );
       assert.equal(
-        deriveWatchToggleAvailable({ loading: false, sessions: [] }),
+        deriveWatchToggleAvailable({ loading: false, loadedOnce: false, sessions: [] }),
         true,
         "an answered empty watch list genuinely means unwatched",
       );

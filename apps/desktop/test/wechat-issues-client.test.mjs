@@ -30,6 +30,21 @@ test("the hook polls with cleanup", async () => {
   assert.match(hook, /clearInterval\(handle\)/);
 });
 
+test("the hook records the first successful refresh", async () => {
+  const hook = await readFile(new URL("../src/features/wechat/issues/use-wechat-issues.ts", import.meta.url), "utf8");
+  assert.match(hook, /loadedOnce: false/, "a fresh snapshot has not loaded once yet");
+  assert.match(
+    hook,
+    /counts: list\.counts,\s*loading: false,\s*loadedOnce: true,/,
+    "the success branch marks the answer as loaded even when both lists are empty",
+  );
+  assert.match(
+    hook,
+    /setState\(EMPTY\)/,
+    "a connection change drops the flag with the old snapshot",
+  );
+});
+
 test("a token stays current until a newer request begins", () => {
   const gate = createRequestGate();
   const first = gate.begin();

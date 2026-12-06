@@ -195,6 +195,8 @@ export const tr = {
       emptyWatchedBody: "Bu sohbetin yeni mesajları otomatik olarak analiz edilir.",
       emptyGlobalTitle: "İzlenen sohbet yok",
       emptyGlobalBody: "Başlamak için bir sohbeti izleyin veya açık olanı analiz edin.",
+      emptyTabTitle: "Burada bir şey yok",
+      emptyTabBody: "Bu sekmede görev yok.",
       lastAnalyzed: "Son analiz {{time}}",
       engineOffTitle: "Akıllı görevler kapalı",
       engineOffBody: "Ayarlar > WeChat > Akıllı görevler bölümünden açın.",

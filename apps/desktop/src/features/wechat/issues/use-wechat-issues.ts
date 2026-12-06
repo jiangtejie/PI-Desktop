@@ -18,6 +18,12 @@
  * code only while it is still current, then resolve, so a caller is never
  * left with an unhandled rejection and a stale failure never reaches the next
  * connection's state.
+ *
+ * `loadedOnce` records that a refresh has answered with success. The panel
+ * body and the thread head's watch toggle only enter their first-load states
+ * while it is false, so a later 60 s poll on an account with no watch rows or
+ * issues never flashes the loading note again. A connection change resets it
+ * with the rest of the snapshot.
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { WechatIssue, WechatIssueCounts, WechatWatchSession } from "@pi-desktop/shared";
@@ -30,11 +36,13 @@ export type WechatIssuesState = {
   issues: WechatIssue[];
   counts: WechatIssueCounts | null;
   loading: boolean;
+  /** A refresh has answered with success; first-load states are over. */
+  loadedOnce: boolean;
   analyzing: boolean;
   errorCode: string | null;
 };
 
-const EMPTY: WechatIssuesState = { sessions: [], issues: [], counts: null, loading: false, analyzing: false, errorCode: null };
+const EMPTY: WechatIssuesState = { sessions: [], issues: [], counts: null, loading: false, loadedOnce: false, analyzing: false, errorCode: null };
 
 export function useWechatIssues(options: { connectionKey: string; refreshMs?: number; api?: WechatIssuesApi }) {
   const { connectionKey, refreshMs, api = wechatIssuesApi } = options;
@@ -58,6 +66,7 @@ export function useWechatIssues(options: { connectionKey: string; refreshMs?: nu
         issues: list.issues,
         counts: list.counts,
         loading: false,
+        loadedOnce: true,
         errorCode: null,
       }));
     } catch (error) {

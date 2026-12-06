@@ -195,6 +195,8 @@ export const de = {
       emptyWatchedBody: "Neue Nachrichten in diesem Gespräch werden automatisch analysiert.",
       emptyGlobalTitle: "Keine beobachteten Gespräche",
       emptyGlobalBody: "Beobachten Sie ein Gespräch oder analysieren Sie das offene, um zu beginnen.",
+      emptyTabTitle: "Hier ist nichts",
+      emptyTabBody: "In diesem Tab gibt es keine Aufgaben.",
       lastAnalyzed: "Zuletzt analysiert {{time}}",
       engineOffTitle: "Intelligente Aufgaben sind aus",
       engineOffBody: "Aktivieren Sie sie unter Einstellungen > WeChat > Intelligente Aufgaben.",
