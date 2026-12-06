@@ -586,3 +586,18 @@ Do not reuse:
   fr, ko, pt-BR, and tr no longer fall back to English. Keys and
   interpolation variables are unchanged; zh-CN and zh-TW remain the
   source copy.
+- 2026-12-06: Conversations jump-to-message implemented. Selecting a
+  message-search hit now loads a bounded 100-message window around the
+  closest match and returns its id, instead of opening the latest
+  thread. The reader gains an additive around read that merges
+  before/after rows across message databases; `messages.list` accepts
+  an optional millisecond `focusAt`, validates it as a positive
+  timestamp, and exposes `focusMessageId` only for that read. The
+  reading pane centers and tints the matched row, replaces the
+  load-older action with a "Showing messages around a search result"
+  status banner and a "Back to latest" action, and keeps older paging
+  disabled until latest mode returns. A hit without a usable timestamp
+  still opens the latest thread; no new IPC channel, tool, or FTS
+  fallback ships. The focus banner copy is added to all nine locales.
+  The around SQL path has fixture and mocked-adapter coverage only; no
+  real-account jump has run.

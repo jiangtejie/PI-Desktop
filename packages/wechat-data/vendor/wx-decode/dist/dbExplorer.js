@@ -15,6 +15,7 @@ exports.getContactsData = getContactsData;
 exports.getAvatarData = getAvatarData;
 exports.getSessionsData = getSessionsData;
 exports.getMessagesData = getMessagesData;
+exports.getMessagesAroundData = getMessagesAroundData;
 exports.getStatsData = getStatsData;
 exports.searchMessagesData = searchMessagesData;
 exports.runDbExplorer = runDbExplorer;
@@ -195,6 +196,73 @@ function collectMessages(state, sessionId, limit) {
         });
     }
     return messages;
+}
+/**
+ * Local additive read: a bounded window around `focusSec` (whole seconds).
+ * Reads up to half the window at or before the moment and the rest after it
+ * from every message-table ref, merges across databases, dedupes, and keeps
+ * chronological order. The handler chooses the anchor id from the mapped
+ * page; this function only guarantees the window contains it.
+ */
+function collectMessagesAround(state, sessionId, focusSec, limit) {
+    const expectedTable = `msg_${(0, dbSession_1.md5)(sessionId)}`.toLowerCase();
+    const contactMap = (0, dbSession_1.loadContactNameMap)(state);
+    const refs = messageIndexFor(state).tables.get(expectedTable);
+    if (!refs?.length)
+        return [];
+    const size = Math.max(1, Math.floor(Number(limit) || 100));
+    const beforeCount = Math.ceil(size / 2);
+    const afterCount = size - beforeCount;
+    const focus = Number.isSafeInteger(focusSec) ? focusSec : Math.max(0, Math.floor(Number(focusSec) || 0));
+    const rows = [];
+    for (const ref of refs) {
+        (0, dbSession_1.withPlainDb)(state, ref.sourceDb, (db) => {
+            const before = (0, dbSession_1.queryRows)(db, `SELECT m.rowid, m.local_type, m.local_id, CAST(m.server_id AS TEXT) AS server_id, m.create_time, m.packed_info_data,
+                n.user_name AS sender_username, m.message_content, m.compress_content
+         FROM ${(0, dbSession_1.quoteIdentifier)(ref.tableName)} m LEFT JOIN Name2Id n ON m.real_sender_id = n.rowid
+         WHERE m.create_time <= ${focus}
+         ORDER BY m.rowid DESC LIMIT ${beforeCount + 1}`);
+            rows.push(...before.reverse());
+            const after = (0, dbSession_1.queryRows)(db, `SELECT m.rowid, m.local_type, m.local_id, CAST(m.server_id AS TEXT) AS server_id, m.create_time, m.packed_info_data,
+                n.user_name AS sender_username, m.message_content, m.compress_content
+         FROM ${(0, dbSession_1.quoteIdentifier)(ref.tableName)} m LEFT JOIN Name2Id n ON m.real_sender_id = n.rowid
+         WHERE m.create_time > ${focus}
+         ORDER BY m.rowid ASC LIMIT ${afterCount + 1}`);
+            rows.push(...after);
+        });
+    }
+    const byIdentity = new Map();
+    for (const row of rows) {
+        const identity = row.server_id !== null && row.server_id !== undefined && String(row.server_id) !== '0'
+            ? `srv:${row.server_id}`
+            : `${row.local_id}|${row.create_time}`;
+        byIdentity.set(identity, row);
+    }
+    const merged = [...byIdentity.values()].sort((left, right) => Number(left.create_time) - Number(right.create_time) ||
+        Number(left.local_id) - Number(right.local_id));
+    const before = merged.filter((row) => Number(row.create_time) <= focus).slice(-beforeCount);
+    const after = merged.filter((row) => Number(row.create_time) > focus).slice(0, afterCount);
+    return [...before, ...after].map((row) => rowToDisplayMessage(state, row, contactMap));
+}
+async function getMessagesAroundData(options, sessionId, focusSec, limit = 100) {
+    return (0, dbSession_1.withState)(options, (state) => {
+        const messages = collectMessagesAround(state, sessionId, focusSec, limit);
+        return messages.map((message) => ({
+            time: message.time,
+            sender: message.sender,
+            senderRaw: message.senderRaw,
+            localType: message.localType,
+            typeLabel: (0, watch_1.getMessageTypeLabel)(message.localType),
+            content: message.content,
+            mediaPath: message.mediaPath || null,
+            mediaKind: message.mediaKind || null,
+            createTime: message.createTime,
+            localId: message.localId,
+            serverId: message.serverId,
+            packedInfoBase64: message.packedInfo ? Buffer.from(message.packedInfo).toString('base64') : null,
+            isSend: message.isSend
+        }));
+    });
 }
 function handleMessages(state, sessionId, limit) {
     const messages = collectMessages(state, sessionId, limit);

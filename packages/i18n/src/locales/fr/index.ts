@@ -142,6 +142,8 @@ export const fr = {
       messagesEmptyBody: "Cette conversation n'a aucun message chargé.",
       loadOlder: "Charger les messages plus anciens",
       loadingOlder: "Chargement des messages plus anciens…",
+      focusNotice: "Affichage des messages autour d'un résultat de recherche.",
+      focusBack: "Revenir au plus récent",
       selectTitle: "Sélectionnez une conversation",
       selectBody: "Choisissez une conversation à gauche pour lire ses messages.",
       messageTimeUnknown: "Heure indisponible",

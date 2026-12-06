@@ -142,6 +142,8 @@ export const ko = {
       messagesEmptyBody: "이 대화에는 불러온 메시지가 없습니다.",
       loadOlder: "이전 메시지 불러오기",
       loadingOlder: "이전 메시지를 불러오는 중…",
+      focusNotice: "검색 결과 주변의 메시지를 표시하는 중입니다.",
+      focusBack: "최신으로 돌아가기",
       selectTitle: "대화 선택",
       selectBody: "왼쪽에서 대화를 선택해 메시지를 읽으세요.",
       messageTimeUnknown: "시간 정보 없음",

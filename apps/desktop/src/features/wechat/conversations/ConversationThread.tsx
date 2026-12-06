@@ -36,6 +36,12 @@ import type { ConversationsSessionRef } from "./conversations-controller";
  * tech, with Retry on that row, never the pane-level alert, which stays
  * reserved for initial and selection reads.
  *
+ * A search jump replaces the older row with a focus banner and a
+ * "Back to latest" action. The matched row gains a tint and a ref; a layout
+ * effect centers it once per focus request, after the list's mount pin. The
+ * banner is a status region, so the mode change is announced without moving
+ * keyboard focus.
+ *
  * Rows render their text and, for image and voice kinds that carry a media
  * id, the per-row media boundary; video and file kinds stay placeholders until
  * a later phase (see `WechatMessage`), and message text never goes through
@@ -60,6 +66,11 @@ export type ConversationThreadProps = {
   loadingOlder: boolean;
   /** An older-page read failed; kept apart from the pane's own failure. */
   olderErrorCode?: string | null;
+  /** The open page is a bounded window around a search hit, not latest. */
+  focusActive?: boolean;
+  /** The row closest to the hit; centered and tinted once. */
+  focusMessageId?: string | null;
+  onBackToLatest?: () => void;
   onLoadOlder: () => void;
   onRetry: () => void;
 };
@@ -74,11 +85,16 @@ export function ConversationThread({
   canLoadOlder,
   loadingOlder,
   olderErrorCode = null,
+  focusActive = false,
+  focusMessageId = null,
+  onBackToLatest = () => undefined,
   onLoadOlder,
   onRetry,
 }: ConversationThreadProps) {
   const { t } = useTranslation();
   const listRef = useRef<HTMLOListElement | null>(null);
+  const focusRowRef = useRef<HTMLLIElement | null>(null);
+  const focusScrolledRef = useRef<string | null>(null);
   // The list's scroll height and viewport top when the last load-older click
   // ran; null between reads.
   const olderAnchorRef = useRef<{ scrollHeight: number; top: number } | null>(
@@ -89,9 +105,13 @@ export function ConversationThread({
   // calls it only when the list actually attaches or detaches.
   const attachMessageList = useCallback((node: HTMLOListElement | null) => {
     listRef.current = node;
-    // A fresh list still starts pinned to its newest row; the older-page
-    // anchor owns any later offset.
+    // A fresh list starts pinned to its newest row; a focus scroll effect
+    // overrides this before paint when the page is centered on a hit.
     if (node !== null) node.scrollTop = node.scrollHeight;
+  }, []);
+
+  const attachFocusRow = useCallback((node: HTMLLIElement | null) => {
+    focusRowRef.current = node;
   }, []);
 
   const sessionId = session === null ? null : session.id;
@@ -100,7 +120,30 @@ export function ConversationThread({
   // switch drops it before the new history can render.
   useLayoutEffect(() => {
     olderAnchorRef.current = null;
+    focusScrolledRef.current = null;
   }, [sessionId]);
+
+  // Center the focused row once per focus request. Ref callbacks run before
+  // layout effects, so this runs after the list's mount pin; a page without a
+  // resolved anchor falls back to its newest row instead of the top.
+  const focusScrollKey = focusActive
+    ? `${focusMessageId ?? "window"}:${messages.length}:${messages[0]?.id ?? ""}`
+    : null;
+  useLayoutEffect(() => {
+    if (focusScrollKey === null) {
+      focusScrolledRef.current = null;
+      return;
+    }
+    if (focusScrolledRef.current === focusScrollKey) return;
+    focusScrolledRef.current = focusScrollKey;
+    const row = focusRowRef.current;
+    if (row !== null) {
+      row.scrollIntoView({ block: "center" });
+      return;
+    }
+    const list = listRef.current;
+    if (list !== null) list.scrollTop = list.scrollHeight;
+  }, [focusScrollKey]);
 
   // The larger page prepends older rows, so the list height jumps upward; the
   // exhausting read also unmounts the older row above the list, so the list's
@@ -172,7 +215,16 @@ export function ConversationThread({
         </div>
       ) : messages.length > 0 ? (
         <>
-          {showOlder ? (
+          {focusActive ? (
+            <div className="conversation-thread-focus" key="focus">
+              <p className="conversation-thread-focus-status" role="status">
+                {t("privateDomain.conversations.focusNotice")}
+              </p>
+              <Button size="sm" variant="secondary" onClick={onBackToLatest}>
+                {t("privateDomain.conversations.focusBack")}
+              </Button>
+            </div>
+          ) : showOlder ? (
             <div className="conversation-thread-older" key="older">
               {olderErrorCode !== null ? (
                 <p className="conversation-thread-older-error" role="status">
@@ -207,7 +259,14 @@ export function ConversationThread({
             key="messages"
           >
             {messages.map((message) => (
-              <WechatMessage key={message.id} message={message} />
+              <WechatMessage
+                key={message.id}
+                message={message}
+                highlighted={message.id === focusMessageId}
+                rowRef={
+                  message.id === focusMessageId ? attachFocusRow : undefined
+                }
+              />
             ))}
           </ol>
         </>

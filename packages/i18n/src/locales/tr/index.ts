@@ -142,6 +142,8 @@ export const tr = {
       messagesEmptyBody: "Bu sohbette yüklenmiş mesaj yok.",
       loadOlder: "Daha eski mesajları yükle",
       loadingOlder: "Daha eski mesajlar yükleniyor…",
+      focusNotice: "Arama sonucunun çevresindeki mesajlar gösteriliyor.",
+      focusBack: "En yenilere dön",
       selectTitle: "Bir sohbet seçin",
       selectBody: "Mesajlarını okumak için soldan bir sohbet seçin.",
       messageTimeUnknown: "Saat bilgisi yok",

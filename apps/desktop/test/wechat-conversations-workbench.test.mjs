@@ -117,6 +117,8 @@ function conversationsState(overrides = {}) {
     messageLimit: 100,
     loadingOlder: false,
     olderErrorCode: null,
+    messageFocusAt: null,
+    focusMessageId: null,
     ...overrides,
   };
 }
@@ -606,6 +608,29 @@ test("the view threads the container's load-older fields into the reading pane",
   });
 });
 
+test("the view threads a focus window into the reading pane", async () => {
+  await withWorkbenchModules(({ render, ConversationsWorkbenchView }) => {
+    const html = render(
+      ConversationsWorkbenchView,
+      viewProps(
+        conversationsState({
+          sessions: [DIRECT],
+          activeSessionId: DIRECT.id,
+          activeSession: DIRECT,
+          messages: [MESSAGE_DIRECT],
+          messageFocusAt: Date.UTC(2026, 11, 5, 9, 42),
+          focusMessageId: MESSAGE_DIRECT.id,
+        }),
+      ),
+    );
+    assert.match(html, /class="conversation-thread-focus"/);
+    assert.match(html, /Showing messages around a search result\./);
+    assert.match(html, /Back to latest/);
+    assert.match(html, /wechat-message-focus/);
+    assert.doesNotMatch(html, /Load older messages/, "focus hides older paging");
+  });
+});
+
 test("the container derives the load-older flag and threads the paging fields", async () => {
   // The flag is a derivation, not controller state: it reads the snapshot's
   // window, the service cap, and the pane's and list's loading flags. The
@@ -625,7 +650,7 @@ test("the container derives the load-older flag and threads the paging fields", 
   );
   assert.match(
     source,
-    /const \{ state, selectSession, search, refresh, loadOlder \} =\s*useWechatConversations\(api\);/,
+    /const \{\s*state,\s*selectSession,\s*selectMessageHit,\s*clearMessageFocus,\s*search,\s*refresh,\s*loadOlder,\s*\} =\s*useWechatConversations\(api\);/,
     "the container takes the controller's paging action",
   );
   assert.match(
@@ -689,6 +714,11 @@ test("the load-older derivation requires a full window on an idle pane and an id
       deriveCanLoadOlder({ ...base, messages: fullWindow.slice(0, 99) }),
       false,
       "fewer rows than the window means the history is exhausted",
+    );
+    assert.equal(
+      deriveCanLoadOlder({ ...base, messageFocusAt: 1 }),
+      false,
+      "a search-focus window never offers older paging",
     );
   });
 });
@@ -813,7 +843,7 @@ test("the workbench forwards row selection, both retry scopes, the search field,
   );
   assert.match(
     source,
-    /onSelectMessageHit=\{\(hit\) =>\s*void selectSession\(hit\.sessionId, \{ id: hit\.sessionId, title: hit\.sessionTitle \}\)\s*\}/,
+    /onSelectMessageHit=\{\(hit\) => void selectMessageHit\(hit\)\}/,
     "a hit selection opens its session with the hit's own title",
   );
   const threadBlock = source.match(/<ConversationThread[\s\S]*?\/>/)?.[0] ?? "";

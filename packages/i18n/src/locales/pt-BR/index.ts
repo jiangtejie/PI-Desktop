@@ -142,6 +142,8 @@ export const ptBR = {
       messagesEmptyBody: "Esta conversa não tem mensagens carregadas.",
       loadOlder: "Carregar mensagens mais antigas",
       loadingOlder: "Carregando mensagens mais antigas…",
+      focusNotice: "Mostrando mensagens ao redor de um resultado da pesquisa.",
+      focusBack: "Voltar ao mais recente",
       selectTitle: "Selecione uma conversa",
       selectBody: "Escolha uma conversa à esquerda para ler suas mensagens.",
       messageTimeUnknown: "Hora indisponível",

@@ -9,6 +9,7 @@
  * restarts the load.
  */
 import { useEffect, useMemo, useSyncExternalStore } from "react";
+import type { WechatMessageSearchHit } from "@pi-desktop/shared";
 import { wechatDataApi, type WechatDataApi } from "../wechat-data-api";
 import {
   createConversationsController,
@@ -22,6 +23,8 @@ export function useWechatConversations(api: WechatDataApi = wechatDataApi): {
     sessionId: string,
     summary?: ConversationsSessionRef,
   ) => Promise<void>;
+  selectMessageHit: (hit: WechatMessageSearchHit) => Promise<void>;
+  clearMessageFocus: () => Promise<void>;
   search: (query: string) => Promise<void>;
   refresh: () => Promise<void>;
   loadOlder: () => Promise<void>;
@@ -39,6 +42,8 @@ export function useWechatConversations(api: WechatDataApi = wechatDataApi): {
   return {
     state,
     selectSession: controller.selectSession,
+    selectMessageHit: controller.selectMessageHit,
+    clearMessageFocus: controller.clearMessageFocus,
     search: controller.search,
     refresh: controller.refresh,
     loadOlder: controller.loadOlder,

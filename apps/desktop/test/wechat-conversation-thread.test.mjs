@@ -649,6 +649,43 @@ test("message text renders as text, never as markup", async () => {
   });
 });
 
+test("a focused search hit swaps older paging for a banner and tints its row", async () => {
+  await withThreadModules(({ render, ConversationThread }) => {
+    const first = message({ id: "focus-first", createdAt: CREATED_AT - 1000 });
+    const target = message({ id: "focus-target", text: "the matched line" });
+    const focused = render(
+      ConversationThread,
+      threadProps({
+        messages: [first, target],
+        canLoadOlder: true,
+        focusActive: true,
+        focusMessageId: "focus-target",
+      }),
+    );
+    assert.match(focused, /class="conversation-thread-focus"/);
+    assert.match(focused, /Showing messages around a search result\./);
+    assert.match(focused, /Back to latest/);
+    assert.doesNotMatch(focused, /Load older messages/, "focus hides older paging");
+    assert.equal(
+      (focused.match(/wechat-message-focus/g) ?? []).length,
+      1,
+      "only the focused row is tinted",
+    );
+    assert.match(
+      focused,
+      /class="wechat-message wechat-message-focus" data-message-id="focus-target"/,
+    );
+
+    const normal = render(
+      ConversationThread,
+      threadProps({ messages: [first, target], canLoadOlder: true }),
+    );
+    assert.doesNotMatch(normal, /conversation-thread-focus/);
+    assert.doesNotMatch(normal, /wechat-message-focus/);
+    assert.match(normal, /Load older messages/, "latest mode keeps the older action");
+  });
+});
+
 test("the source keeps the shared notice, the mount scroll, and the catalog time label", async () => {
   // SSR markup carries no event wiring, so the retry/time contract is pinned at
   // the source: the thread must keep the shared error notice and the message
@@ -701,8 +738,28 @@ test("the source keeps the shared notice, the mount scroll, and the catalog time
   );
   assert.match(
     threadSource,
-    /useLayoutEffect\(\(\) => \{\s*olderAnchorRef\.current = null;\s*\}, \[sessionId\]\);/,
-    "a session switch drops a pending anchor",
+    /useLayoutEffect\(\(\) => \{\s*olderAnchorRef\.current = null;\s*focusScrolledRef\.current = null;\s*\}, \[sessionId\]\);/,
+    "a session switch drops a pending anchor and focus scroll mark",
+  );
+  assert.match(
+    threadSource,
+    /const focusScrollKey = focusActive/,
+    "the thread centers only in focus mode",
+  );
+  assert.match(
+    threadSource,
+    /row\.scrollIntoView\(\{ block: "center" \}\)/,
+    "the focused row is centered",
+  );
+  assert.match(
+    threadSource,
+    /className="conversation-thread-focus"/,
+    "focus mode carries its own banner",
+  );
+  assert.match(
+    threadSource,
+    /onBackToLatest/,
+    "the banner offers the return to latest",
   );
   assert.match(
     threadSource,

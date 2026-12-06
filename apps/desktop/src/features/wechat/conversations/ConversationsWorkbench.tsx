@@ -76,6 +76,7 @@ const SEARCH_DEBOUNCE_MS = 200;
  */
 export function deriveCanLoadOlder(state: ConversationsState): boolean {
   return (
+    state.messageFocusAt === null &&
     state.messages.length >= state.messageLimit &&
     state.messageLimit < MESSAGE_MAX_LIMIT &&
     !state.messagesLoading &&
@@ -106,6 +107,8 @@ export type ConversationsWorkbenchViewProps = {
   /** An older-page read failed; kept apart from the pane's own failure. */
   olderErrorCode: string | null;
   onLoadOlder: () => void;
+  /** Leaves a search-focus window and reloads the latest page. */
+  onClearFocus?: () => void;
   /** Assistant column slot; the panes' last child below the reading pane. */
   assistant?: ReactNode;
 };
@@ -121,6 +124,7 @@ export function ConversationsWorkbenchView({
   loadingOlder,
   olderErrorCode,
   onLoadOlder,
+  onClearFocus = () => undefined,
   assistant,
 }: ConversationsWorkbenchViewProps) {
   // The list can be filtered to rows that no longer contain the open session
@@ -164,6 +168,9 @@ export function ConversationsWorkbenchView({
           loadingOlder={loadingOlder}
           olderErrorCode={olderErrorCode}
           onLoadOlder={onLoadOlder}
+          focusActive={state.messageFocusAt !== null}
+          focusMessageId={state.focusMessageId}
+          onBackToLatest={onClearFocus}
           onRetry={retryThread}
         />
         {assistant}
@@ -187,8 +194,15 @@ export function ConversationsWorkbench({
   connectionKey,
   api,
 }: ConversationsWorkbenchProps) {
-  const { state, selectSession, search, refresh, loadOlder } =
-    useWechatConversations(api);
+  const {
+    state,
+    selectSession,
+    selectMessageHit,
+    clearMessageFocus,
+    search,
+    refresh,
+    loadOlder,
+  } = useWechatConversations(api);
   const [query, setQuery] = useState("");
   const lastRequested = useRef("");
   // The hook's mount load already asked for the empty query, so the effect
@@ -226,14 +240,13 @@ export function ConversationsWorkbench({
       searchQuery={query}
       onSearchQueryChange={setQuery}
       onSelect={(id) => void selectSession(id)}
-      onSelectMessageHit={(hit) =>
-        void selectSession(hit.sessionId, { id: hit.sessionId, title: hit.sessionTitle })
-      }
+      onSelectMessageHit={(hit) => void selectMessageHit(hit)}
       onRetry={retry}
       canLoadOlder={canLoadOlder}
       loadingOlder={state.loadingOlder}
       olderErrorCode={state.olderErrorCode}
       onLoadOlder={() => void loadOlder()}
+      onClearFocus={() => void clearMessageFocus()}
       assistant={
         <AssistantPanel connectionKey={connectionKey} wechatSession={activeWechat} />
       }

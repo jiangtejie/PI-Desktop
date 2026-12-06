@@ -30,7 +30,12 @@ import { invokeWechat, wechatApi } from "./wechat-api";
 
 export type WechatSessionsQuery = { query?: string; limit?: number };
 export type WechatContactsQuery = { query?: string; limit?: number };
-export type WechatMessagesQuery = { sessionId: string; limit?: number };
+export type WechatMessagesQuery = {
+  sessionId: string;
+  limit?: number;
+  /** Focus window anchor in epoch milliseconds; omitted for the latest page. */
+  focusAt?: number;
+};
 export type WechatMessageSearchQuery = { query: string; limit?: number };
 export type WechatMediaQuery = { mediaId: string };
 
@@ -61,6 +66,7 @@ export const wechatDataApi: WechatDataApi = {
     invokeWechat<WechatMessagePage>(IPC.invoke.wechatMessagesList, {
       sessionId: query.sessionId,
       limit: query.limit ?? 100,
+      ...(query.focusAt === undefined ? {} : { focusAt: query.focusAt }),
     }),
   searchMessages: (query) =>
     invokeWechat<WechatMessageSearchPage>(IPC.invoke.wechatMessagesSearch, {

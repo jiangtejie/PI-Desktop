@@ -224,6 +224,20 @@ async function listMessages(sessionId, limit) {
   return dbExplorer.getMessagesData(options, sessionId, limit);
 }
 
+/**
+ * Bounded window around the message closest to `focusAt` (ms). The reader
+ * works in whole seconds, the unit stored in the message tables.
+ */
+async function listMessagesAround(sessionId, focusAt, limit) {
+  const options = init();
+  return dbExplorer.getMessagesAroundData(
+    options,
+    sessionId,
+    Math.floor(focusAt / 1000),
+    limit,
+  );
+}
+
 /** Whether the account's message FTS database is present; search needs it. */
 async function hasMessageFts() {
   const options = init();
@@ -582,6 +596,7 @@ module.exports = {
   listSessions,
   listContacts,
   listMessages,
+  listMessagesAround,
   hasMessageFts,
   searchMessages,
   mediaImage,

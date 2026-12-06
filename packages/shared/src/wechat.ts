@@ -110,6 +110,12 @@ export type WechatMessagePage = {
   messages: WechatMessageSummary[];
   coverage?: WechatKeyCoverage;
   nextCursor: string | null;
+  /**
+   * Present only for a focus read (`messages.list` with `focusAt`): the id
+   * of the mapped message closest to the requested moment. The renderer
+   * scrolls to and highlights this row; null means the window is empty.
+   */
+  focusMessageId?: string | null;
 };
 
 /**
