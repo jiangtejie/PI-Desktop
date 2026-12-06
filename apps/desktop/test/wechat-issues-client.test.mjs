@@ -5,8 +5,9 @@
  * The hook's React wiring is pinned by its two mandated literals (the polling
  * interval and its cleanup); the race it must lose is proven on the
  * framework-free gate module instead of a text pin: a token stays current until
- * a newer request begins, a cancelled gate refuses every earlier token, and
- * interleaved answers publish only the newest one.
+ * a newer request begins, a cancelled gate refuses every earlier token,
+ * interleaved answers publish only the newest one, and an action's late
+ * failure after a connection switch never reaches the next connection's state.
  */
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
@@ -98,4 +99,41 @@ test("a cancelled in-flight answer cannot write", async () => {
   await pending;
 
   assert.deepEqual(writes, [], "a connection switch cancels the old connection's pending write");
+});
+
+test("an action's failure is recorded only while its connection is current", async () => {
+  const gate = createRequestGate();
+  const alive = { current: true };
+  const writes = [];
+
+  // Same composition as `setWatch` / `setStatus`: the action takes its own
+  // token, awaits its IPC call, and its catch records the error code only
+  // while that token is still current; the action resolves either way.
+  let failLate;
+  const runAction = async (outcome) => {
+    const token = gate.begin();
+    try {
+      await outcome;
+    } catch (error) {
+      if (alive.current && gate.isCurrent(token)) writes.push(error.message);
+      return;
+    }
+    writes.push("refresh");
+  };
+
+  // Control: a failure on the live connection is recorded, not rethrown.
+  await runAction(Promise.reject(new Error("setStatus failed")));
+  assert.deepEqual(writes, ["setStatus failed"], "a same-connection failure is reported");
+
+  // Connection switch: the old action's failure settles only after the
+  // cleanup's gate.cancel(), so it must be dropped.
+  const lateFailure = new Promise((_, reject) => {
+    failLate = reject;
+  });
+  const pending = runAction(lateFailure);
+  gate.cancel();
+  failLate(new Error("setWatch failed"));
+  await pending;
+
+  assert.deepEqual(writes, ["setStatus failed"], "the switched-away connection's late failure is dropped");
 });

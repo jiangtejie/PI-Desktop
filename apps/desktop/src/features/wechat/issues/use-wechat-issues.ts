@@ -14,8 +14,10 @@
  * tick landing mid-analysis cannot flicker it. A failed analysis records its
  * error code only while its token is still current, so a connection switch
  * cannot stamp the old account's failure onto the new account's state.
- * `setWatch` / `setStatus` record their failure code and resolve, so a caller
- * is never left with an unhandled rejection.
+ * `setWatch` / `setStatus` take a token the same way and record their failure
+ * code only while it is still current, then resolve, so a caller is never
+ * left with an unhandled rejection and a stale failure never reaches the next
+ * connection's state.
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { WechatIssue, WechatIssueCounts, WechatWatchSession } from "@pi-desktop/shared";
@@ -97,24 +99,26 @@ export function useWechatIssues(options: { connectionKey: string; refreshMs?: nu
   }, [api, gate, refresh]);
 
   const setWatch = useCallback(async (sessionId: string, sessionTitle: string, watched: boolean) => {
+    const token = gate.begin();
     try {
       await api.setWatch({ sessionId, sessionTitle, watched });
     } catch (error) {
-      if (alive.current) setState((prev) => ({ ...prev, errorCode: readWechatErrorCode(error) }));
+      if (alive.current && gate.isCurrent(token)) setState((prev) => ({ ...prev, errorCode: readWechatErrorCode(error) }));
       return;
     }
     await refresh();
-  }, [api, refresh]);
+  }, [api, gate, refresh]);
 
   const setStatus = useCallback(async (issueId: string, status: "open" | "done" | "archived") => {
+    const token = gate.begin();
     try {
       await api.setStatus({ issueId, status });
     } catch (error) {
-      if (alive.current) setState((prev) => ({ ...prev, errorCode: readWechatErrorCode(error) }));
+      if (alive.current && gate.isCurrent(token)) setState((prev) => ({ ...prev, errorCode: readWechatErrorCode(error) }));
       return;
     }
     await refresh();
-  }, [api, refresh]);
+  }, [api, gate, refresh]);
 
   return { state, refresh, analyze, setWatch, setStatus };
 }
