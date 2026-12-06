@@ -49,7 +49,7 @@ export function WorkbenchSidePanelView({
   return (
     <aside
       className="assistant-panel workbench-side-panel"
-      aria-label={t("privateDomain.issues.panelLabel")}
+      aria-label={t("privateDomain.issues.rightPanelLabel")}
     >
       <header className="workbench-side-tabs">
         <div role="tablist">

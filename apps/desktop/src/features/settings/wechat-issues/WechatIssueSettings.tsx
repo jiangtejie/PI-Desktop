@@ -61,6 +61,14 @@ export function WechatIssueSettings({
 }) {
   const { t } = useTranslation();
   const value = normalizeWechatIssueSettings(settings.wechatIssues);
+  const resolvedModelId = value.modelId ?? settings.defaultModelId;
+  const resolvedProviderId = value.providerId ?? settings.defaultProviderId;
+  const modelMissing =
+    value.enabled === true &&
+    (typeof resolvedProviderId !== "string" ||
+      resolvedProviderId === "" ||
+      typeof resolvedModelId !== "string" ||
+      resolvedModelId === "");
   const autoCloseHours = value.autoCloseHours ?? AUTO_CLOSE_HOURS_DEFAULT;
   const stalledDays = value.stalledDays ?? STALLED_DAYS_DEFAULT;
   const [hoursDraft, setHoursDraft] = useState(String(autoCloseHours));
@@ -115,7 +123,11 @@ export function WechatIssueSettings({
       </SettingsRow>
       <SettingsRow
         title={t("wechat.issuesSettings.model")}
-        description={t("wechat.issuesSettings.modelHint")}
+        description={t(
+          modelMissing
+            ? "wechat.issuesSettings.modelMissing"
+            : "wechat.issuesSettings.modelHint",
+        )}
       >
         <SettingsMenuSelect
           label={t("wechat.issuesSettings.model")}

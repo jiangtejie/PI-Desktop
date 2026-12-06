@@ -341,7 +341,11 @@ export function IssuesPanel({
                     <Button
                       size="sm"
                       variant="ghost"
-                      onClick={() => onSetStatus(issue.id, "archived")}
+                      onClick={() => {
+                        if (window.confirm(t("privateDomain.issues.dismissConfirm"))) {
+                          onSetStatus(issue.id, "archived");
+                        }
+                      }}
                     >
                       {t("privateDomain.issues.dismiss")}
                     </Button>
