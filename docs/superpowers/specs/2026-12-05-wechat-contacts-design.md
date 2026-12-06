@@ -157,6 +157,9 @@ UI:
 - Group chats and official accounts render as their own sections before
   direct contacts; direct contacts group under their pinyin letter (A–Z,
   `#` last). Sections and rows are sorted by the service's sort key.
+- Section headings are buttons (`aria-expanded` / `aria-controls`); every
+  section starts expanded and collapses to a hidden list without unmounting
+  it, so a collapsed group's avatars cannot arm on visibility.
 - Rows are buttons. Selecting one opens a right-hand read-only identity
   card with a large local avatar or monogram, display name, kind, remark,
   nickname, WeChat alias, and WeChat ID, plus a read-only note. There are

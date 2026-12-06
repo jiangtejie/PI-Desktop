@@ -28,6 +28,7 @@ import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { WechatContactSummary } from "@pi-desktop/shared";
 import { Button, Input, Panel } from "../../../components/ui";
+import { IconChevronRight } from "../../../components/icons";
 import { useAppStore } from "../../../stores/app-store";
 import { WechatActionErrorNotice } from "../WechatActionErrorNotice";
 import { useWechatConnectionFlow } from "../use-wechat-connection-flow";
@@ -177,6 +178,17 @@ export function CustomersView({
   const { t } = useTranslation();
   const searching = state.query.trim().length > 0;
   const sections = buildContactSections(state.contacts);
+  const [collapsedSections, setCollapsedSections] = useState<ReadonlySet<string>>(
+    () => new Set(),
+  );
+  const toggleSection = (id: string) => {
+    setCollapsedSections((current) => {
+      const next = new Set(current);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
   return (
     <div className="customers-page">
       <section className="customers-list-pane" aria-label={t("privateDomain.customers.title")}>
@@ -202,37 +214,50 @@ export function CustomersView({
         )}
         {state.contacts.length > 0 ? (
           <div className="customers-sections" aria-busy={state.loading || undefined}>
-            {sections.map((section) => (
-              <section className="customers-section" key={section.id}>
-                <h2 className="customers-section-title">
-                  {section.kind === "group"
-                    ? t("privateDomain.customers.groupsSection")
-                    : section.kind === "official"
-                      ? t("privateDomain.customers.officialSection")
-                      : section.letter}
-                </h2>
-                <ul className="customers-list">
-                  {section.contacts.map((contact) => (
-                    <li key={contact.id}>
-                      <button
-                        type="button"
-                        className="customers-row"
-                        aria-current={
-                          selectedContact?.id === contact.id ? "true" : undefined
-                        }
-                        onClick={() => onSelectContact(contact.id)}
-                      >
-                        <ContactListAvatar contact={contact} />
-                        <span className="customers-row-body">
-                          <span className="customers-row-title">{contact.displayName}</span>
-                          <span className="customers-row-meta">{contactMeta(contact)}</span>
-                        </span>
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              </section>
-            ))}
+            {sections.map((section) => {
+              const collapsed = collapsedSections.has(section.id);
+              const listId = `customers-section-${section.id}`;
+              return (
+                <section className="customers-section" key={section.id}>
+                  <h2 className="customers-section-title">
+                    <button
+                      type="button"
+                      className="customers-section-toggle"
+                      aria-expanded={!collapsed}
+                      aria-controls={listId}
+                      onClick={() => toggleSection(section.id)}
+                    >
+                      <IconChevronRight size={12} aria-hidden />
+                      {section.kind === "group"
+                        ? t("privateDomain.customers.groupsSection")
+                        : section.kind === "official"
+                          ? t("privateDomain.customers.officialSection")
+                          : section.letter}
+                    </button>
+                  </h2>
+                  <ul className="customers-list" id={listId} hidden={collapsed}>
+                    {section.contacts.map((contact) => (
+                      <li key={contact.id}>
+                        <button
+                          type="button"
+                          className="customers-row"
+                          aria-current={
+                            selectedContact?.id === contact.id ? "true" : undefined
+                          }
+                          onClick={() => onSelectContact(contact.id)}
+                        >
+                          <ContactListAvatar contact={contact} />
+                          <span className="customers-row-body">
+                            <span className="customers-row-title">{contact.displayName}</span>
+                            <span className="customers-row-meta">{contactMeta(contact)}</span>
+                          </span>
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                </section>
+              );
+            })}
           </div>
         ) : state.errorCode !== null ? null : state.loading ? (
           <div className="private-domain-loading" role="status">

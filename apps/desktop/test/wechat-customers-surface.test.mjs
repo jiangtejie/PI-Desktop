@@ -180,7 +180,7 @@ test("contact rows render grouped and sorted like WeChat", async () => {
         }),
       ),
     );
-    const lists = [...html.matchAll(/<ul class="customers-list">([\s\S]*?)<\/ul>/g)].map(
+    const lists = [...html.matchAll(/<ul class="customers-list"[^>]*>([\s\S]*?)<\/ul>/g)].map(
       (match) => match[1],
     );
     assert.equal(lists.length, 3, "one list per letter");
@@ -195,8 +195,8 @@ test("contact rows render grouped and sorted like WeChat", async () => {
     assert.match(rows[1], /Beta Remark/);
     assert.match(rows[2], /Gamma/);
     assert.ok(
-      html.indexOf(">A</h2>") < html.indexOf(">B</h2>") &&
-        html.indexOf(">B</h2>") < html.indexOf(">G</h2>"),
+      html.indexOf(">A</button>") < html.indexOf(">B</button>") &&
+        html.indexOf(">B</button>") < html.indexOf(">G</button>"),
       "letters run A, B, G",
     );
     assert.ok(
@@ -205,6 +205,13 @@ test("contact rows render grouped and sorted like WeChat", async () => {
       "contacts sort inside their letter sections, not input order",
     );
     assert.match(html, /<button[^>]*class="customers-row"/, "rows are selectable");
+    assert.match(html, /aria-expanded="true"/, "sections start expanded");
+    assert.match(
+      html,
+      /aria-controls="customers-section-letter-A"/,
+      "the heading controls its list",
+    );
+    assert.match(html, /id="customers-section-letter-A"/);
   });
 });
 
@@ -237,11 +244,11 @@ test("group chats and official accounts precede the pinyin letters", async () =>
       ),
     );
     assert.ok(
-      html.indexOf(">Groups</h2>") < html.indexOf(">Official accounts</h2>"),
+      html.indexOf(">Groups</button>") < html.indexOf(">Official accounts</button>"),
       "group chats come before official accounts",
     );
     assert.ok(
-      html.indexOf(">Official accounts</h2>") < html.indexOf(">A</h2>"),
+      html.indexOf(">Official accounts</button>") < html.indexOf(">A</button>"),
       "official accounts come before the direct-contact letters",
     );
     assert.match(html, /123@chatroom/, "a group id keeps its own @ separator");
@@ -705,4 +712,16 @@ test("list avatars arm on visibility and share a bounded avatar read queue", asy
   );
   assert.match(avatar, /activeLoads < 4/, "avatar reads share a four-slot queue");
   assert.match(avatar, /inFlight\.get\(username\)/, "the same contact is read once");
+});
+
+test("section headings are expandable toggles over their own lists", async () => {
+  const source = await readFile(
+    new URL("../src/features/wechat/customers/CustomersSurface.tsx", import.meta.url),
+    "utf8",
+  );
+  assert.match(source, /aria-expanded=\{!collapsed\}/);
+  assert.match(source, /aria-controls=\{listId\}/);
+  assert.match(source, /hidden=\{collapsed\}/);
+  assert.match(source, /onClick=\{\(\) => toggleSection\(section\.id\)\}/);
+  assert.match(source, /const \[collapsedSections, setCollapsedSections\]/);
 });

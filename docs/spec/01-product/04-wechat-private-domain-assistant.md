@@ -641,7 +641,10 @@ Do not reuse:
   `head_image` avatar, display name, kind, remark, nickname, alias, and
   username. List rows arm their avatar reads only as they approach the
   viewport and share a four-slot read queue, so a 500-row directory does
-  not burst the avatar database. The Customers surface reserves the
+  not burst the avatar database. Section headings are expandable buttons
+  (`aria-expanded` / `aria-controls`); every group starts expanded, and a
+  collapsed group keeps its list mounted but hidden, so its avatars cannot
+  arm on visibility. The Customers surface reserves the
   product titlebar height like Conversations, so the page heading and
   detail avatar never paint under the drag band. A new sender-asserted `contacts.avatar` channel returns at
   most a 512 KiB image data URL or null; missing keys, rows, or
