@@ -517,3 +517,22 @@ Do not reuse:
   (four Conversations section/hint labels and the
   `WECHAT_INDEX_NOT_READY` copy); translation is a recorded deferred
   minor.
+- 2026-12-06: Model-facing contacts and message-search tools implemented.
+  The host-owned WeChat provider now declares five read-only tools; the
+  two product-contract additions are `wechat_list_contacts` (optional
+  `query`, matched case-insensitively over display name, remark,
+  nickname, alias, and username; optional `limit`, default 20, max 50;
+  text payload of `{id, title, remark?}`) and
+  `wechat_search_messages` (required `query`; optional `limit`, default
+  10, max 20; newest-first FTS hits carrying the raw session id,
+  session title, sender, an at-most-200-char snippet, and a
+  millisecond timestamp). Both are low risk and Plan/Goal-safe, run on
+  the read tool budget, and reuse the same host-core provider, shared
+  desktop bridge, Main executor, and data service as the existing
+  reads. A missing or undecryptable search index returns the stable
+  `WECHAT_INDEX_NOT_READY` (no LIKE or table-scan fallback); both
+  payloads are text JSON under the 64 KiB cap with
+  `truncated`/`deliveredCount`. No new renderer UI or IPC channel
+  ships, media risk and the Plan/Goal media denial are unchanged, and
+  no real-account tool execution or model turn has exercised the two
+  new tools.

@@ -529,4 +529,12 @@ fn wechat_tools_use_the_read_budget() {
         super::ToolClass::from_name("wechat_get_media"),
         super::ToolClass::Read
     );
+    assert_eq!(
+        super::ToolClass::from_name("wechat_list_contacts"),
+        super::ToolClass::Read
+    );
+    assert_eq!(
+        super::ToolClass::from_name("wechat_search_messages"),
+        super::ToolClass::Read
+    );
 }

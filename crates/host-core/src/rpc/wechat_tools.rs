@@ -1,9 +1,9 @@
 //! Native WeChat tool family (ADR 0349).
 //!
-//! The three tools are declared to the agent regardless of connection state;
+//! The five tools are declared to the agent regardless of connection state;
 //! execution is forwarded through the shared desktop bridge to Electron main,
 //! which answers from the WeChat data service. Host-core owns the policy: the
-//! two read tools are low risk and Plan/Goal-readable, media is medium risk and
+//! four read tools are low risk and Plan/Goal-readable, media is medium risk and
 //! stays denied in the contract modes. Connection and media errors surface from
 //! the runner unchanged; the shared dispatch deadline is re-labelled to the
 //! family's own `WECHAT_TIMEOUT` (spec 5.4), while plugin and MCP keep
@@ -18,9 +18,11 @@ use super::desktop_bridge::{execute_desktop_tool, DesktopProvider};
 use super::AppState;
 use crate::tools::{ToolsExecuteParams, ToolsExecuteResult};
 
-pub const TOOL_NAMES: [&str; 3] = [
+pub const TOOL_NAMES: [&str; 5] = [
     "wechat_list_sessions",
     "wechat_get_messages",
+    "wechat_list_contacts",
+    "wechat_search_messages",
     "wechat_get_media",
 ];
 
@@ -55,6 +57,34 @@ pub fn definitions() -> Vec<Value> {
                     "limit": { "type": "integer", "minimum": 1, "maximum": 50 }
                 },
                 "required": ["sessionId"]
+            }
+        }),
+        json!({
+            "name": "wechat_list_contacts",
+            "description": "List or search WeChat contacts. Read-only. Requires Settings -> WeChat. `query` matches display name, remark, nickname, alias, or username; at most `limit` contacts (default 20, max 50).",
+            "risk": "low",
+            "parameters": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                    "query": { "type": "string", "minLength": 1, "maxLength": 200 },
+                    "limit": { "type": "integer", "minimum": 1, "maximum": 50 }
+                },
+                "required": []
+            }
+        }),
+        json!({
+            "name": "wechat_search_messages",
+            "description": "Search WeChat message bodies on the connected account. Read-only. Requires the WeChat search index. At most `limit` hits (default 10, max 20); snippets are truncated. Use wechat_get_messages for a session's history.",
+            "risk": "low",
+            "parameters": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                    "query": { "type": "string", "minLength": 1, "maxLength": 200 },
+                    "limit": { "type": "integer", "minimum": 1, "maximum": 20 }
+                },
+                "required": ["query"]
             }
         }),
         json!({
@@ -151,7 +181,14 @@ mod tests {
     #[test]
     fn definitions_match_the_p1a_contract() {
         let defs = definitions();
-        assert_eq!(defs.len(), 3);
+        assert_eq!(defs.len(), 5);
+        // `tools.list` publishes the definitions in this order, so the declared
+        // name list and the definition list must stay aligned.
+        let names: Vec<&str> = defs
+            .iter()
+            .map(|d| d["name"].as_str().expect("name"))
+            .collect();
+        assert_eq!(names, TOOL_NAMES);
         let media = defs
             .iter()
             .find(|d| d["name"] == "wechat_get_media")
@@ -169,6 +206,34 @@ mod tests {
             .unwrap();
         assert_eq!(list["risk"], "low");
         assert_eq!(list["parameters"]["required"], json!([]));
+        let contacts = defs
+            .iter()
+            .find(|d| d["name"] == "wechat_list_contacts")
+            .unwrap();
+        assert_eq!(contacts["risk"], "low");
+        assert_eq!(contacts["parameters"]["required"], json!([]));
+        assert_eq!(
+            contacts["parameters"]["properties"]["query"],
+            json!({ "type": "string", "minLength": 1, "maxLength": 200 })
+        );
+        assert_eq!(
+            contacts["parameters"]["properties"]["limit"],
+            json!({ "type": "integer", "minimum": 1, "maximum": 50 })
+        );
+        let search = defs
+            .iter()
+            .find(|d| d["name"] == "wechat_search_messages")
+            .unwrap();
+        assert_eq!(search["risk"], "low");
+        assert_eq!(search["parameters"]["required"], json!(["query"]));
+        assert_eq!(
+            search["parameters"]["properties"]["query"],
+            json!({ "type": "string", "minLength": 1, "maxLength": 200 })
+        );
+        assert_eq!(
+            search["parameters"]["properties"]["limit"],
+            json!({ "type": "integer", "minimum": 1, "maximum": 20 })
+        );
     }
 
     #[test]
@@ -243,9 +308,9 @@ mod tests {
 
     /// Declared regardless of connection state: `tools.list` is where the
     /// agent learns the family exists, so a disconnected app must still list
-    /// all three (their calls then fail closed with `WECHAT_NOT_CONNECTED`).
+    /// every tool (their calls then fail closed with `WECHAT_NOT_CONNECTED`).
     #[tokio::test]
-    async fn tools_list_includes_all_three_wechat_tools() {
+    async fn tools_list_includes_all_five_wechat_tools() {
         let (_dir, state) = open_state();
         let listed = handle_request(state, "tools.list", json!({}), mpsc::unbounded_channel().0)
             .await

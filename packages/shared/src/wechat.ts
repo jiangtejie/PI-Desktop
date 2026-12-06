@@ -174,6 +174,8 @@ export type WechatKeyAcquisitionMeta = {
 export type WechatToolName =
   | "wechat_list_sessions"
   | "wechat_get_messages"
+  | "wechat_list_contacts"
+  | "wechat_search_messages"
   | "wechat_get_media";
 
 export type WechatToolErrorCode =

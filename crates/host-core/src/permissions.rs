@@ -127,7 +127,10 @@ impl PermissionManager {
             "Write" | "Edit" | "Bash" | "GenerateImages" | "Computer" => Risk::High,
             // Native WeChat reads are local-data reads; media carries a
             // thumbnail payload and keeps the normal approval path (ADR 0349).
-            "wechat_list_sessions" | "wechat_get_messages" => Risk::Low,
+            "wechat_list_sessions"
+            | "wechat_get_messages"
+            | "wechat_list_contacts"
+            | "wechat_search_messages" => Risk::Low,
             "wechat_get_media" => Risk::Medium,
             name if name.starts_with("plugin_") => match declared {
                 Some("low") => Risk::Low,
@@ -161,6 +164,8 @@ impl PermissionManager {
                 | "new_context"
                 | "wechat_list_sessions"
                 | "wechat_get_messages"
+                | "wechat_list_contacts"
+                | "wechat_search_messages"
         )
     }
 
@@ -413,6 +418,15 @@ mod tests {
     fn no_grants() -> HashMap<String, Vec<String>> {
         HashMap::new()
     }
+
+    /// The four read-only WeChat tools. `wechat_get_media` is the family's
+    /// fifth tool and deliberately absent: it stays medium risk and denied.
+    const WECHAT_READ_TOOL_NAMES: [&str; 4] = [
+        "wechat_list_sessions",
+        "wechat_get_messages",
+        "wechat_list_contacts",
+        "wechat_search_messages",
+    ];
 
     #[test]
     fn pending_requests_lists_open_requests_until_resolved() {
@@ -857,32 +871,37 @@ mod tests {
     /// risk, so the classification is by tool name only.
     #[test]
     fn wechat_read_tools_are_low_and_media_is_medium() {
-        assert!(matches!(
-            PermissionManager::tool_risk_with_declared("wechat_list_sessions", None),
-            Risk::Low
-        ));
-        assert!(matches!(
-            PermissionManager::tool_risk_with_declared("wechat_get_messages", None),
-            Risk::Low
-        ));
+        for read in WECHAT_READ_TOOL_NAMES {
+            assert!(
+                matches!(
+                    PermissionManager::tool_risk_with_declared(read, None),
+                    Risk::Low
+                ),
+                "{read} is a read and must stay low risk"
+            );
+        }
         assert!(matches!(
             PermissionManager::tool_risk_with_declared("wechat_get_media", None),
             Risk::Medium
         ));
     }
 
-    /// Plan/Goal admit the two read tools and deny media. The plugin
+    /// Plan/Goal admit every WeChat read and deny media. The plugin
     /// `planSafeActions` carve-out does not apply to native WeChat tools, and
     /// an `auto` permission mode cannot re-enable media in a contract mode.
     #[test]
     fn contract_modes_allow_wechat_reads_but_not_media() {
-        assert!(PermissionManager::plan_mode_allows("wechat_list_sessions"));
-        assert!(PermissionManager::plan_mode_allows("wechat_get_messages"));
+        for read in WECHAT_READ_TOOL_NAMES {
+            assert!(
+                PermissionManager::plan_mode_allows(read),
+                "{read} is a read and must be Plan/Goal-safe"
+            );
+        }
         assert!(!PermissionManager::plan_mode_allows("wechat_get_media"));
         let pm = PermissionManager::default();
         let grants = HashMap::new();
         for contract in ["plan", "goal"] {
-            for read in ["wechat_list_sessions", "wechat_get_messages"] {
+            for read in WECHAT_READ_TOOL_NAMES {
                 assert_eq!(
                     pm.evaluate_auto_with_permission_mode("s", read, contract, "ask", &grants),
                     Some(PermissionDecision::AllowOnce),

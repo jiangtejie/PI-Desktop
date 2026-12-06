@@ -32,13 +32,15 @@ describe("WeChat P1-A contract", () => {
     );
   });
 
-  it("keeps the three tool names stable", () => {
+  it("keeps the five tool names stable", () => {
     const names: WechatToolName[] = [
       "wechat_list_sessions",
       "wechat_get_messages",
+      "wechat_list_contacts",
+      "wechat_search_messages",
       "wechat_get_media",
     ];
-    expect(names).toHaveLength(3);
+    expect(names).toHaveLength(5);
   });
 
   it("keeps the P1-A error codes stable", () => {

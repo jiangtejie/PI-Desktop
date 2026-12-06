@@ -23,6 +23,11 @@ const TOOL_MESSAGE_LIMIT_DEFAULT = 20;
 const TOOL_MESSAGE_LIMIT_MAX = 50;
 const TOOL_TITLE_MAX = 200;
 const TOOL_MESSAGE_TEXT_MAX = 2000;
+const TOOL_CONTACT_LIMIT_DEFAULT = 20;
+const TOOL_CONTACT_LIMIT_MAX = 50;
+const TOOL_SEARCH_LIMIT_DEFAULT = 10;
+const TOOL_SEARCH_LIMIT_MAX = 20;
+const TOOL_QUERY_MAX = 200;
 const SESSION_SEARCH_SCAN_MAX = 500;
 const MESSAGE_SEARCH_LIMIT_DEFAULT = 20;
 const MESSAGE_SEARCH_LIMIT_MAX = 50;
@@ -406,6 +411,30 @@ function createHandler({
   }
 
   /**
+   * Shared real-mode contact read for `contacts.list` and
+   * `tools.list_contacts`: the contact key gate, the raw rows, and the
+   * preflight coverage. The callers keep their own mapping, filtering, limits,
+   * and payloads; a key problem is an explicit error, never an empty page.
+   */
+  async function readRealContacts() {
+    const preflight = real.preflight();
+    if (!preflight.required.contact) {
+      const contactInvalid = preflight.invalid.includes("contact/contact.db");
+      return {
+        failure: fail(
+          contactInvalid ? "WECHAT_KEY_INVALID" : "WECHAT_KEY_PARTIAL",
+          "contact database keys are not verified",
+        ),
+      };
+    }
+    try {
+      return { rows: await real.listContacts(), coverage: preflight };
+    } catch (error) {
+      return { failure: toolError(error, "WeChat contacts could not be read") };
+    }
+  }
+
+  /**
    * Bounded contact page: map, filter by the query across the display fields,
    * then cap. A missing/invalid contact key is an explicit error, not an
    * empty list; fixture mode serves synthetic rows and no coverage.
@@ -418,20 +447,10 @@ function createHandler({
     if (!real) {
       rows = FIXTURE_CONTACTS;
     } else {
-      const preflight = real.preflight();
-      if (!preflight.required.contact) {
-        const contactInvalid = preflight.invalid.includes("contact/contact.db");
-        return fail(
-          contactInvalid ? "WECHAT_KEY_INVALID" : "WECHAT_KEY_PARTIAL",
-          "contact database keys are not verified",
-        );
-      }
-      try {
-        rows = await real.listContacts();
-      } catch (error) {
-        return toolError(error, "WeChat contacts could not be read");
-      }
-      coverage = preflight;
+      const read = await readRealContacts();
+      if (read.failure) return read.failure;
+      rows = read.rows;
+      coverage = read.coverage;
     }
     const contacts = rows
       .map(mapContact)
@@ -479,6 +498,69 @@ function createHandler({
   }
 
   /**
+   * Shared real-mode message search for `messages.search` and
+   * `tools.search_messages`: the message key gate, the FTS availability gate,
+   * the raw reader call, and the preflight coverage. The caller owns the
+   * reader window (the search tool asks for one extra row to detect a
+   * saturated page) and the payload shape; every reader failure becomes a
+   * stable code instead of a raw error.
+   */
+  async function readRealMessageSearch(query, limit) {
+    const preflight = real.preflight();
+    if (!preflight.required.message) {
+      const messageInvalid = preflight.invalid.some((label) => label.startsWith("message/"));
+      return {
+        failure: fail(
+          messageInvalid ? "WECHAT_KEY_INVALID" : "WECHAT_KEY_PARTIAL",
+          "message database keys are not verified",
+        ),
+      };
+    }
+    // A present-but-undecryptable FTS database would make the reader throw;
+    // report the stable not-ready hint instead of a service failure. Other
+    // coverage gaps (missing keys, unreadable pages) keep their own codes.
+    const ftsIndexInvalid = preflight.invalid.some(
+      (label) => label === "message/message_fts.db" || label === "message_fts.db",
+    );
+    if (ftsIndexInvalid) {
+      return { failure: fail("WECHAT_INDEX_NOT_READY", "message search index is not available") };
+    }
+    let hasFts;
+    try {
+      hasFts = await real.hasMessageFts();
+    } catch (error) {
+      return { failure: toolError(error, "message search index is not available") };
+    }
+    if (!hasFts) {
+      return { failure: fail("WECHAT_INDEX_NOT_READY", "message search index is not available") };
+    }
+    let rows;
+    try {
+      rows = await real.searchMessages(query, limit);
+    } catch (error) {
+      return { failure: toolError(error) };
+    }
+    const hits = rows
+      .map((row) => {
+        const seconds = Number(row.time ?? 0);
+        return {
+          sessionId: String(row.sessionIdRaw ?? ""),
+          sessionTitle: String(row.sessionTitle ?? ""),
+          sender: String(row.sender ?? ""),
+          text: truncateText(row.content, MESSAGE_SEARCH_SNIPPET_MAX),
+          createdAt: Number.isFinite(seconds) ? seconds * 1000 : 0,
+        };
+      })
+      // Rows without a raw session id cannot open a thread, so they never
+      // become hits.
+      .filter((hit) => hit.sessionId.length > 0)
+      // Each FTS content table is read oldest-first and the tables are
+      // concatenated, so order the merged window newest-first.
+      .sort((a, b) => b.createdAt - a.createdAt);
+    return { hits, coverage: preflight };
+  }
+
+  /**
    * Message-body search runs against WeChat's FTS index only. A missing or
    * undecryptable index is a stable, generic `WECHAT_INDEX_NOT_READY` (no
    * path); the caller shows a hint instead of retrying with a full-table scan.
@@ -512,49 +594,21 @@ function createHandler({
         }));
       return { ok: true, data: { messages, nextCursor: null } };
     }
-    const preflight = real.preflight();
-    if (!preflight.required.message) {
-      const messageInvalid = preflight.invalid.some((label) => label.startsWith("message/"));
-      return fail(
-        messageInvalid ? "WECHAT_KEY_INVALID" : "WECHAT_KEY_PARTIAL",
-        "message database keys are not verified",
-      );
-    }
-    // A present-but-undecryptable FTS database would make the reader throw;
-    // report the stable not-ready hint instead of a service failure. Other
-    // coverage gaps (missing keys, unreadable pages) keep their own codes.
-    const ftsIndexInvalid = preflight.invalid.some(
-      (label) => label === "message/message_fts.db" || label === "message_fts.db",
-    );
-    if (ftsIndexInvalid) {
-      return fail("WECHAT_INDEX_NOT_READY", "message search index is not available");
-    }
-    if (!(await real.hasMessageFts())) {
-      return fail("WECHAT_INDEX_NOT_READY", "message search index is not available");
-    }
-    const rows = await real.searchMessages(query, limit);
-    const messages = rows
-      .map((row) => {
-        const seconds = Number(row.time ?? 0);
-        return {
-          sessionId: String(row.sessionIdRaw ?? ""),
-          sessionTitle: String(row.sessionTitle ?? ""),
-          sender: String(row.sender ?? ""),
-          snippet: truncateText(row.content, MESSAGE_SEARCH_SNIPPET_MAX),
-          createdAt: Number.isFinite(seconds) ? seconds * 1000 : 0,
-        };
-      })
-      // Rows without a raw session id cannot open a thread, so they never
-      // become hits.
-      .filter((hit) => hit.sessionId.length > 0)
-      // Each FTS content table is read oldest-first and the tables are
-      // concatenated, so order the merged window newest-first and keep the
-      // newest hits when the limit truncates.
-      .sort((a, b) => b.createdAt - a.createdAt)
-      .slice(0, limit);
+    const shared = await readRealMessageSearch(query, limit);
+    if (shared.failure) return shared.failure;
+    // The shared reader already ordered the hits newest-first, so the page
+    // keeps the newest ones the caller asked for; the UI payload names the
+    // clipped body `snippet`.
+    const messages = shared.hits.slice(0, limit).map((hit) => ({
+      sessionId: hit.sessionId,
+      sessionTitle: hit.sessionTitle,
+      sender: hit.sender,
+      snippet: hit.text,
+      createdAt: hit.createdAt,
+    }));
     return {
       ok: true,
-      data: { messages, coverage: preflight, nextCursor: null },
+      data: { messages, coverage: shared.coverage, nextCursor: null },
     };
   }
 
@@ -709,6 +763,111 @@ function createHandler({
     return { ok: true, data: { text } };
   }
 
+  /**
+   * Bounded contact tool page: map the raw rows to `{id, title, remark?}`,
+   * filter by the query across the display fields, then cap. `truncated`
+   * flags both the item window (matches beyond the limit) and the text-budget
+   * shrink; `title`/`remark` clip silently. Contact preflight mirrors
+   * `contacts.list`; fixture mode serves synthetic rows and no coverage.
+   */
+  async function toolListContacts(params) {
+    const query = truncateText(String(params.query ?? "").trim(), TOOL_QUERY_MAX).toLowerCase();
+    const limit = clampToolLimit(
+      params.limit,
+      TOOL_CONTACT_LIMIT_DEFAULT,
+      TOOL_CONTACT_LIMIT_MAX,
+    );
+    let rows;
+    if (!real) {
+      rows = FIXTURE_CONTACTS;
+    } else {
+      const read = await readRealContacts();
+      if (read.failure) return read.failure;
+      rows = read.rows;
+    }
+    const matched = rows
+      .map(mapContact)
+      .filter((contact) => contact && contactMatches(contact, query));
+    // The match count decides the flag before the window shrinks, so a full
+    // page reports `truncated` even when its text still fits the budget.
+    const limitTruncated = matched.length > limit;
+    const contacts = matched.slice(0, limit).map((contact) => ({
+      id: contact.id,
+      // Field clipping stays silent, like session titles: only the item
+      // window and the text budget set `truncated`.
+      title: truncateText(contact.displayName, TOOL_TITLE_MAX),
+      ...(contact.remark ? { remark: truncateText(contact.remark, TOOL_TITLE_MAX) } : {}),
+    }));
+    const coveragePayload = toolCoverage();
+    const text = boundToolText((count, capped) => {
+      const truncated = limitTruncated || capped;
+      const payload = { contacts: contacts.slice(0, count) };
+      if (coveragePayload) payload.coverage = coveragePayload;
+      payload.truncated = truncated;
+      if (truncated) payload.deliveredCount = count;
+      return payload;
+    }, contacts.length);
+    return { ok: true, data: { text } };
+  }
+
+  /**
+   * Bounded message-body search tool page over WeChat's FTS index only. The
+   * reader is asked for one row past the limit so a saturated window is
+   * detectable; `truncated` flags it and the 64 KiB text-budget shrink.
+   * Snippets clip silently to 200 chars. A missing or undecryptable index is
+   * the stable `WECHAT_INDEX_NOT_READY` hint; each hit keeps the raw session
+   * id so the model can open the thread with the messages tool.
+   */
+  async function toolSearchMessages(params) {
+    const query = truncateText(String(params.query ?? "").trim(), TOOL_QUERY_MAX);
+    if (!query) {
+      return { ok: true, data: { text: JSON.stringify({ messages: [], truncated: false }) } };
+    }
+    const limit = clampToolLimit(
+      params.limit,
+      TOOL_SEARCH_LIMIT_DEFAULT,
+      TOOL_SEARCH_LIMIT_MAX,
+    );
+    let hits;
+    if (!real) {
+      const lowered = query.toLowerCase();
+      const titles = new Map(FIXTURE_SESSIONS.map(([id, title]) => [id, title]));
+      hits = FIXTURE_MESSAGES.filter((message) =>
+        String(message[4]).toLowerCase().includes(lowered),
+      )
+        // The fixture mirrors the real reader's contract: newest hits first
+        // and one row past the requested window so saturation is detectable.
+        .sort((a, b) => b[5] - a[5])
+        .slice(0, limit + 1)
+        .map(([, sessionId, sender, , text, createdAt]) => ({
+          sessionId,
+          sessionTitle: titles.get(sessionId) ?? sessionId,
+          sender,
+          text: truncateText(text, MESSAGE_SEARCH_SNIPPET_MAX),
+          createdAt,
+        }));
+    } else {
+      // One row past the window so a saturated search page is detectable.
+      const shared = await readRealMessageSearch(query, limit + 1);
+      if (shared.failure) return shared.failure;
+      hits = shared.hits;
+    }
+    // A hit past the requested window proves the search page is saturated;
+    // the delivered page keeps the newest hits up to the caller's limit.
+    const limitTruncated = hits.length > limit;
+    const delivered = hits.slice(0, limit);
+    const coveragePayload = toolCoverage();
+    const text = boundToolText((count, capped) => {
+      const truncated = limitTruncated || capped;
+      const payload = { messages: delivered.slice(0, count) };
+      if (coveragePayload) payload.coverage = coveragePayload;
+      payload.truncated = truncated;
+      if (truncated) payload.deliveredCount = count;
+      return payload;
+    }, delivered.length);
+    return { ok: true, data: { text } };
+  }
+
   async function toolGetMedia(params) {
     const mediaId = String(params.mediaId ?? "").trim();
     if (!mediaId) {
@@ -844,6 +1003,10 @@ function createHandler({
         return toolListSessions(params);
       case "tools.get_messages":
         return toolGetMessages(params);
+      case "tools.list_contacts":
+        return toolListContacts(params);
+      case "tools.search_messages":
+        return toolSearchMessages(params);
       case "tools.get_media":
         return toolGetMedia(params);
       case "scope.status": {

@@ -113,3 +113,17 @@ must not copy that machinery and drift from it.
 - Decide the OS keychain/DPAPI backend and migration.
 - Add search/contacts, the P1-B Conversations UI, media playback,
   real-mode packaging, and S7 performance in later work.
+
+## Addendum (2026-12-06)
+
+The two remaining product-contract read-only tools joined the family
+after P1-A. `wechat_list_contacts` and `wechat_search_messages` follow
+the same provider path recorded above: host-core definition, risk, and
+Plan/Goal policy; agent-runtime declarations; the shared desktop
+dispatch bridge; the Main executor; and bounded data-service tool
+methods. Both are low risk, Plan/Goal-readable, and read-budgeted;
+message search reports the stable `WECHAT_INDEX_NOT_READY` when the
+FTS index is missing. No new permission, approval, policy, transport,
+or persistence path is introduced, and media risk and the Plan/Goal
+media denial are unchanged. The Decision above remains the record of
+the P1-A slice; the fixed family now declares five tools.
