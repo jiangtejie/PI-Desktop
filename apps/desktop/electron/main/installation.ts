@@ -9,8 +9,6 @@ import { installMainProcessErrorHandlers } from "./main-process-errors";
 ignoreBrokenStdio();
 installMainProcessErrorHandlers();
 export const isDevelopmentBuild = process.env.PI_DESKTOP_DEV === "1" || !app.isPackaged;
-// APP_NAME stays the userData and installer identity; user-facing labels use
-// APP_DISPLAY_NAME so the display rename cannot relocate an existing profile.
 app.setName(APP_NAME);
 applyDevelopmentUserData(app, isDevelopmentBuild);
 if (process.platform === "win32") app.setAppUserModelId(APP_ID);

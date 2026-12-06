@@ -1,9 +1,9 @@
 ---
 layout: home
-title: SY-Agent
+title: PI-Desktop
 titleTemplate: A modular desktop workspace for AI agents
 hero:
-  name: SY-Agent
+  name: PI-Desktop
   text: A desktop workspace for AI agents.
   tagline: Bring projects, agents, models, plugins, and workflows into one persistent desktop environment.
   actions:

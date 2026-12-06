@@ -2,7 +2,6 @@ import { app, BrowserWindow, crashReporter, Menu, safeStorage } from "electron";
 import { createScheduledRunner } from "../runtime/scheduled-runner";
 import { onConfirmedQuit } from "./confirmed-quit";
 import {
-  APP_DISPLAY_NAME,
   APP_NAME,
   APP_VERSION,
   ErrorCodes,
@@ -238,7 +237,7 @@ export function registerApplicationStartup(deps: StartupDependencies): void {
     if (storedBehavior) state.closeBehavior = storedBehavior;
     createTray();
     app.setAboutPanelOptions({
-      applicationName: APP_DISPLAY_NAME,
+      applicationName: APP_NAME,
       applicationVersion: APP_VERSION,
       version: APP_VERSION,
     });

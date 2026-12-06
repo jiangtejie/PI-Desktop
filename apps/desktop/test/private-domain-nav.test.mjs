@@ -62,7 +62,7 @@ test("renders the four product destinations in order", async () => {
     assert.match(html, /aria-label="Monitor"/);
     assert.match(html, /aria-label="Customers"/);
     assert.match(html, /aria-label="Data"/);
-    assert.match(html, /SY-Agent/);
+    assert.match(html, /Private-Domain Assistant/);
     assert.match(html, /aria-label="Assistant"/);
     assert.match(html, /data-nav="assistant"/);
     assert.match(html, /aria-label="More"/);

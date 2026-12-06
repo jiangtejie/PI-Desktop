@@ -20,7 +20,6 @@ const [
   rendererLanguage,
   mainRenderer,
   indexHtml,
-  protocol,
 ] = await Promise.all([
     read("../../../packages/i18n/src/locales/en/index.ts"),
     read("../../../packages/i18n/src/locales/zh-CN/index.ts"),
@@ -35,23 +34,18 @@ const [
     read("../src/lib/renderer-language.ts"),
     read("../src/main.tsx"),
     read("../index.html"),
-    read("../../../packages/shared/src/protocol.ts"),
   ]);
 
-test("renderer surfaces the SY-Agent brand instead of the Codex shell brand", () => {
-  assert.match(english, /shellName:\s*"SY-Agent"/);
-  assert.match(chinese, /shellName:\s*"SY-Agent"/);
-  assert.match(english, /placeholder:\s*"Ask SY-Agent to help with anything"/);
-  assert.match(chinese, /placeholder:\s*"让 SY-Agent 帮你做任何事"/);
+test("renderer surfaces the private-domain brand instead of the Codex shell brand", () => {
+  assert.match(english, /shellName:\s*"Private-Domain Assistant"/);
+  assert.match(chinese, /shellName:\s*"私域助手"/);
+  assert.match(english, /placeholder:\s*"Ask PI-Desktop to help with anything"/);
+  assert.match(chinese, /placeholder:\s*"让 PI-Desktop 帮你做任何事"/);
   assert.doesNotMatch(english, /shellName:\s*"Codex"/);
   assert.doesNotMatch(chinese, /shellName:\s*"Codex"/);
   // Codex remains a supported external import source, not the app identity.
   assert.match(english, /importSourceCodex:\s*"Codex"/);
   assert.match(chinese, /importSourceCodex:\s*"Codex"/);
-  // The display name is SY-Agent; the installer/userData identity stays
-  // PI-Desktop until the signed rename migration.
-  assert.match(protocol, /APP_DISPLAY_NAME = "SY-Agent"/);
-  assert.match(protocol, /APP_NAME = "PI-Desktop"/);
 });
 
 test("app chrome uses the shared brand asset without branding the composer input", async () => {
@@ -133,6 +127,6 @@ test("the loaded document title follows the resolved shell name", () => {
     mainRenderer,
     /document\.documentElement\.lang = "en";\s*syncDocumentTitle\(\);/,
   );
-  assert.match(indexHtml, /<title>SY-Agent<\/title>/);
+  assert.match(indexHtml, /<title>Private-Domain Assistant<\/title>/);
   assert.doesNotMatch(indexHtml, /<title>PI-Desktop<\/title>/);
 });

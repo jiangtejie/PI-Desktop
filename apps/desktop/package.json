@@ -3,7 +3,7 @@
   "version": "0.25.0-beta.2",
   "desktopName": "pi-desktop.desktop",
   "private": true,
-  "description": "SY-Agent Electron application",
+  "description": "PI-Desktop Electron application",
   "homepage": "https://github.com/vastsa/PI-Desktop",
   "author": {
     "name": "vastsa",
