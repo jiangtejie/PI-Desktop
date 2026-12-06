@@ -10,7 +10,7 @@
  * These are source-contract assertions on purpose: the module imports
  * `electron`, so it cannot be loaded under `node --test`. They pin the four
  * things a future edit could silently undo — the closed allowlist, the absent
- * host-env spread, the service name, and the quit-time cleanup.
+ * host-env spread, the service name, and the confirmed-quit cleanup.
  */
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -135,12 +135,24 @@ test("the utility process reports the wechat-data service name", () => {
   assert.doesNotMatch(code, /serviceName:\s*"wechat-data-spike"/);
 });
 
-test("quitting the app disconnects the supervisor", () => {
-  // Bounded window keeps the handler tied to the registration; either `on` or
-  // `once` satisfies the cleanup contract.
+test("a confirmed quit disconnects the supervisor", () => {
+  // `before-quit` is cancellable: the shutdown handler prevents the first one
+  // to ask for confirmation, so a service that stopped there would stay dead
+  // after a cancelled quit (#2048). The supervisor registers on the committed
+  // quit seam instead.
   assert.match(
     code,
-    /app\.(?:once|on)\(\s*"before-quit",[\s\S]{0,160}?wechatServiceSupervisor\.disconnect\(\)/,
+    /onConfirmedQuit\(\(\) => \{\s*wechatServiceSupervisor\.disconnect\(\);\s*\}\)/,
+  );
+  assert.match(
+    code,
+    /import \{ onConfirmedQuit \} from "\.\/bootstrap\/confirmed-quit"/,
+    "the cleanup uses the committed-quit seam",
   );
   assert.match(code, /export const wechatServiceSupervisor\b/);
+  assert.doesNotMatch(
+    code,
+    /app\.(?:once|on)\(\s*"before-quit"[\s\S]{0,160}?wechatServiceSupervisor\.disconnect\(\)/,
+    "a cancellable before-quit must not stop the service",
+  );
 });
