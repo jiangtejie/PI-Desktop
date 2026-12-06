@@ -1225,6 +1225,12 @@
   border-bottom: 1px solid var(--ds-border-default);
 }
 
+.workbench-side-tabs [role="tablist"] {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
 .workbench-side-tabs [role="tab"] {
   display: inline-flex;
   height: 28px;
