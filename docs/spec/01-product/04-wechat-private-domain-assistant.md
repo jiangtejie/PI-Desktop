@@ -571,3 +571,11 @@ Do not reuse:
   and focus returns to the thumbnail. The lightbox issues no additional
   media read, the service payload stays the only image source, and no
   copy or locale keys are added.
+- 2026-12-06: Assistant panel expansion is remembered for the app
+  session. The panel still starts collapsed after launch, and a new
+  connection starts collapsed on its own; within one running app it
+  remembers, per connection identity, whether the user expanded it, so
+  navigating to another product page and back keeps the panel open. The
+  memory is renderer-only (never written to storage or restored at
+  boot), so a launch never activates an assistant session unasked. No
+  copy or locale change is needed.

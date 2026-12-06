@@ -247,10 +247,14 @@ and diagnostics.
 The right panel reuses the existing PI session surface and agent tools.
 It does not introduce a second agent loop.
 
-- The panel starts collapsed. Opening it on a selected WeChat
-  conversation ensures one dedicated PI assistant session, created
-  lazily and titled `Assistant · <WeChat title>` (localized in zh-CN and
-  zh-TW).
+- The panel starts collapsed after app launch. Within the running app,
+  its expanded state is remembered in renderer memory per connection
+  identity, so navigating to another product page and back keeps it
+  open; the state is never written to storage and never restored at
+  boot, so no assistant session is activated unasked. Opening it on a
+  selected WeChat conversation ensures one dedicated PI assistant
+  session, created lazily and titled `Assistant · <WeChat title>`
+  (localized in zh-CN and zh-TW).
 - The mapping from WeChat conversation to PI session is stored in
   renderer localStorage keyed by connection identity (consent time and
   key-ring version) plus WeChat session id; it never uses a filesystem
