@@ -119,6 +119,17 @@ export const IPC = {
     wechatConnectionCancel: "pi-desktop/wechat/connection.cancel",
     wechatConnectionDisconnect: "pi-desktop/wechat/connection.disconnect",
     wechatConnectionStatus: "pi-desktop/wechat/connection.status",
+    /**
+     * L1 smart issues: renderer-readable issue state (all sender-asserted).
+     * Main derives the opaque account key from the connected data root; the
+     * renderer never supplies it. `analyze` fails closed until the issue
+     * engine is wired, and `status` accepts operator transitions only.
+     */
+    wechatIssuesList: "pi-desktop/wechat/issues.list",
+    wechatIssuesWatchList: "pi-desktop/wechat/issues.watch.list",
+    wechatIssuesWatchSet: "pi-desktop/wechat/issues.watch.set",
+    wechatIssuesSetStatus: "pi-desktop/wechat/issues.status",
+    wechatIssuesAnalyze: "pi-desktop/wechat/issues.analyze",
     updatesGetState: "pi-desktop/updates/getState",
     updatesCheck: "pi-desktop/updates/check",
     updatesDownload: "pi-desktop/updates/download",

@@ -12,6 +12,7 @@ import { registerAppIpc } from "./app-ipc";
 import { installWechatConnectionController } from "../wechat-connection";
 import { createElectronWechatConnectionController } from "../wechat-connection-electron";
 import { registerWechatIpc } from "./wechat-ipc";
+import { registerWechatIssuesIpc } from "./wechat-issues-ipc";
 import { registerDiagnosticsIpc } from "./diagnostics-ipc";
 import { registerStartupAnimationIpc } from "./startup-animation-ipc";
 import { registerMarketIpc } from "./market-ipc";
@@ -297,6 +298,15 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
     registrar,
     getMainWindow,
     controller: wechatConnectionController,
+  });
+  registerWechatIssuesIpc({
+    registrar,
+    getMainWindow,
+    controller: wechatConnectionController,
+    getHost,
+    // The issue engine is wired in a later slice; until then the analyze
+    // channel fails closed with WECHAT_RESTARTING.
+    getEngine: () => null,
   });
   registerStorageIpc({ registrar, getMainWindow, restart: dependencies.restartForStorage });
   registerNotificationIpc({

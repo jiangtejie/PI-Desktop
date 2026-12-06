@@ -82,6 +82,11 @@ export function wechatMessagesList(params?: unknown): Promise<unknown> {
   return callWechatService("messages.list", params, 60000);
 }
 
+/** Read-only unseen window used only by the Main issue engine. */
+export function wechatMessagesSince(params?: unknown): Promise<unknown> {
+  return callWechatService("messages.since", params, 60000);
+}
+
 export function wechatMessagesSearch(params?: unknown): Promise<unknown> {
   return callWechatService("messages.search", params, 60000);
 }
