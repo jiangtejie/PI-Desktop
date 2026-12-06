@@ -1106,6 +1106,86 @@ test("messages.list focus uses the around reader and marks the closest row", asy
   assert.equal(calls.listMessagesAround.length, 1, "an invalid anchor never reaches the reader");
 });
 
+test("messages.since returns the oldest unseen window with a truncation flag", async () => {
+  const rows = [1, 2, 3, 4, 5].map((index) => ({
+    localId: index,
+    serverId: String(index),
+    sender: "peer",
+    localType: 1,
+    content: `message ${index}`,
+    createTime: 1_796_000_000 + index,
+  }));
+  const { handler } = await connectedMessagesHandler({ rows });
+
+  const page = await handler.handle({
+    method: "messages.since",
+    params: { sessionId: "session-1", sinceMs: (1_796_000_000 + 2) * 1000, limit: 2 },
+  });
+  assert.equal(page.ok, true, JSON.stringify(page));
+  assert.deepEqual(page.data.messages.map((m) => m.id), ["srv:3", "srv:4"]);
+  assert.equal(page.data.truncated, true, "one more unseen row stays for the next cycle");
+  assert.equal(page.data.nextCursor, null);
+
+  const rest = await handler.handle({
+    method: "messages.since",
+    params: { sessionId: "session-1", sinceMs: (1_796_000_000 + 4) * 1000, limit: 10 },
+  });
+  assert.deepEqual(rest.data.messages.map((m) => m.id), ["srv:5"]);
+  assert.equal(rest.data.truncated, false);
+
+  const invalid = await handler.handle({
+    method: "messages.since",
+    params: { sessionId: "session-1", sinceMs: -1 },
+  });
+  assert.equal(invalid.ok, false);
+  assert.equal(invalid.error.code, "INVALID_ARGUMENT");
+});
+
+test("messages.since flags a reader window that starts after the watermark", async () => {
+  const rows = Array.from({ length: 500 }, (_, index) => ({
+    localId: index + 1,
+    serverId: String(index + 1),
+    sender: "peer",
+    localType: 1,
+    content: "x",
+    createTime: 1_796_100_000 + index, // all newer than the requested watermark
+  }));
+  const { handler } = await connectedMessagesHandler({ rows });
+  const page = await handler.handle({
+    method: "messages.since",
+    params: { sessionId: "session-1", sinceMs: 1_796_000_000_000, limit: 200 },
+  });
+  assert.equal(page.ok, true);
+  assert.equal(page.data.messages.length, 200);
+  assert.equal(
+    page.data.truncated,
+    true,
+    "the 500-row reader window does not reach the watermark; coverage is incomplete",
+  );
+});
+
+test("messages.since reads the fixture window strictly newer than the watermark", async () => {
+  const handler = createHandler();
+  await handler.handle({ method: "connection.connect", params: { fixture: true } });
+
+  const page = await handler.handle({
+    method: "messages.since",
+    params: { sessionId: "group-product", sinceMs: 1_796_000_100_000, limit: 1 },
+  });
+  assert.equal(page.ok, true, JSON.stringify(page));
+  assert.deepEqual(page.data.messages.map((message) => message.id), ["m2"]);
+  assert.equal(page.data.truncated, true, "one more unseen row stays for the next cycle");
+  assert.equal(page.data.nextCursor, null);
+
+  const rest = await handler.handle({
+    method: "messages.since",
+    params: { sessionId: "group-product", sinceMs: 1_796_000_200_000 },
+  });
+  assert.equal(rest.ok, true, JSON.stringify(rest));
+  assert.deepEqual(rest.data.messages.map((message) => message.id), ["m3"]);
+  assert.equal(rest.data.truncated, false, "the row exactly at the watermark counts as seen");
+});
+
 test("caps tool text at 64 KiB with truncated and deliveredCount", async () => {
   const { handler } = await connectedToolHandler({
     async listMessages(_sessionId, limit) {

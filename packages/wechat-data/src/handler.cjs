@@ -114,10 +114,16 @@ function createFixtureStore() {
   const listMessages = db.prepare(
     "SELECT id, session_id AS sessionId, sender, kind, text, created_at AS createdAt FROM messages WHERE session_id = ? ORDER BY created_at ASC LIMIT ?",
   );
+  // The watermark row itself counts as seen, so "unseen" is strictly newer.
+  const listMessagesSince = db.prepare(
+    "SELECT id, session_id AS sessionId, sender, kind, text, created_at AS createdAt FROM messages WHERE session_id = ? AND created_at > ? ORDER BY created_at ASC LIMIT ?",
+  );
 
   return {
     listSessions: (limit) => listSessions.all(limit),
     listMessages: (sessionId, limit) => listMessages.all(sessionId, limit),
+    listMessagesSince: (sessionId, sinceMs, limit) =>
+      listMessagesSince.all(sessionId, sinceMs, limit),
     counts: {
       sessions: FIXTURE_SESSIONS.length,
       messages: FIXTURE_MESSAGES.length,
@@ -586,6 +592,54 @@ function createHandler({
       data.focusMessageId = pickFocusMessageId(messages, focusAt);
     }
     return { ok: true, data };
+  }
+
+  /**
+   * The oldest unseen window for the issue engine: mapped messages strictly
+   * newer than the watermark, oldest first. A row exactly at the watermark
+   * counts as already seen. `truncated` means the caller must cycle again:
+   * unseen rows remain beyond the window, or the bounded reader window does
+   * not reach back to the watermark and coverage is incomplete.
+   */
+  async function messagesSince(params) {
+    const sessionId = String(params.sessionId ?? "").trim();
+    const sinceMs = Number(params.sinceMs);
+    if (!sessionId) return fail("INVALID_ARGUMENT", "sessionId required");
+    if (!Number.isFinite(sinceMs) || sinceMs < 0) {
+      return fail("INVALID_ARGUMENT", "sinceMs must be a non-negative timestamp");
+    }
+    const limit = clampLimit(params.limit, 200, MESSAGES_LIST_LIMIT_MAX);
+    if (!real) {
+      // One row past the window proves unseen rows remain; a single query
+      // per call serves both the delivered page and the flag.
+      const rows = ensureFixtureStore().listMessagesSince(sessionId, sinceMs, limit + 1);
+      return {
+        ok: true,
+        data: {
+          messages: rows.slice(0, limit),
+          truncated: rows.length > limit,
+          nextCursor: null,
+        },
+      };
+    }
+    const preflight = real.preflight();
+    if (!preflight.required.message) {
+      return fail("WECHAT_KEY_PARTIAL", "message database keys are not verified");
+    }
+    const window = (await real.listMessages(sessionId, MESSAGES_LIST_LIMIT_MAX)).map((row, index) =>
+      mapMessage(sessionId, row, index),
+    );
+    const unseen = window
+      .filter((row) => Number(row.createdAt ?? 0) > sinceMs)
+      .sort((left, right) => left.createdAt - right.createdAt);
+    // The reader returns the newest bounded window oldest-first: if even its
+    // first row is newer than the watermark, older unseen rows may have
+    // fallen out of the window.
+    const readerCut =
+      window.length >= MESSAGES_LIST_LIMIT_MAX && Number(window[0]?.createdAt ?? 0) > sinceMs;
+    const page = unseen.slice(0, limit);
+    const truncated = readerCut || unseen.length > page.length;
+    return { ok: true, data: { messages: page, truncated, nextCursor: null } };
   }
 
   /**
@@ -1084,6 +1138,8 @@ function createHandler({
         return getContacts(params);
       case "messages.list":
         return listMessages(params);
+      case "messages.since":
+        return messagesSince(params);
       case "messages.search":
         return getMessageSearch(params);
       case "media.get":
