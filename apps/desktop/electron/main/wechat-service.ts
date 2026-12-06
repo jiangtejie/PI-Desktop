@@ -78,6 +78,11 @@ export function wechatContactsList(params?: unknown): Promise<unknown> {
   return callWechatService("contacts.list", params, 60000);
 }
 
+/** Optional local avatar for one contact; the renderer falls back to a monogram. */
+export function wechatContactsAvatar(params?: unknown): Promise<unknown> {
+  return callWechatService("contacts.avatar", params, 30000);
+}
+
 export function wechatMessagesList(params?: unknown): Promise<unknown> {
   return callWechatService("messages.list", params, 60000);
 }

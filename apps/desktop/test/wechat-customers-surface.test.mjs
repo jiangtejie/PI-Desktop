@@ -38,12 +38,19 @@ const CONTACT_ALPHA = {
   username: "wxid_alpha",
   displayName: "Alpha",
   nickname: "Al",
+  remark: "Alpha Remark",
+  kind: "direct",
+  sortLetter: "A",
+  sortKey: "Alpha",
 };
 const CONTACT_BETA = {
   id: "wxid_beta",
   username: "wxid_beta",
   displayName: "Beta",
   remark: "Beta Remark",
+  kind: "direct",
+  sortLetter: "B",
+  sortKey: "Beta",
 };
 const CONTACT_GAMMA = {
   id: "wxid_gamma",
@@ -51,6 +58,9 @@ const CONTACT_GAMMA = {
   displayName: "Gamma",
   remark: "Gamma Remark",
   nickname: "Gam",
+  kind: "direct",
+  sortLetter: "G",
+  sortKey: "Gamma",
 };
 
 const PARTIAL_COVERAGE = {
@@ -77,8 +87,16 @@ function contactsState(overrides = {}) {
   };
 }
 
-function viewProps(state, query = "") {
-  return { query, state, onQueryChange: () => undefined, onRetry: () => undefined };
+function viewProps(state, query = "", overrides = {}) {
+  return {
+    query,
+    state,
+    selectedContact: null,
+    onSelectContact: () => undefined,
+    onQueryChange: () => undefined,
+    onRetry: () => undefined,
+    ...overrides,
+  };
 }
 
 /** One complete connection-flow snapshot with every field a gate reads. */
@@ -151,60 +169,112 @@ test("the search field carries the typed query", async () => {
   });
 });
 
-test("contact rows render the display name and the secondary line in source order", async () => {
+test("contact rows render grouped and sorted like WeChat", async () => {
   await withCustomersModules(({ render, CustomersView }) => {
     const html = render(
       CustomersView,
       viewProps(
         contactsState({
-          contacts: [CONTACT_ALPHA, CONTACT_GAMMA, CONTACT_BETA],
+          contacts: [CONTACT_GAMMA, CONTACT_ALPHA, CONTACT_BETA],
           query: "",
         }),
       ),
     );
-    const list = html.match(/<ul class="customers-list"[\s\S]*?<\/ul>/)?.[0] ?? "";
-    assert.ok(list, "the directory is one semantic list");
-    const rows = [...list.matchAll(/<li[^>]*>([\s\S]*?)<\/li>/g)].map((match) => match[1]);
+    const lists = [...html.matchAll(/<ul class="customers-list">([\s\S]*?)<\/ul>/g)].map(
+      (match) => match[1],
+    );
+    assert.equal(lists.length, 3, "one list per letter");
+    const rows = [...html.matchAll(/<li[^>]*>([\s\S]*?)<\/li>/g)].map(
+      (match) => match[1],
+    );
     assert.equal(rows.length, 3, "every contact row renders");
     assert.match(rows[0], /Alpha/);
     assert.match(rows[0], /Al/, "the nickname is part of the secondary line");
     assert.match(rows[0], /wxid_alpha/, "the username renders raw");
-    assert.doesNotMatch(rows[0], /@wxid_alpha/, "the username is not dressed as a handle");
-    assert.match(rows[1], /Gamma/);
-    assert.match(rows[1], /Gamma Remark/);
-    assert.match(rows[1], /Gam/);
-    assert.match(rows[2], /Beta/);
-    assert.match(rows[2], /Beta Remark/);
-    // The reader's nickname order is preserved: rows render in the order given.
+    assert.match(rows[1], /Beta/);
+    assert.match(rows[1], /Beta Remark/);
+    assert.match(rows[2], /Gamma/);
     assert.ok(
-      list.indexOf("Alpha") < list.indexOf("Gamma") &&
-        list.indexOf("Gamma") < list.indexOf("Beta"),
-      "the list keeps the source order",
+      html.indexOf(">A</h2>") < html.indexOf(">B</h2>") &&
+        html.indexOf(">B</h2>") < html.indexOf(">G</h2>"),
+      "letters run A, B, G",
     );
-    // D1 rows are not selectable.
-    assert.doesNotMatch(list, /<button/);
+    assert.ok(
+      html.indexOf("Alpha") < html.indexOf("Beta") &&
+        html.indexOf("Beta") < html.indexOf("Gamma"),
+      "contacts sort inside their letter sections, not input order",
+    );
+    assert.match(html, /<button[^>]*class="customers-row"/, "rows are selectable");
   });
 });
 
-test("group and official ids render raw, not as chat handles", async () => {
+test("group chats and official accounts precede the pinyin letters", async () => {
   await withCustomersModules(({ render, CustomersView }) => {
     const html = render(
       CustomersView,
       viewProps(
         contactsState({
           contacts: [
-            { id: "123@chatroom", username: "123@chatroom", displayName: "Project group" },
-            { id: "gh_abcdef", username: "gh_abcdef", displayName: "Example official" },
+            CONTACT_ALPHA,
+            {
+              id: "123@chatroom",
+              username: "123@chatroom",
+              displayName: "Project group",
+              kind: "group",
+              sortLetter: "#",
+              sortKey: "Project group",
+            },
+            {
+              id: "gh_abcdef",
+              username: "gh_abcdef",
+              displayName: "Example official",
+              kind: "official",
+              sortLetter: "#",
+              sortKey: "Example official",
+            },
           ],
         }),
       ),
     );
-    const list = html.match(/<ul class="customers-list"[\s\S]*?<\/ul>/)?.[0] ?? "";
-    assert.ok(list, "the directory is one semantic list");
-    assert.match(list, /123@chatroom/, "a group id keeps its own @ separator");
-    assert.doesNotMatch(list, /@123@chatroom/, "the group id gets no second, leading @");
-    assert.match(list, /gh_abcdef/, "an official id renders as-is");
-    assert.doesNotMatch(list, /@gh_abcdef/, "the official id gets no handle prefix");
+    assert.ok(
+      html.indexOf(">Groups</h2>") < html.indexOf(">Official accounts</h2>"),
+      "group chats come before official accounts",
+    );
+    assert.ok(
+      html.indexOf(">Official accounts</h2>") < html.indexOf(">A</h2>"),
+      "official accounts come before the direct-contact letters",
+    );
+    assert.match(html, /123@chatroom/, "a group id keeps its own @ separator");
+    assert.doesNotMatch(html, /@123@chatroom/, "the group id gets no second, leading @");
+    assert.match(html, /gh_abcdef/, "an official id renders as-is");
+    assert.doesNotMatch(html, /@gh_abcdef/, "the official id gets no handle prefix");
+  });
+});
+
+test("selecting a contact opens its read-only identity card", async () => {
+  await withCustomersModules(({ render, CustomersView }) => {
+    const state = contactsState({
+      contacts: [CONTACT_ALPHA, CONTACT_BETA],
+    });
+    const html = render(
+      CustomersView,
+      viewProps(state, "", { selectedContact: CONTACT_ALPHA }),
+    );
+    assert.match(html, /class="contact-detail"/);
+    assert.match(html, /<h2>Alpha<\/h2>/);
+    assert.match(html, /aria-current="true"/, "the open row is marked current");
+    assert.match(html, /Remark/);
+    assert.match(html, /Nickname/);
+    assert.match(html, /Al/);
+    assert.match(html, /WeChat ID/);
+    assert.match(html, /wxid_alpha/);
+    assert.match(html, /Read-only contact information/);
+    assert.match(html, /contact-avatar contact-avatar-lg/, "the detail carries a large avatar");
+    assert.doesNotMatch(html, /Select a contact/, "the neutral prompt yields to the card");
+
+    const empty = render(CustomersView, viewProps(state));
+    assert.match(empty, /Select a contact/);
+    assert.match(empty, /Choose a contact on the left to see their read-only details\./);
   });
 });
 

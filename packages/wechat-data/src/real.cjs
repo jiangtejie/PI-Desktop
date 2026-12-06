@@ -219,6 +219,12 @@ async function listContacts() {
   return dbExplorer.getContactsData(options);
 }
 
+/** One locally cached avatar buffer from the account's head_image database. */
+async function contactAvatar(username) {
+  const options = init();
+  return dbExplorer.getAvatarData(options, username);
+}
+
 async function listMessages(sessionId, limit) {
   const options = init();
   return dbExplorer.getMessagesData(options, sessionId, limit);
@@ -595,6 +601,7 @@ module.exports = {
   status,
   listSessions,
   listContacts,
+  contactAvatar,
   listMessages,
   listMessagesAround,
   hasMessageFts,
