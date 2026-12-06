@@ -4,8 +4,9 @@
  * One controller per data API instance; `useSyncExternalStore` reads its
  * snapshot, the mount effect starts the first load once, and leaving the
  * surface disposes the controller so a late answer cannot reach an unmounted
- * page. `search` is a stable controller method, so typing a query never
- * recreates the controller or restarts the load.
+ * page. `search` and `loadOlder` are stable controller methods, so typing a
+ * query or growing the thread window never recreates the controller or
+ * restarts the load.
  */
 import { useEffect, useMemo, useSyncExternalStore } from "react";
 import { wechatDataApi, type WechatDataApi } from "../wechat-data-api";
@@ -23,6 +24,7 @@ export function useWechatConversations(api: WechatDataApi = wechatDataApi): {
   ) => Promise<void>;
   search: (query: string) => Promise<void>;
   refresh: () => Promise<void>;
+  loadOlder: () => Promise<void>;
 } {
   const controller = useMemo(() => createConversationsController(api), [api]);
   const state = useSyncExternalStore(
@@ -39,5 +41,6 @@ export function useWechatConversations(api: WechatDataApi = wechatDataApi): {
     selectSession: controller.selectSession,
     search: controller.search,
     refresh: controller.refresh,
+    loadOlder: controller.loadOlder,
   };
 }

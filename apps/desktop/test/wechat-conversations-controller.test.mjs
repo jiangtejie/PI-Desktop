@@ -21,6 +21,13 @@
  * session page, so a selection may pass its `{id, title}` ref explicitly and
  * the reading pane still opens.
  *
+ * The thread's latest-message window starts at the initial limit and grows by
+ * one page step on `loadOlder` up to the maximum. An older read retains the
+ * rows and the open session, owns `loadingOlder` and its own `olderErrorCode`
+ * (the main `messagesErrorCode` stays reserved for initial and selection
+ * reads), and a newer load, selection, or dispose drops its late answer.
+ * Loads and selections reset the window and clear the paging fields.
+ *
  * Only synthetic sessions and messages; no account data, keys, or real message
  * bodies are used anywhere in this file.
  */
@@ -31,13 +38,24 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 
 register(pathToFileURL(join(import.meta.dirname, "helpers/ts-import-hooks.mjs")));
-const { createConversationsController } = await import(
-  "../src/features/wechat/conversations/conversations-controller.ts"
-);
+const {
+  createConversationsController,
+  MESSAGE_INITIAL_LIMIT,
+  MESSAGE_MAX_LIMIT,
+  MESSAGE_PAGE_STEP,
+} = await import("../src/features/wechat/conversations/conversations-controller.ts");
 
 const SESSION_A = { id: "a", title: "Alpha", kind: "direct", unread: 1, lastMessageAt: 2 };
 const SESSION_B = { id: "b", title: "Beta", kind: "group", unread: 0, lastMessageAt: 1 };
 const MESSAGE_A = { id: "a:1", sessionId: "a", sender: "A", kind: "text", text: "hello", createdAt: 1 };
+const MESSAGE_A_OLDER = {
+  id: "a:0",
+  sessionId: "a",
+  sender: "A",
+  kind: "text",
+  text: "older hello",
+  createdAt: 0,
+};
 const MESSAGE_B = { id: "b:1", sessionId: "b", sender: "B", kind: "text", text: "world", createdAt: 1 };
 const HIT_BETA = {
   sessionId: "b",
@@ -113,6 +131,9 @@ test("the initial snapshot starts in the list's loading state", () => {
   assert.equal(state.messageSearchErrorCode, null);
   assert.equal(state.sessionsErrorCode, null);
   assert.equal(state.messagesErrorCode, null);
+  assert.equal(state.messageLimit, 100, "the thread opens on the initial 100-message window");
+  assert.equal(state.loadingOlder, false);
+  assert.equal(state.olderErrorCode, null, "no older-read failure on the first frame");
 });
 
 test("load connects, lists sessions, then opens the first thread", async () => {
@@ -1463,6 +1484,337 @@ test("dispose drops a late search answer for both result types", async () => {
   controller.dispose();
   slowSessions.resolve({ sessions: [SESSION_B], nextCursor: null });
   slowMessages.resolve({ messages: [HIT_BETA], nextCursor: null });
+  await pending;
+
+  assert.deepEqual(controller.getState(), atDispose);
+  assert.equal(notified, notifiedAtDispose, "a disposed controller has no listeners");
+});
+
+test("the message window constants describe the bounded growth", () => {
+  assert.equal(MESSAGE_INITIAL_LIMIT, 100, "the thread opens on the latest 100 messages");
+  assert.equal(MESSAGE_PAGE_STEP, 100, "each older read adds exactly one page");
+  assert.equal(MESSAGE_MAX_LIMIT, 500, "the widest window the data service serves");
+});
+
+test("loadOlder grows the window by one step and keeps the rows while it loads", async () => {
+  const olderGate = deferred();
+  const calls = [];
+  let messageCalls = 0;
+  const api = {
+    ensureConnected: async () => CONNECTED,
+    sessions: async () => ({ sessions: [SESSION_A], nextCursor: null }),
+    messages: (query) => {
+      calls.push(["messages", query]);
+      messageCalls += 1;
+      return messageCalls === 1
+        ? Promise.resolve({ messages: [MESSAGE_A], nextCursor: null })
+        : olderGate.promise;
+    },
+  };
+  const controller = createConversationsController(api);
+  await controller.load();
+  let state = controller.getState();
+  assert.equal(state.messageLimit, 100, "the thread opens on the initial window");
+  assert.equal(state.loadingOlder, false);
+  assert.equal(state.olderErrorCode, null);
+
+  const older = controller.loadOlder();
+  state = controller.getState();
+  assert.equal(state.loadingOlder, true, "the older read owns the older loading flag");
+  assert.equal(state.messagesLoading, false, "an older read never raises the initial spinner");
+  assert.deepEqual(
+    state.messages,
+    [MESSAGE_A],
+    "the rows stay on screen while the older page loads",
+  );
+  assert.equal(state.messageLimit, 100, "the window grows only when the larger page arrives");
+  assert.equal(state.activeSessionId, "a", "the older read keeps the open thread");
+  assert.deepEqual(
+    calls.at(-1),
+    ["messages", { sessionId: "a", limit: 200 }],
+    "the older read asks for the next window",
+  );
+
+  olderGate.resolve({ messages: [MESSAGE_A_OLDER, MESSAGE_A], nextCursor: null });
+  await older;
+  state = controller.getState();
+  assert.deepEqual(
+    state.messages,
+    [MESSAGE_A_OLDER, MESSAGE_A],
+    "the larger page replaces the rows",
+  );
+  assert.equal(state.messageLimit, 200);
+  assert.equal(state.loadingOlder, false);
+  assert.equal(state.messagesLoading, false);
+  assert.equal(state.messagesErrorCode, null);
+  assert.equal(state.olderErrorCode, null);
+});
+
+test("loadOlder stops at the 500-message ceiling", async () => {
+  const requested = [];
+  const api = {
+    ensureConnected: async () => CONNECTED,
+    sessions: async () => ({ sessions: [SESSION_A], nextCursor: null }),
+    messages: async (query) => {
+      requested.push(query.limit);
+      return { messages: [MESSAGE_A], nextCursor: null };
+    },
+  };
+  const controller = createConversationsController(api);
+  await controller.load();
+  for (let step = 0; step < 4; step += 1) await controller.loadOlder();
+  assert.equal(controller.getState().messageLimit, 500);
+  assert.deepEqual(
+    requested,
+    [100, 200, 300, 400, 500],
+    "each older read asks for the next bounded window",
+  );
+
+  const callsAtMax = requested.length;
+  await controller.loadOlder();
+  assert.equal(requested.length, callsAtMax, "the ceiling never calls the API");
+  const state = controller.getState();
+  assert.equal(state.messageLimit, 500);
+  assert.equal(state.loadingOlder, false);
+  assert.equal(state.olderErrorCode, null);
+});
+
+test("loadOlder requires an active session and an idle thread", async () => {
+  const sessionsGate = deferred();
+  const threadGate = deferred();
+  const olderGate = deferred();
+  const reads = [];
+  let sessionsCalls = 0;
+  let messagesCalls = 0;
+  const api = {
+    ensureConnected: async () => CONNECTED,
+    sessions: () => {
+      sessionsCalls += 1;
+      return sessionsCalls === 1
+        ? Promise.resolve({ sessions: [SESSION_A], nextCursor: null })
+        : sessionsGate.promise;
+    },
+    messages: (query) => {
+      messagesCalls += 1;
+      reads.push(query);
+      if (messagesCalls === 1) {
+        return Promise.resolve({ messages: [MESSAGE_A], nextCursor: null });
+      }
+      if (messagesCalls === 2) return threadGate.promise;
+      return olderGate.promise;
+    },
+  };
+
+  // No active session: there is no window to grow.
+  const empty = createConversationsController({
+    ensureConnected: async () => CONNECTED,
+    sessions: async () => ({ sessions: [], nextCursor: null }),
+    messages: async () => {
+      throw new Error("loadOlder must not read without an active session");
+    },
+  });
+  await empty.load();
+  await empty.loadOlder();
+  assert.equal(empty.getState().messageLimit, 100);
+
+  const controller = createConversationsController(api);
+  await controller.load();
+
+  // A list load in flight owns the workbench: no older read may start under it.
+  const reloading = controller.load();
+  assert.equal(controller.getState().sessionsLoading, true);
+  await controller.loadOlder();
+  assert.equal(messagesCalls, 1, "an initial load in flight blocks the older read");
+  sessionsGate.resolve({ sessions: [SESSION_A], nextCursor: null });
+  await flush();
+  assert.equal(controller.getState().messagesLoading, true, "the load now reads the thread");
+  await controller.loadOlder();
+  assert.equal(messagesCalls, 2, "the thread read in flight blocks the older read");
+  threadGate.resolve({ messages: [MESSAGE_A], nextCursor: null });
+  await reloading;
+  assert.equal(controller.getState().messageLimit, 100, "the load resets the window");
+
+  // An older read in flight blocks a second one.
+  const older = controller.loadOlder();
+  assert.equal(controller.getState().loadingOlder, true);
+  await controller.loadOlder();
+  assert.equal(messagesCalls, 3, "an older read in flight blocks another older read");
+  olderGate.resolve({ messages: [MESSAGE_A_OLDER, MESSAGE_A], nextCursor: null });
+  await older;
+  const state = controller.getState();
+  assert.equal(messagesCalls, 3);
+  assert.equal(state.loadingOlder, false);
+  assert.equal(state.messageLimit, 200);
+  assert.deepEqual(reads.at(-1), { sessionId: "a", limit: 200 });
+});
+
+test("a failed older read keeps the rows and lands only on olderErrorCode", async () => {
+  let messageCalls = 0;
+  const api = {
+    ensureConnected: async () => CONNECTED,
+    sessions: async () => ({ sessions: [SESSION_A], nextCursor: null }),
+    messages: () => {
+      messageCalls += 1;
+      if (messageCalls === 2) {
+        return Promise.reject(
+          Object.assign(new Error("db busy"), {
+            code: "WECHAT_DB_BUSY",
+            errorCode: "WECHAT_DB_BUSY",
+          }),
+        );
+      }
+      return Promise.resolve({
+        messages: messageCalls >= 3 ? [MESSAGE_A_OLDER, MESSAGE_A] : [MESSAGE_A],
+        nextCursor: null,
+      });
+    },
+  };
+  const controller = createConversationsController(api);
+  await controller.load();
+  assert.equal(controller.getState().messageLimit, 100);
+
+  await controller.loadOlder();
+  let state = controller.getState();
+  assert.deepEqual(state.messages, [MESSAGE_A], "a failed older read keeps the rows");
+  assert.equal(state.messageLimit, 100, "a failed older read leaves the window alone");
+  assert.equal(state.loadingOlder, false);
+  assert.equal(state.olderErrorCode, "WECHAT_DB_BUSY", "the failure lands on the older field");
+  assert.equal(
+    state.messagesErrorCode,
+    null,
+    "the older failure never paints the main thread alert",
+  );
+  assert.equal(state.messagesLoading, false);
+  assert.equal(state.activeSessionId, "a", "the failed older read keeps the open thread");
+
+  // The older Retry grows the window from the same position and clears the hint.
+  await controller.loadOlder();
+  state = controller.getState();
+  assert.deepEqual(state.messages, [MESSAGE_A_OLDER, MESSAGE_A]);
+  assert.equal(state.messageLimit, 200);
+  assert.equal(state.olderErrorCode, null, "the successful retry clears the older hint");
+  assert.equal(state.messagesErrorCode, null);
+});
+
+test("selectSession resets the window and clears the paging fields", async () => {
+  let messageCalls = 0;
+  const selectionGate = deferred();
+  const api = {
+    ensureConnected: async () => CONNECTED,
+    sessions: async () => ({ sessions: [SESSION_A, SESSION_B], nextCursor: null }),
+    messages: () => {
+      messageCalls += 1;
+      if (messageCalls === 1) {
+        return Promise.resolve({ messages: [MESSAGE_A], nextCursor: null });
+      }
+      if (messageCalls === 2) {
+        return Promise.resolve({ messages: [MESSAGE_A_OLDER, MESSAGE_A], nextCursor: null });
+      }
+      if (messageCalls === 3) {
+        return Promise.reject(
+          Object.assign(new Error("db busy"), {
+            code: "WECHAT_DB_BUSY",
+            errorCode: "WECHAT_DB_BUSY",
+          }),
+        );
+      }
+      return selectionGate.promise;
+    },
+  };
+  const controller = createConversationsController(api);
+  await controller.load();
+  await controller.loadOlder();
+  assert.equal(controller.getState().messageLimit, 200);
+  await controller.loadOlder();
+  assert.equal(controller.getState().olderErrorCode, "WECHAT_DB_BUSY");
+
+  const selected = controller.selectSession("b");
+  let state = controller.getState();
+  assert.equal(state.messageLimit, 100, "a selection opens the initial window");
+  assert.equal(state.loadingOlder, false, "a selection clears the older loading flag");
+  assert.equal(state.olderErrorCode, null, "a selection clears the older hint");
+  assert.equal(state.messagesLoading, true);
+  assert.deepEqual(state.messages, [], "a selection still blanks the previous thread");
+
+  selectionGate.resolve({ messages: [MESSAGE_B], nextCursor: null });
+  await selected;
+  state = controller.getState();
+  assert.equal(state.messageLimit, 100);
+  assert.equal(state.olderErrorCode, null);
+  assert.deepEqual(state.messages, [MESSAGE_B]);
+});
+
+test("a load resets the window and supersedes a pending older read", async () => {
+  const olderGate = deferred();
+  let messageCalls = 0;
+  const api = {
+    ensureConnected: async () => CONNECTED,
+    sessions: async () => ({ sessions: [SESSION_A], nextCursor: null }),
+    messages: () => {
+      messageCalls += 1;
+      if (messageCalls === 1) {
+        return Promise.resolve({ messages: [MESSAGE_A], nextCursor: null });
+      }
+      if (messageCalls === 2) {
+        return Promise.resolve({ messages: [MESSAGE_A_OLDER, MESSAGE_A], nextCursor: null });
+      }
+      if (messageCalls === 3) return olderGate.promise;
+      return Promise.resolve({ messages: [MESSAGE_A], nextCursor: null });
+    },
+  };
+  const controller = createConversationsController(api);
+  await controller.load();
+  await controller.loadOlder();
+  assert.equal(controller.getState().messageLimit, 200);
+
+  const stale = controller.loadOlder();
+  assert.equal(controller.getState().loadingOlder, true);
+  const reloading = controller.load();
+  let state = controller.getState();
+  assert.equal(state.messageLimit, 100, "the load start resets the window immediately");
+  assert.equal(state.loadingOlder, false, "the load start clears the older loading flag");
+  assert.equal(state.olderErrorCode, null);
+  await reloading;
+  assert.deepEqual(controller.getState().messages, [MESSAGE_A]);
+  assert.equal(controller.getState().activeSessionId, "a");
+
+  olderGate.resolve({ messages: [MESSAGE_A_OLDER, MESSAGE_A], nextCursor: null });
+  await stale;
+  state = controller.getState();
+  assert.deepEqual(state.messages, [MESSAGE_A], "the superseded older page never lands");
+  assert.equal(state.messageLimit, 100, "the superseded older page never regrows the window");
+  assert.equal(state.loadingOlder, false);
+  assert.equal(state.olderErrorCode, null);
+});
+
+test("dispose drops a late older answer", async () => {
+  const olderGate = deferred();
+  let messageCalls = 0;
+  const api = {
+    ensureConnected: async () => CONNECTED,
+    sessions: async () => ({ sessions: [SESSION_A], nextCursor: null }),
+    messages: () => {
+      messageCalls += 1;
+      return messageCalls === 1
+        ? Promise.resolve({ messages: [MESSAGE_A], nextCursor: null })
+        : olderGate.promise;
+    },
+  };
+  const controller = createConversationsController(api);
+  let notified = 0;
+  controller.subscribe(() => {
+    notified += 1;
+  });
+  await controller.load();
+
+  const pending = controller.loadOlder();
+  const atDispose = controller.getState();
+  assert.equal(atDispose.loadingOlder, true);
+  assert.equal(atDispose.messageLimit, 100);
+  const notifiedAtDispose = notified;
+
+  controller.dispose();
+  olderGate.resolve({ messages: [MESSAGE_A_OLDER, MESSAGE_A], nextCursor: null });
   await pending;
 
   assert.deepEqual(controller.getState(), atDispose);
