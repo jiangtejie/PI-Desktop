@@ -229,15 +229,19 @@ export async function runExtractionCycle(
  * Candidates are grouped by session and each session is read once from its
  * earliest anchor (clamped to the epoch). A truncated read means the window
  * cannot prove silence or follow-up, so that session keeps its statuses and
- * is logged; every other session still settles.
+ * is logged; every other session still settles. Non-positive thresholds (a
+ * settings normalizer can floor a sub-unit value to 0) fall back to defaults
+ * so one bad number cannot stall or close everything at once.
  */
 export async function runSettleCycle(
   deps: EngineDeps,
   options: SettleCycleOptions = {},
 ): Promise<SettleCycleResult> {
+  const positiveOr = (value: number | undefined, fallback: number): number =>
+    typeof value === "number" && value > 0 ? value : fallback;
   const thresholds = {
-    autoCloseHours: options.autoCloseHours ?? DEFAULT_AUTO_CLOSE_HOURS,
-    stalledDays: options.stalledDays ?? DEFAULT_STALLED_DAYS,
+    autoCloseHours: positiveOr(options.autoCloseHours, DEFAULT_AUTO_CLOSE_HOURS),
+    stalledDays: positiveOr(options.stalledDays, DEFAULT_STALLED_DAYS),
   };
   const limit = options.messageLimit ?? MESSAGE_PAGE_LIMIT;
   const candidates = await deps.store.listSettleCandidates();

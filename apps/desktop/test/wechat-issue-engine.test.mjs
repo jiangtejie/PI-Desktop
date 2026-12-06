@@ -300,6 +300,30 @@ test("one extraction pass is in flight at a time and manual analysis waits for i
   });
 });
 
+test("settle repairs non-positive thresholds with its defaults", async () => {
+  await withEngineModules(async ({ runSettleCycle }) => {
+    const store = fakeStore({
+      settleCandidates: [
+        { id: "fresh", sessionId: "s1", status: "open", anchorAt: T0, customers: ["Li"], followUp: false, autoDone: false },
+        { id: "followed", sessionId: "s2", status: "open", anchorAt: T0, customers: ["Wang"], followUp: true, followUpAt: T0 + HOUR, autoDone: false },
+      ],
+    });
+    const read = async (sessionId) => ({
+      messages: sessionId === "s2" ? [msg("r", "Me", true, T0 + HOUR)] : [],
+      truncated: false,
+    });
+    // A settings normalizer can floor a sub-unit value to 0; treating that as
+    // the value would stall a one-hour-old issue and close nothing at 74h.
+    const result = await runSettleCycle(
+      depsFor(store, { read, now: () => T0 + 74 * HOUR }),
+      { autoCloseHours: 0, stalledDays: 0 },
+    );
+    assert.equal(result.closed, 1, "the default 72h auto-close still applies");
+    assert.equal(result.stalled, 0, "the default 14d stall window still applies");
+    assert.deepEqual(store.statusUpdates.map((update) => [update.issueId, update.status]), [["followed", "done"]]);
+  });
+});
+
 test("settle skips truncated sessions and applies the rest", async () => {
   await withEngineModules(async ({ runSettleCycle }) => {
     const store = fakeStore({
