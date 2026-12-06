@@ -263,11 +263,9 @@ try {
   assert.ok(await evaluate(`!document.body.innerText.includes('infiniteProviderRetry is invalid')`));
   await evaluate(`document.querySelector('[data-nav="close-settings"]').click()`);
   // The composer lives on the Assistant route; the shell opens on Conversations,
-  // so walk the product rail's More menu back to the chat surface.
-  await waitFor(() => evaluate(`!!document.querySelector('[data-nav="more"]')`),10000,"product rail More trigger");
-  await evaluate(`document.querySelector('[data-nav="more"]').click()`);
-  await waitFor(() => evaluate(`!!document.querySelector('[data-nav="more-assistant"]')`),5000,"More assistant destination");
-  await evaluate(`document.querySelector('[data-nav="more-assistant"]').click()`);
+  // so activate the rail's Assistant item.
+  await waitFor(() => evaluate(`!!document.querySelector('[data-nav="assistant"]')`),10000,"product rail Assistant trigger");
+  await evaluate(`document.querySelector('[data-nav="assistant"]').click()`);
   await waitFor(() => evaluate(`!!document.querySelector('.composer-model-thinking-chip')`),10000,"composer model chip");
   await evaluate(`document.querySelector('.composer-model-thinking-chip').click()`);
   await waitFor(() => evaluate(`!!document.querySelector('.composer-model-search input')`),5000,"composer model root");

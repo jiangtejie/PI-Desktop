@@ -31,7 +31,13 @@ test.after(() => {
 });
 
 const { createInitialState } = await import("../src/stores/slices/initial-state.ts");
-const { DEFAULT_PRIVATE_DOMAIN_PAGE } = await import("../src/lib/private-domain-pages.ts");
+const {
+  DEFAULT_PRIVATE_DOMAIN_PAGE,
+} = await import("../src/lib/private-domain-pages.ts");
+const {
+  LAST_SHELL_STORAGE_KEY,
+  readLastShell,
+} = await import("../src/lib/last-shell.ts");
 const { isPendingPlan, latestPlanProposal } = await import("../src/lib/plan-mode-state.ts");
 const sidebar = await import("../src/lib/sidebar-preferences.ts");
 const { settleBootstrapRequests } = await import("../src/lib/bootstrap-result.ts");
@@ -55,7 +61,9 @@ const code = ts.transpileModule(`let bootstrapGeneration = 0; return (${bootstra
 }).outputText;
 
 /** One successful host boot with no persisted renderer state. */
-async function runBootstrap({ plans = [] } = {}) {
+async function runBootstrap({ plans = [], lastShell = null } = {}) {
+  storedValues.clear();
+  if (lastShell) storedValues.set(LAST_SHELL_STORAGE_KEY, lastShell);
   let state = createInitialState();
   let selectedSessionId;
   const bindings = {
@@ -108,6 +116,7 @@ async function runBootstrap({ plans = [] } = {}) {
     rememberProject: () => {},
     switchWorkPanelSession: () => ({}),
     clearSessionPanes: () => ({}),
+    readLastShell,
     DEFAULT_PRIVATE_DOMAIN_PAGE,
   };
   const run = new Function(...Object.keys(bindings), code)(...Object.values(bindings));
@@ -115,7 +124,7 @@ async function runBootstrap({ plans = [] } = {}) {
   return { state, selectedSessionId };
 }
 
-test("the successful bootstrap lands on the Conversations home", async () => {
+test("the first launch lands on the Conversations home", async () => {
   const { state, selectedSessionId } = await runBootstrap();
   assert.equal(state.ready, true);
   assert.equal(state.error, null);
@@ -127,6 +136,19 @@ test("the successful bootstrap lands on the Conversations home", async () => {
   assert.equal(state.navIndex, state.navStack.length - 1);
   // The home landing keeps the empty draft: opening the app must not create
   // or restore a session on its own.
+  assert.equal(state.activeSessionId, undefined);
+  assert.equal(state.draftConfiguration, null);
+  assert.deepEqual(state.messages, []);
+  assert.equal(selectedSessionId, undefined);
+});
+
+test("a returning Assistant shell reopens the Assistant empty home", async () => {
+  const { state, selectedSessionId } = await runBootstrap({ lastShell: "chat" });
+  assert.equal(state.ready, true);
+  assert.equal(state.page, "chat");
+  assert.deepEqual(state.navStack[state.navIndex], { page: "chat" });
+  // The shell is restored, never a transcript: launch still shows the
+  // unpersisted home and does not create or select a session.
   assert.equal(state.activeSessionId, undefined);
   assert.equal(state.draftConfiguration, null);
   assert.deepEqual(state.messages, []);

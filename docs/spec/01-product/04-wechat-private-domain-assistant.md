@@ -608,3 +608,7 @@ Do not reuse:
   Conversation → Enter-to-send instead of always sending on plain Enter.
   The panel's own session scoping, context prefix, and Stop behavior are
   unchanged.
+- 2026-12-06: The PI Assistant moved from More to a first-class item in the
+  product rail footer. A later launch remembers whether the user last used
+  Conversations or the Assistant and reopens that shell's unpersisted home;
+  first launch stays on Conversations, and no transcript is restored.

@@ -5,6 +5,7 @@ import {
   IconMonitor,
   IconMore,
   IconSettings,
+  IconSparkles,
   IconUser,
 } from "../../../components/icons";
 import { BrandLogo } from "../../../components/BrandLogo";
@@ -19,7 +20,8 @@ export type PrivateDomainNavProps = {
   page: AppState["page"];
   /** Whether the More popover is open, so the trigger can expose its state. */
   moreOpen: boolean;
-  onNavigate: (page: PrivateDomainPage) => void;
+  /** Product destinations and the PI Assistant shell. */
+  onNavigate: (page: PrivateDomainPage | "chat") => void;
   onMore: () => void;
   onOpenSettings: () => void;
 };
@@ -65,6 +67,19 @@ export function PrivateDomainNav({
         })}
       </div>
       <div className="private-domain-footer">
+        {/* The PI Assistant is a first-class entry: it no longer lives behind
+            More, so the default product page cannot hide it. Activating it
+            replaces this rail with the PI session sidebar, so it is a shell
+            switch rather than a current destination on this rail. */}
+        <TooltipButton
+          type="button"
+          tooltip={t("privateDomain.more.assistant")}
+          ariaLabel={t("privateDomain.more.assistant")}
+          data-nav="assistant"
+          onClick={() => onNavigate("chat")}
+        >
+          <IconSparkles size={18} aria-hidden />
+        </TooltipButton>
         <TooltipButton
           type="button"
           tooltip={t("privateDomain.nav.more")}

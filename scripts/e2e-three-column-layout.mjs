@@ -413,20 +413,15 @@ async function main() {
     };
     // The renderer opens on the Conversations product page, which never mounts
     // the legacy session sidebar. Every sidebar- or chat-oriented step below
-    // therefore walks the product rail's More menu to the Assistant route; the
-    // rail exposes stable `data-nav` hooks so no localized label is matched.
+    // therefore activates the rail's Assistant item; the rail exposes stable
+    // `data-nav` hooks so no localized label is matched.
     const navigateToAssistant = async (client = cdp) => {
       if (await client.evaluate(`!!document.querySelector(".conversation-topbar")`)) return;
       await waitFor(
-        () => client.evaluate(`!!document.querySelector('[data-nav="more"]')`),
-        "product rail More trigger",
+        () => client.evaluate(`!!document.querySelector('[data-nav="assistant"]')`),
+        "product rail Assistant trigger",
       );
-      await client.evaluate(`document.querySelector('[data-nav="more"]').click()`);
-      await waitFor(
-        () => client.evaluate(`!!document.querySelector('[data-nav="more-assistant"]')`),
-        "More assistant destination",
-      );
-      await client.evaluate(`document.querySelector('[data-nav="more-assistant"]').click()`);
+      await client.evaluate(`document.querySelector('[data-nav="assistant"]').click()`);
       await waitFor(
         () => client.evaluate(`!!document.querySelector(".conversation-topbar")`),
         "assistant route",
@@ -556,7 +551,7 @@ async function main() {
       );
       await cdp.send("Page.reload", {});
       // The reloaded renderer lands on Conversations; the sidebar checks need
-      // the Assistant route (More → Assistant) before reading project groups.
+      // the Assistant route (rail → Assistant) before reading project groups.
       await navigateToAssistant();
       const projectKeys = JSON.stringify(sidebarSeed.keys);
       await waitFor(
@@ -1132,7 +1127,7 @@ async function main() {
     );
     // The sidebar brand now lands on the Conversations product page, where the
     // legacy session sidebar is not mounted; the work-panel flow that follows
-    // needs the Assistant route back through the rail's More menu.
+    // needs the Assistant route back through the rail's Assistant item.
     await cdp.evaluate(`document.querySelector('[data-nav="home"]')?.click?.()`);
     await waitFor(
       () =>
