@@ -148,6 +148,7 @@ impl Database {
                 tx.execute_batch(crate::session_collaboration::SCHEMA)?;
                 tx.execute_batch(WORKTREE_DDL)?;
                 tx.execute_batch(super::MODE_RUNS_SCHEMA)?;
+                tx.execute_batch(WECHAT_ISSUES_SCHEMA)?;
                 super::mode_run_elapsed_migration::initialize(&tx)?;
                 super::completion_report_migration::initialize(&tx)?;
                 super::turn_permission_ceiling_migration::initialize(&tx)?;
@@ -228,7 +229,7 @@ impl Database {
             31 => {}
             32 => {}
             33 => {}
-            34 | 35 => {}
+            34 | 35 | 36 => {}
             legacy @ 1..=6 => {
                 let _ = conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);");
                 drop(conn);
@@ -327,6 +328,10 @@ impl Database {
         let version: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
         if version == 35 {
             super::session_collaboration_migration::migrate_batches(&conn, path)?;
+        }
+        let version: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
+        if version == 36 {
+            super::wechat_issues::migrate(&conn, path)?;
         }
         let db = Self { conn, data_dir };
         db.boot_maintenance()?;
