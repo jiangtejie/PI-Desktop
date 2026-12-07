@@ -219,6 +219,7 @@ export const zhTW = {
       errorBody: "上一次操作沒有完成，請重試。",
       dismissConfirm: "封存這則待辦？封存後將不在面板中顯示。",
       rightPanelLabel: "工作台面板",
+      closePanel: "關閉面板",
       doubt: "待確認",
       followUp: "待回覆",
       autoDone: "已自動收尾",

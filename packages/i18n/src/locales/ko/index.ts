@@ -219,6 +219,7 @@ export const ko = {
       errorBody: "마지막 작업이 완료되지 않았습니다. 다시 시도하세요.",
       dismissConfirm: "이 할 일을 보관할까요? 패널에서 사라지고 계속 저장됩니다.",
       rightPanelLabel: "작업대 패널",
+      closePanel: "패널 닫기",
       doubt: "확인 필요",
       followUp: "답장 대기",
       autoDone: "자동 종료됨",

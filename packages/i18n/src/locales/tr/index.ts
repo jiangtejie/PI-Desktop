@@ -219,6 +219,7 @@ export const tr = {
       errorBody: "Son işlem tamamlanmadı. Tekrar deneyin.",
       dismissConfirm: "Bu iş arşivlensin mi? Panelden kalkar ve saklanır.",
       rightPanelLabel: "Çalışma alanı paneli",
+      closePanel: "Paneli kapat",
       doubt: "Onay gerekiyor",
       followUp: "Yanıt bekleniyor",
       autoDone: "Otomatik kapatıldı",

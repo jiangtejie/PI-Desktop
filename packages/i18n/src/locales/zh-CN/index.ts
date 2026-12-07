@@ -219,6 +219,7 @@ export const zhCN = {
       errorBody: "上一次操作没有完成，请重试。",
       dismissConfirm: "归档这条待办？归档后将不在面板中显示。",
       rightPanelLabel: "工作台面板",
+      closePanel: "关闭面板",
       doubt: "待确认",
       followUp: "待回复",
       autoDone: "已自动收尾",

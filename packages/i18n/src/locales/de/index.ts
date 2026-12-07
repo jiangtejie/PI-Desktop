@@ -219,6 +219,7 @@ export const de = {
       errorBody: "Die letzte Aktion wurde nicht abgeschlossen. Versuchen Sie es erneut.",
       dismissConfirm: "Diese Aufgabe archivieren? Sie verschwindet aus dem Panel und bleibt gespeichert.",
       rightPanelLabel: "Arbeitsbereich",
+      closePanel: "Panel schließen",
       doubt: "Bestätigung nötig",
       followUp: "Antwort ausstehend",
       autoDone: "Automatisch abgeschlossen",

@@ -219,6 +219,7 @@ export const ptBR = {
       errorBody: "A última ação não foi concluída. Tente novamente.",
       dismissConfirm: "Arquivar esta pendência? Ela sairá do painel e continuará armazenada.",
       rightPanelLabel: "Painel da área de trabalho",
+      closePanel: "Fechar painel",
       doubt: "Precisa de confirmação",
       followUp: "Aguardando resposta",
       autoDone: "Encerrada automaticamente",

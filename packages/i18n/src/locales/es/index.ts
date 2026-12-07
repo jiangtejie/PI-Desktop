@@ -219,6 +219,7 @@ export const es = {
       errorBody: "La última acción no se completó. Inténtalo de nuevo.",
       dismissConfirm: "¿Archivar esta incidencia? Dejará de aparecer en el panel.",
       rightPanelLabel: "Panel del espacio de trabajo",
+      closePanel: "Cerrar el panel",
       doubt: "Necesita confirmación",
       followUp: "Esperando respuesta",
       autoDone: "Cerrada automáticamente",

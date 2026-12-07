@@ -462,6 +462,7 @@ export function ConversationsWorkbench({
           mode={sideMode}
           issueCount={issueBadgeCount}
           onModeChange={setSideMode}
+          onClose={() => setPanelExpanded(false)}
           assistant={
             <AssistantPanel
               connectionKey={connectionKey}

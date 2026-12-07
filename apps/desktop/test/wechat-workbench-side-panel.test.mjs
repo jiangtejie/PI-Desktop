@@ -102,3 +102,29 @@ test("the open panel carries no collapse control; the tabs are its only chrome",
     "the tab strip holds exactly the two destinations",
   );
 });
+
+test("the open panel carries its own close control", async () => {
+  const html = await renderView({
+    ...base,
+    open: true,
+    issues: createElement("div", { id: "issues-child" }, "issues"),
+    onClose: () => undefined,
+  });
+  assert.match(html, /class="workbench-side-close"/);
+  assert.match(html, /aria-label="Close panel"/);
+  assert.match(
+    html,
+    /aria-label="Close panel"[\s\S]*?<svg/,
+    "the close control is an icon button, not a text row",
+  );
+});
+
+test("without a close handler the header keeps only the tabs", async () => {
+  const html = await renderView({
+    ...base,
+    open: true,
+    issues: createElement("div", { id: "issues-child" }, "issues"),
+  });
+  assert.doesNotMatch(html, /workbench-side-close/);
+});
+

@@ -5,8 +5,10 @@
  * (one side-panel toggle with the open conversation's issue count) and, while
  * no conversation is open, in the session column's head (the all-scope issues
  * entry). Open it is a bounded column whose tab strip is the single switch
- * between its issues and assistant destinations; it carries no collapse
- * control of its own — the same toggle that opened it closes it.
+ * between its issues and assistant destinations. At narrow widths the panel
+ * overlays the reading pane instead of sitting beside it, which covers the
+ * head's toggle, so the tab strip also carries its own close control — the
+ * panel is always dismissible from inside itself.
  *
  * The view owns no state: `open` and `mode` arrive as props (the workbench
  * holds them, because its ReactNode children cannot react to a mode held
@@ -18,6 +20,8 @@
  */
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
+import { IconX } from "../../../components/icons";
+import { TooltipButton } from "../../../components/ui";
 
 export type SidePanelMode = "issues" | "assistant";
 
@@ -36,6 +40,7 @@ export function WorkbenchSidePanelView({
   assistant,
   issues,
   onModeChange,
+  onClose,
 }: {
   open: boolean;
   mode: SidePanelMode;
@@ -43,6 +48,9 @@ export function WorkbenchSidePanelView({
   assistant: ReactNode;
   issues: ReactNode;
   onModeChange: (mode: SidePanelMode) => void;
+  /** Dismiss the panel from its own header; the head toggle is covered when
+   * the panel overlays the reading pane at narrow widths. */
+  onClose?: () => void;
 }) {
   const { t } = useTranslation();
   if (!open) return null;
@@ -77,6 +85,17 @@ export function WorkbenchSidePanelView({
             {t("privateDomain.issues.tabAssistant")}
           </button>
         </div>
+        {onClose ? (
+          <TooltipButton
+            type="button"
+            className="workbench-side-close"
+            tooltip={t("privateDomain.issues.closePanel")}
+            ariaLabel={t("privateDomain.issues.closePanel")}
+            onClick={onClose}
+          >
+            <IconX size={16} aria-hidden />
+          </TooltipButton>
+        ) : null}
       </header>
       <div
         className="workbench-side-body"

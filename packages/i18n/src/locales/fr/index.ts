@@ -219,6 +219,7 @@ export const fr = {
       errorBody: "La dernière action ne s’est pas terminée. Réessayez.",
       dismissConfirm: "Archiver cet élément ? Il quittera le panneau.",
       rightPanelLabel: "Panneau de l’espace de travail",
+      closePanel: "Fermer le panneau",
       doubt: "Confirmation nécessaire",
       followUp: "Réponse attendue",
       autoDone: "Clôturée automatiquement",

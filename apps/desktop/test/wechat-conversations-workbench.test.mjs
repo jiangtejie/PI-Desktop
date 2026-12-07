@@ -1028,6 +1028,11 @@ test("the container mounts the issue hook, derives open counts, and wires the pa
   );
   assert.match(
     source,
+    /onClose=\{\(\) => setPanelExpanded\(false\)\}/,
+    "the open panel dismisses itself, even when it overlays the reading head",
+  );
+  assert.match(
+    source,
     /const jumpToEvidence = \(issue: WechatIssue, messageId: string\) => \{[\s\S]*?void selectMessageHit\(\{\s*sessionId: issue\.sessionId,\s*sessionTitle: issue\.sessionTitle,\s*sender: point\.sender,\s*snippet: point\.snippet,\s*createdAt: point\.createdAt,\s*\}\);[\s\S]*?\};/,
     "an evidence jump reuses the message-search focus path",
   );

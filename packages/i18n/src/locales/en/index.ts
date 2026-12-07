@@ -217,6 +217,7 @@ export const en = {
       errorBody: "The last action did not complete. Try again.",
       dismissConfirm: "Archive this issue? It leaves the panel and stays stored.",
       rightPanelLabel: "Workbench panel",
+      closePanel: "Close panel",
       doubt: "Needs confirmation",
       followUp: "Awaiting reply",
       autoDone: "Closed automatically",
