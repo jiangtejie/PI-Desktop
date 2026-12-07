@@ -51,6 +51,7 @@ export function ConversationsOnboarding({ state, flow }: ConversationsOnboarding
         consentChecked={state.consentChecked}
         onConsentChange={flow.setConsent}
         busy={state.busy !== null}
+        acquiring={state.busy === "acquireKeys"}
         replacing={state.replacing}
         onChooseRoot={() => void flow.chooseRoot()}
         onImportKeyRing={() => void flow.importKeyRing()}
