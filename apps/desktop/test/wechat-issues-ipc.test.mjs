@@ -122,11 +122,12 @@ test("list derives the account key in Main and forwards only the query", async (
       sessionId: "s1",
       statuses: ["open", "done"],
       limit: 50,
+      includeEvidence: false,
     });
     assert.deepEqual(calls, [
       {
         method: "wechat.issues.list",
-        params: { accountKey: ACCOUNT_KEY, sessionId: "s1", statuses: ["open", "done"], limit: 50 },
+        params: { accountKey: ACCOUNT_KEY, sessionId: "s1", statuses: ["open", "done"], limit: 50, includeEvidence: false },
       },
     ]);
     calls.length = 0;

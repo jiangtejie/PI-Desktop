@@ -999,8 +999,13 @@ test("the container mounts the issue hook, derives open counts, and wires the pa
   );
   // One hook instance per connection: the same container that loads the
   // sessions owns the issue snapshot, so the list, the thread head, and the
-  // side panel all read one state.
-  assert.match(source, /useWechatIssues\(\{ connectionKey \}\)/);
+  // side panel all read one state. Evidence is only requested while the
+  // issues tab is actually open.
+  assert.match(
+    source,
+    /useWechatIssues\(\{\s*connectionKey,\s*withEvidence: sidePanelOpen && sideMode === "issues",\s*\}\)/,
+    "the single hook asks for evidence only while the issues panel is open",
+  );
   assert.match(
     source,
     /normalizeWechatIssueSettings\(settings\?\.wechatIssues\)\.enabled === true/,

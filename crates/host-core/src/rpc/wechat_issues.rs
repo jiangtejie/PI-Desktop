@@ -243,6 +243,9 @@ pub fn handle(st: &AppState, method: &str, params: Value) -> Result<Value, JsonR
                 .filter(|value| !value.is_empty());
             let statuses = parse_statuses(&params)?;
             let limit = parse_limit(&params)?;
+            // Polling only needs counts and badges; the evidence rows are the
+            // bulk of the payload and only the open panel renders them.
+            let include_evidence = optional_bool(&params, "includeEvidence")?.unwrap_or(true);
             let issues = st
                 .db
                 .wechat_issue_list(account, session_scope, &statuses, limit)
@@ -251,6 +254,16 @@ pub fn handle(st: &AppState, method: &str, params: Value) -> Result<Value, JsonR
                 .db
                 .wechat_issue_counts(account, session_scope)
                 .map_err(internal)?;
+            let mut issues = json!(issues);
+            if !include_evidence {
+                if let Some(rows) = issues.as_array_mut() {
+                    for row in rows {
+                        if let Some(object) = row.as_object_mut() {
+                            object.insert("evidence".to_string(), Value::Array(Vec::new()));
+                        }
+                    }
+                }
+            }
             Ok(json!({ "issues": issues, "counts": counts }))
         }
         "wechat.issues.setStatus" => {
@@ -558,6 +571,33 @@ mod tests {
         let counts = handle(&st, "wechat.issues.list", json!({ "accountKey": "acct" })).unwrap();
         assert_eq!(counts["counts"]["open"], 1);
         assert_eq!(counts["issues"].as_array().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn list_can_skip_evidence_payloads() {
+        let (_dir, st) = test_state();
+        handle(&st, "wechat.issues.upsert", upsert_params("acct", "s1")).unwrap();
+
+        let full = handle(&st, "wechat.issues.list", json!({ "accountKey": "acct" })).unwrap();
+        assert_eq!(full["issues"][0]["evidence"].as_array().unwrap().len(), 1);
+
+        let lean = handle(
+            &st,
+            "wechat.issues.list",
+            json!({ "accountKey": "acct", "includeEvidence": false }),
+        )
+        .unwrap();
+        assert_eq!(lean["issues"][0]["evidence"].as_array().unwrap().len(), 0);
+        assert_eq!(lean["issues"][0]["title"], full["issues"][0]["title"]);
+        assert_eq!(lean["issues"][0]["id"], full["issues"][0]["id"]);
+        assert_eq!(lean["counts"]["open"], 1);
+
+        let rejected = handle(
+            &st,
+            "wechat.issues.list",
+            json!({ "accountKey": "acct", "includeEvidence": "no" }),
+        );
+        assert!(rejected.is_err(), "a non-boolean flag is rejected");
     }
 
     #[test]

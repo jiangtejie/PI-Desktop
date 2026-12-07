@@ -351,22 +351,24 @@ export function IssuesPanel({
                     </Button>
                   ) : null}
                 </div>
-                <ol
-                  className="issues-evidence"
-                  aria-label={t("privateDomain.issues.evidence")}
-                >
-                  {issue.evidence.map((point) => (
-                    <li key={point.messageId}>
-                      <button
-                        type="button"
-                        onClick={() => onJump(issue, point.messageId)}
-                      >
-                        <span className="issues-evidence-sender">{point.sender}</span>
-                        <span className="issues-evidence-snippet">{point.snippet}</span>
-                      </button>
-                    </li>
-                  ))}
-                </ol>
+                {issue.evidence.length > 0 ? (
+                  <ol
+                    className="issues-evidence"
+                    aria-label={t("privateDomain.issues.evidence")}
+                  >
+                    {issue.evidence.map((point) => (
+                      <li key={point.messageId}>
+                        <button
+                          type="button"
+                          onClick={() => onJump(issue, point.messageId)}
+                        >
+                          <span className="issues-evidence-sender">{point.sender}</span>
+                          <span className="issues-evidence-snippet">{point.snippet}</span>
+                        </button>
+                      </li>
+                    ))}
+                  </ol>
+                ) : null}
               </li>
             );
           })}

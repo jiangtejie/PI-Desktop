@@ -44,12 +44,21 @@ export type WechatIssuesState = {
 
 const EMPTY: WechatIssuesState = { sessions: [], issues: [], counts: null, loading: false, loadedOnce: false, analyzing: false, errorCode: null };
 
-export function useWechatIssues(options: { connectionKey: string; refreshMs?: number; api?: WechatIssuesApi }) {
-  const { connectionKey, refreshMs, api = wechatIssuesApi } = options;
+export function useWechatIssues(options: {
+  connectionKey: string;
+  refreshMs?: number;
+  api?: WechatIssuesApi;
+  /** Load evidence rows with each poll; only the open issues panel needs them. */
+  withEvidence?: boolean;
+}) {
+  const { connectionKey, refreshMs, api = wechatIssuesApi, withEvidence = true } = options;
   const [state, setState] = useState<WechatIssuesState>(EMPTY);
   const [gate] = useState(createRequestGate);
   const alive = useRef(false);
   const analysisSeq = useRef(0);
+  // The interval reads the latest mode without restarting; the effect below
+  // fetches once immediately when evidence becomes needed (panel opens).
+  const withEvidenceRef = useRef(withEvidence);
 
   const refresh = useCallback(async () => {
     // A refresh started before mount or after unmount has no state to write.
@@ -57,7 +66,10 @@ export function useWechatIssues(options: { connectionKey: string; refreshMs?: nu
     const token = gate.begin();
     setState((prev) => ({ ...prev, loading: true }));
     try {
-      const [list, watch] = await Promise.all([api.list({}), api.watchList()]);
+      const [list, watch] = await Promise.all([
+        api.list({ includeEvidence: withEvidenceRef.current }),
+        api.watchList(),
+      ]);
       if (!alive.current || !gate.isCurrent(token)) return;
       // Never touches `analyzing`: that flag belongs to `analyze` alone.
       setState((prev) => ({
@@ -86,6 +98,13 @@ export function useWechatIssues(options: { connectionKey: string; refreshMs?: nu
       gate.cancel();
     };
   }, [connectionKey, gate, refresh, refreshMs]);
+
+  useEffect(() => {
+    withEvidenceRef.current = withEvidence;
+    // Opening the issues panel swaps a badge-only poll for the full rows
+    // immediately instead of waiting for the next interval tick.
+    if (withEvidence && alive.current) void refresh();
+  }, [withEvidence, refresh]);
 
   const analyze = useCallback(async (sessionId: string, sessionTitle: string) => {
     if (!alive.current) return;

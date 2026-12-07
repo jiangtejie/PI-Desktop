@@ -41,7 +41,7 @@ export type WechatIssuesIpcOptions = {
   getEngine: () => WechatIssueEngine | null;
 };
 
-const LIST_FIELDS = ["sessionId", "statuses", "limit"] as const;
+const LIST_FIELDS = ["sessionId", "statuses", "limit", "includeEvidence"] as const;
 const WATCH_SET_FIELDS = ["sessionId", "sessionTitle", "watched"] as const;
 const SET_STATUS_FIELDS = ["issueId", "status"] as const;
 const ANALYZE_FIELDS = ["sessionId", "sessionTitle"] as const;
@@ -126,6 +126,13 @@ export function registerWechatIssuesIpc(options: WechatIssuesIpcOptions): void {
         throw invalidParams("limit must be a number");
       }
       query.limit = limit;
+    }
+    if (fields.includeEvidence !== undefined) {
+      const includeEvidence = fields.includeEvidence;
+      if (typeof includeEvidence !== "boolean") {
+        throw invalidParams("includeEvidence must be a boolean");
+      }
+      query.includeEvidence = includeEvidence;
     }
     const accountKey = await requireAccountKey();
     const host = requireHost();

@@ -492,3 +492,15 @@ test("actions and evidence jumps forward their intents", async () => {
     );
   });
 });
+
+test("an evidence-free poll renders the card without an empty evidence list", async () => {
+  await withPanelModules(({ renderPanel }) => {
+    const html = renderPanel({
+      scope: sessionScope,
+      state: { ...stateWithIssues, issues: [issue({ evidence: [] })] },
+    });
+    assert.match(html, /class="issues-card"/);
+    assert.doesNotMatch(html, /issues-evidence/);
+  });
+});
+
