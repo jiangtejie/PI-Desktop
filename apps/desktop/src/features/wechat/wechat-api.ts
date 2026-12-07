@@ -3,6 +3,7 @@ import type {
   WechatConnectionStatus,
   WechatKeyAcquisitionMeta,
   WechatKeyImportMeta,
+  WechatRootList,
 } from "@pi-desktop/shared";
 import { IPC } from "@pi-desktop/shared";
 
@@ -123,6 +124,10 @@ export type WechatConnectionApi = {
   get(): Promise<WechatConnectionStatus>;
   /** Settings entry point; may lazily start a stored, consented connection. */
   status(): Promise<WechatConnectionStatus>;
+  /** Discovered account folders under Documents/xwechat_files. */
+  listRoots(): Promise<WechatRootList>;
+  /** Stage one discovered folder by its opaque id; no renderer path. */
+  selectRoot(rootId: string): Promise<WechatRootSelection>;
   chooseRoot(): Promise<WechatRootSelection>;
   importKeyRing(): Promise<WechatKeyRingSelection>;
   importImageKeys(): Promise<WechatImageKeysSelection>;
@@ -135,6 +140,9 @@ export type WechatConnectionApi = {
 export const wechatApi: WechatConnectionApi = {
   get: () => invokeWechat(IPC.invoke.wechatConnectionGet),
   status: () => invokeWechat(IPC.invoke.wechatConnectionStatus),
+  listRoots: () => invokeWechat(IPC.invoke.wechatConnectionListRoots),
+  selectRoot: (rootId) =>
+    invokeWechat(IPC.invoke.wechatConnectionSelectRoot, { rootId }),
   chooseRoot: () => invokeWechat(IPC.invoke.wechatConnectionChooseRoot),
   importKeyRing: () => invokeWechat(IPC.invoke.wechatConnectionImportKeyRing),
   importImageKeys: () => invokeWechat(IPC.invoke.wechatConnectionImportImageKeys),

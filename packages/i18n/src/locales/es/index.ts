@@ -3492,6 +3492,7 @@ sklm: {
       stateDescription: "El servicio de datos de WeChat lee una carpeta de cuenta local sin modificarla.",
       dataRoot: "Carpeta de datos",
       chooseRoot: "Elegir carpeta",
+      chooseAccount: "Selecciona una carpeta de cuenta",
       changeRoot: "Cambiar carpeta",
       keyRing: "Llavero",
       keyRingImported: "Importado ({{count}} claves, v{{version}})",

@@ -494,3 +494,34 @@ test("key acquisition shows an indeterminate progress bar and a missing-image no
     assert.match(withImages, /Image keys.*Imported/);
   });
 });
+
+test("discovered account folders render a select beside the manual picker", async () => {
+  await withWechatRender((render) => {
+    const status = { state: "disconnected", configured: false, platformSupported: true };
+    const rootOptions = [
+      { id: "wxid_alpha", label: "wxid_alpha", path: "D:/WeChat/accounts/wxid_alpha" },
+      { id: "wxid_beta", label: "wxid_beta", path: "D:/WeChat/accounts/wxid_beta" },
+    ];
+    const html = render(status, {
+      staged: {
+        root: "D:/WeChat/accounts/wxid_beta",
+        keyRing: null,
+        imageKeys: false,
+      },
+      rootOptions,
+      onSelectRoot: () => undefined,
+    });
+    assert.match(html, /class="field-select wechat-root-select"/);
+    assert.match(html, /aria-label="Select an account folder"/);
+    assert.match(html, /<option value="">Select an account folder<\/option>/);
+    assert.match(html, /<option value="wxid_alpha">wxid_alpha<\/option>/);
+    assert.match(html, /<option value="wxid_beta"[^>]*>wxid_beta<\/option>/);
+    assert.match(html, /Choose folder/, "the manual picker stays available");
+  });
+
+  const source = await readFile(
+    new URL("../src/features/wechat/WechatConnectionCard.tsx", import.meta.url),
+    "utf8",
+  );
+  assert.match(source, /onSelectRoot\?\.\(rootId\)/);
+});

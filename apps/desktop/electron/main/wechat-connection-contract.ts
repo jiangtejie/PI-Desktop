@@ -6,6 +6,7 @@ import type {
   WechatKeyCoverage,
   WechatKeyImportMeta,
   WechatKeyProviderRef,
+  WechatRootList,
   WechatToolErrorCode,
 } from "@pi-desktop/shared";
 import type { WechatServiceStatus } from "./wechat-service-supervisor";
@@ -45,6 +46,8 @@ export type WechatOpenDialogOptions = {
   extensions?: string[];
   /** Localized file-type filter name; required whenever `extensions` is set. */
   filterName?: string;
+  /** Main-owned starting directory (the discovered xwechat_files root). */
+  defaultPath?: string;
 };
 
 export type WechatOpenDialogResult = {
@@ -127,6 +130,8 @@ export type WechatConnectionControllerDeps = {
   readFile: (path: string, maxBytes: number) => Promise<string>;
   hostCall: (method: string, params?: unknown) => Promise<unknown>;
   supervisor: WechatConnectionSupervisor;
+  /** Main-owned directory discovery; returns folder names, never file data. */
+  listRoots?: () => WechatRootList;
   /** Runs the isolated key-discovery service; injected for tests. */
   acquireKeys?: (params: { accountDir: string }) => Promise<unknown>;
   /** Optional local image-key helper; absent in the default build. */
@@ -138,6 +143,10 @@ export type WechatConnectionControllerDeps = {
 };
 
 export type WechatConnectionController = {
+  /** Discovered account folders under the default xwechat_files root. */
+  listRoots(): Promise<WechatRootList>;
+  /** Stage one discovered folder by its opaque id; no renderer path. */
+  selectRoot(rootId: string): Promise<WechatRootSelection>;
   chooseRoot(): Promise<WechatRootSelection>;
   importKeyRing(): Promise<WechatImportResult<WechatKeyImportMeta>>;
   importImageKeys(): Promise<WechatImportResult<{ configured: true }>>;
@@ -489,11 +498,13 @@ export function wechatOpenDialogOptions(options: WechatOpenDialogOptions): {
   title: string;
   properties: Array<"openDirectory" | "openFile">;
   filters?: Array<{ name: string; extensions: string[] }>;
+  defaultPath?: string;
 } {
   const extensions = options.extensions ?? [];
   return {
     title: options.title,
     properties: [options.mode === "directory" ? "openDirectory" : "openFile"],
+    ...(options.defaultPath ? { defaultPath: options.defaultPath } : {}),
     ...(extensions.length > 0 && options.filterName
       ? {
           filters: [

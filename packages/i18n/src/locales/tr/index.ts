@@ -3523,6 +3523,7 @@ importConfirm: "İçe aktarılan uzantılar ajan sürecinde, ajanın kendi araç
       stateDescription: "WeChat veri hizmeti yerel hesap klasörünü değiştirmeden okur.",
       dataRoot: "Veri klasörü",
       chooseRoot: "Klasör seç",
+      chooseAccount: "Bir hesap klasörü seçin",
       changeRoot: "Klasörü değiştir",
       keyRing: "Anahtarlık",
       keyRingImported: "İçe aktarıldı ({{count}} anahtar, v{{version}})",

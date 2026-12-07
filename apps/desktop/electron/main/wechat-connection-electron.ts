@@ -1,4 +1,4 @@
-import { type BrowserWindow, type MessageBoxOptions, type OpenDialogOptions, dialog } from "electron";
+import { app, type BrowserWindow, type MessageBoxOptions, type OpenDialogOptions, dialog } from "electron";
 import { catalogs, resolveLocale } from "@pi-desktop/i18n";
 import { readFile, stat } from "node:fs/promises";
 import type { HostProcess } from "./host-process";
@@ -11,6 +11,7 @@ import {
   type WechatConnectionController,
 } from "./wechat-connection";
 import { wechatKeysAcquire, wechatServiceSupervisor } from "./wechat-service";
+import { discoverWechatRoots } from "./wechat-data-roots";
 import { readWdecodeImageKeys } from "./wechat-wdecode-helper";
 
 /**
@@ -60,6 +61,7 @@ export function createElectronWechatConnectionController(deps: {
         : await dialog.showMessageBox(options);
       return wechatConsentApproved(result.response);
     },
+    listRoots: () => discoverWechatRoots(app.getPath("documents")),
     acquireKeys: (params) => wechatKeysAcquire(params),
     acquireImageKeys: ({ accountDir }) => readWdecodeImageKeys(accountDir),
     readFile: async (path, maxBytes) => {

@@ -1,6 +1,7 @@
 import { useTranslation } from "react-i18next";
 import { WechatActionErrorNotice } from "../WechatActionErrorNotice";
 import { WechatConnectionCard } from "../WechatConnectionCard";
+import { useWechatRoots } from "../use-wechat-roots";
 import type {
   WechatConnectionFlow,
   WechatConnectionFlowState,
@@ -22,6 +23,7 @@ export type ConversationsOnboardingProps = {
  */
 export function ConversationsOnboarding({ state, flow }: ConversationsOnboardingProps) {
   const { t } = useTranslation();
+  const roots = useWechatRoots();
   if (state.status === null) {
     return (
       <div className="conversations-onboarding">
@@ -53,6 +55,8 @@ export function ConversationsOnboarding({ state, flow }: ConversationsOnboarding
         busy={state.busy !== null}
         acquiring={state.busy === "acquireKeys"}
         replacing={state.replacing}
+        rootOptions={roots.roots}
+        onSelectRoot={(rootId) => void flow.selectRoot(rootId)}
         onChooseRoot={() => void flow.chooseRoot()}
         onImportKeyRing={() => void flow.importKeyRing()}
         onImportImageKeys={() => void flow.importImageKeys()}
