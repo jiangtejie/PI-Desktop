@@ -999,7 +999,8 @@ test("messages.list turns link app messages into cards, not flattened text", asy
     "<des><![CDATA[变动类型：医保消费\n变动原因：关联账户支付 32.80 元\n变动时间：2026-11-23 15:29:24]]></des>" +
     "<type>5</type></appmsg></msg>";
   const fileXml =
-    "<msg><appmsg><title>报告.pdf</title><type>6</type></appmsg></msg>";
+    "<msg><appmsg><title>报告.pdf</title><type>6</type>" +
+    "<appattach><fileext>PDF</fileext><totallen>15360</totallen></appattach></appmsg></msg>";
   const rows = [
     {
       localId: 1,
@@ -1041,8 +1042,14 @@ test("messages.list turns link app messages into cards, not flattened text", asy
     description:
       "变动类型：医保消费\n变动原因：关联账户支付 32.80 元\n变动时间：2026-11-23 15:29:24",
   });
-  assert.equal(file.card, undefined, "file app messages keep their text");
+  assert.equal(file.card, undefined, "file app messages are not link cards");
+  assert.deepEqual(file.file, {
+    name: "报告.pdf",
+    extension: "pdf",
+    sizeBytes: 15360,
+  });
   assert.equal(text.card, undefined, "plain text rows never carry a card");
+  assert.equal(text.file, undefined, "plain text rows never carry a file");
 });
 
 test("messages.list focus reads a window around the fixture anchor", async () => {

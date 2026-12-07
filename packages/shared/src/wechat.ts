@@ -111,6 +111,16 @@ export type WechatMessageCard = {
   description?: string;
 };
 
+/**
+ * A file-transfer app message: the visible name plus whatever the appmsg XML
+ * declares. Fields stay absent when the payload does not carry them.
+ */
+export type WechatMessageFile = {
+  name: string;
+  extension?: string;
+  sizeBytes?: number;
+};
+
 export type WechatMessageSummary = {
   id: string;
   sessionId: string;
@@ -133,6 +143,8 @@ export type WechatMessageSummary = {
   isSend?: boolean;
   /** Present for link/app cards; the row renders it instead of `text`. */
   card?: WechatMessageCard;
+  /** Present for file transfers; the row renders a file card instead of text. */
+  file?: WechatMessageFile;
 };
 
 export type WechatMediaResult = {
