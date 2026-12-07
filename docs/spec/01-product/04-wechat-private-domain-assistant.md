@@ -784,3 +784,13 @@ Do not reuse:
   and four-slot queue, and falls back to the monogram for missing
   identities, rows, or unsupported images. No remote avatar URL, path,
   or messaging action ships.
+- 2026-12-06: Key acquisition shows progress and explains missing image
+  keys. While `keys.acquire` runs, Settings and onboarding render an
+  indeterminate progress bar and a status hint instead of only disabling
+  the button; the bar yields to the acquisition summary when the scan
+  finishes. If database keys were verified but no local image keys were
+  found, the image-keys row shows a note to import a file or configure
+  the local wdecode helper. The local helper remains an explicit
+  `PI_WECHAT_WDECODE_CLI` deployment/developer configuration; the app
+  still does not ship the third-party helper, and no key material is
+  logged or rendered. New copy is present in all nine locales.

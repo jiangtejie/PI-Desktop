@@ -110,6 +110,7 @@ export function WechatSettingsPage({
         consentChecked={state.consentChecked}
         onConsentChange={flow.setConsent}
         busy={busy}
+        acquiring={state.busy === "acquireKeys"}
         replacing={state.replacing}
         onChooseRoot={() => void flow.chooseRoot()}
         onImportKeyRing={() => void flow.importKeyRing()}

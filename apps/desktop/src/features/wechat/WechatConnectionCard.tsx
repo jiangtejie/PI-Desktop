@@ -34,6 +34,8 @@ export type WechatConnectionCardProps = {
   consentChecked?: boolean;
   onConsentChange?: (checked: boolean) => void;
   busy?: boolean;
+  /** The in-app key scan is running; show its indeterminate progress. */
+  acquiring?: boolean;
   /** The page is staging a replacement while the live connection stays up. */
   replacing?: boolean;
   onChooseRoot?: () => void;
@@ -76,6 +78,7 @@ export function WechatConnectionCard({
   consentChecked = false,
   onConsentChange,
   busy = false,
+  acquiring = false,
   replacing = false,
   onChooseRoot,
   onImportKeyRing,
@@ -238,14 +241,16 @@ export function WechatConnectionCard({
             <SettingsRow
               title={t("wechat.connection.acquireKeys")}
               detail={
-                acquisition
-                  ? t("wechat.connection.acquireSummary", {
-                      count: acquisition.keyCount,
-                      provider: acquisition.provider.id,
-                      matched: acquisition.coverage.matched,
-                      total: acquisition.coverage.total,
-                    })
-                  : t("wechat.connection.acquireHint")
+                acquiring
+                  ? t("wechat.connection.acquiringKeys")
+                  : acquisition
+                    ? t("wechat.connection.acquireSummary", {
+                        count: acquisition.keyCount,
+                        provider: acquisition.provider.id,
+                        matched: acquisition.coverage.matched,
+                        total: acquisition.coverage.total,
+                      })
+                    : t("wechat.connection.acquireHint")
               }
             >
               <Button
@@ -254,12 +259,26 @@ export function WechatConnectionCard({
                 onClick={onAcquireKeys ?? NOOP}
               >
                 {t(
-                  acquisition
-                    ? "wechat.connection.acquireAgain"
-                    : "wechat.connection.acquireKeys",
+                  acquiring
+                    ? "wechat.connection.acquiringKeys"
+                    : acquisition
+                      ? "wechat.connection.acquireAgain"
+                      : "wechat.connection.acquireKeys",
                 )}
               </Button>
             </SettingsRow>
+            {acquiring ? (
+              <div className="wechat-acquire-progress">
+                <div
+                  className="wechat-acquire-progress-track"
+                  role="progressbar"
+                  aria-label={t("wechat.connection.acquiringKeys")}
+                >
+                  <span className="wechat-acquire-progress-indicator" />
+                </div>
+                <p role="status">{t("wechat.connection.acquireProgressHint")}</p>
+              </div>
+            ) : null}
             {acquisition?.versionUnknown ? (
               <p className="settings-config-sync-note">
                 {t("wechat.connection.acquireVersionUnknown")}
@@ -298,6 +317,11 @@ export function WechatConnectionCard({
                 {t("wechat.connection.importImageKeys")}
               </Button>
             </SettingsRow>
+            {acquisition && acquisition.imageKeys !== true && !staged.imageKeys ? (
+              <p className="settings-config-sync-note wechat-image-keys-note">
+                {t("wechat.connection.imageKeysNotAcquired")}
+              </p>
+            ) : null}
 
             <SettingsRow title={t("wechat.connection.consentLabel")}>
               <Checkbox
