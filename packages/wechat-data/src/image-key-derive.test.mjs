@@ -126,6 +126,25 @@ test("a missing template or an inconsistent XOR trailer yields no key", (t) => {
   );
 });
 
+test("junk templates never veto a consistent minority", (t) => {
+  // Real accounts carry templates whose tail pair fails the identity; two
+  // junk templates sharing one misleading pair must not win over the valid
+  // one (the vote ignores inconsistent pairs entirely).
+  const { accountDir, kvcommRoot } = makeTree(t);
+  const imgDir = path.join(accountDir, "msg", "attach", "x", "Img");
+  fs.writeFileSync(
+    path.join(imgDir, "junk_a_t.dat"),
+    buildTemplate({ trailer: [0xaa, 0xbb] }),
+  );
+  fs.writeFileSync(
+    path.join(imgDir, "junk_b_t.dat"),
+    buildTemplate({ trailer: [0xaa, 0xbb] }),
+  );
+  const result = deriveImageKeys({ accountDir, kvcommRoot });
+  assert.equal(result.reason, "derived");
+  assert.deepEqual(result.imageKeys, { xorKey: XOR_KEY, aesKey: AES_HEX });
+});
+
 test("a template without the V2 signature keeps only the XOR vote", (t) => {
   const tree = makeTree(t, {
     template: buildTemplate({ signature: [0x00, 0x01, 0x02, 0x03, 0x04, 0x05] }),

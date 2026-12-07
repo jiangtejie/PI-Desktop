@@ -23,8 +23,8 @@ const path = require("node:path");
 const crypto = require("node:crypto");
 
 const V2_SIGNATURE = Buffer.from([0x07, 0x08, 0x56, 0x32, 0x08, 0x07]);
-const TEMPLATE_CAP = 512;
-const XOR_VOTE_CAP = 64;
+const TEMPLATE_CAP = 2048;
+const TEMPLATE_READ_BUDGET = 64 * 1024 * 1024;
 const UIN_CANDIDATE_CAP = 400;
 const MIN_UIN_DIGITS = 5;
 const MAX_UIN_DIGITS = 12;
@@ -102,37 +102,53 @@ function walkTemplateFiles(dir, out, cap, depth = 0) {
   }
 }
 
-/** XOR vote plus the first V2 template block, or a null pair. */
+/**
+ * XOR vote plus the first V2 template block, or a null pair.
+ *
+ * Real accounts mix formats: templates whose last two bytes do not satisfy
+ * `xorKey === (y ^ 0xd9)` are junk for this rule and must not win the vote
+ * (an account can have more junk templates than valid ones). Only
+ * self-consistent pairs count, and the read volume is budgeted.
+ */
 function readTemplateKeys(templates) {
   const votes = new Map();
-  for (const file of templates.slice(0, XOR_VOTE_CAP)) {
+  let budget = TEMPLATE_READ_BUDGET;
+  for (const file of templates) {
+    if (budget <= 0) break;
+    let bytes;
     try {
-      const bytes = fs.readFileSync(file);
-      if (bytes.length < 2) continue;
-      const key = `${bytes[bytes.length - 2]}_${bytes[bytes.length - 1]}`;
-      votes.set(key, (votes.get(key) ?? 0) + 1);
+      bytes = fs.readFileSync(file);
     } catch {
       // An unreadable template must not hide the rest.
+      continue;
     }
+    budget -= bytes.length;
+    if (bytes.length < 2) continue;
+    const x = bytes[bytes.length - 2];
+    const y = bytes[bytes.length - 1];
+    const xorKey = x ^ 0xff;
+    if (xorKey !== (y ^ 0xd9)) continue;
+    votes.set(xorKey, (votes.get(xorKey) ?? 0) + 1);
   }
-  let best = null;
-  for (const [key, count] of votes) {
-    if (best === null || count > (votes.get(best) ?? 0)) best = key;
+  let xorKey = null;
+  for (const [candidate, count] of votes) {
+    if (xorKey === null || count > (votes.get(xorKey) ?? 0)) xorKey = candidate;
   }
-  if (best === null) return { xorKey: null, cipher: null };
-  const [x, y] = best.split("_").map(Number);
-  const xorKey = x ^ 0xff;
-  if (xorKey !== (y ^ 0xd9)) return { xorKey: null, cipher: null };
+  if (xorKey === null) return { xorKey: null, cipher: null };
 
+  budget = TEMPLATE_READ_BUDGET;
   for (const file of templates) {
+    if (budget <= 0) break;
+    let bytes;
     try {
-      const bytes = fs.readFileSync(file);
-      if (bytes.length < 0x1f) continue;
-      if (!bytes.subarray(0, 6).equals(V2_SIGNATURE)) continue;
-      return { xorKey, cipher: bytes.subarray(0x0f, 0x1f) };
+      bytes = fs.readFileSync(file);
     } catch {
-      // Keep looking for a readable V2 template.
+      continue;
     }
+    budget -= bytes.length;
+    if (bytes.length < 0x1f) continue;
+    if (!bytes.subarray(0, 6).equals(V2_SIGNATURE)) continue;
+    return { xorKey, cipher: bytes.subarray(0x0f, 0x1f) };
   }
   return { xorKey, cipher: null };
 }

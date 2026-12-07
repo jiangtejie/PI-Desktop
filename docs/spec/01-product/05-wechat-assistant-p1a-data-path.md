@@ -203,7 +203,9 @@ WeChat process. The service reads only local files:
   `%APPDATA%/Tencent/xwechat/<component>/kvcomm` (decimal runs in the
   names; wrong numbers simply fail verification);
 - the XOR key comes from cached `_t.dat` templates (last-two-byte vote:
-  `x ^ 0xff === y ^ 0xd9`);
+  `x ^ 0xff === y ^ 0xd9`; pairs that fail the identity are ignored
+  because real accounts mix junk templates, and the read volume is
+  budgeted);
 - the AES key is derived as `md5(uin + wxid)[0:16]`, whose ASCII hex
   characters are used directly as the AES-128 key, and is verified by
   decrypting a V2 template's first AES block `[0x0f, 0x1f)` to an image
