@@ -118,7 +118,10 @@ export const fr = {
       readOnlyNote: "Informations de contact en lecture seule",
       searchPlaceholder: "Rechercher des contacts",
       searchLabel: "Rechercher des contacts",
-      loading: "Chargement des contacts…",
+
+      resultsCapped: "Seuls les {{count}} premiers contacts sont affichés. Saisissez un mot-clé pour affiner la liste.",
+
+            loading: "Chargement des contacts…",
       emptyTitle: "Aucun contact pour l'instant",
       emptyBody: "Les contacts du compte WeChat connecté apparaîtront ici.",
       emptySearchTitle: "Aucun contact correspondant",

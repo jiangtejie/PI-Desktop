@@ -116,7 +116,10 @@ export const en = {
       readOnlyNote: "Read-only contact information",
       searchPlaceholder: "Search contacts",
       searchLabel: "Search contacts",
-      loading: "Loading contacts…",
+
+      resultsCapped: "Showing the first {{count}} contacts. Type a keyword to narrow the list.",
+
+            loading: "Loading contacts…",
       emptyTitle: "No contacts yet",
       emptyBody: "Contacts from the connected WeChat account will appear here.",
       emptySearchTitle: "No matching contacts",

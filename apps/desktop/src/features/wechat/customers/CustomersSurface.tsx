@@ -37,7 +37,7 @@ import { WechatCoverageNotice } from "../conversations/WechatCoverageNotice";
 import { useSettingsCloseRefresh } from "../conversations/use-settings-close-refresh";
 import { ContactDetail, ContactListAvatar } from "./ContactDetail";
 import { contactTitle } from "./contact-name";
-import type { ContactsState } from "./contacts-controller";
+import { CONTACT_PAGE_LIMIT, type ContactsState } from "./contacts-controller";
 import { buildContactSections } from "./contact-sections";
 import { useWechatContacts } from "./use-wechat-contacts";
 
@@ -216,6 +216,11 @@ export function CustomersView({
             onRetry={onRetry}
           />
         )}
+        {state.capped ? (
+          <p className="customers-list-note">
+            {t("privateDomain.customers.resultsCapped", { count: CONTACT_PAGE_LIMIT })}
+          </p>
+        ) : null}
         {state.contacts.length > 0 ? (
           <div className="customers-sections" aria-busy={state.loading || undefined}>
             {sections.map((section) => {

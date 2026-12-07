@@ -118,7 +118,10 @@ export const zhTW = {
       readOnlyNote: "唯讀聯絡人資訊",
       searchPlaceholder: "搜尋聯絡人",
       searchLabel: "搜尋聯絡人",
-      loading: "正在載入聯絡人…",
+
+      resultsCapped: "僅顯示前 {{count}} 個聯絡人，輸入關鍵字可縮小範圍。",
+
+            loading: "正在載入聯絡人…",
       emptyTitle: "還沒有聯絡人",
       emptyBody: "已連接微信帳號的聯絡人會顯示在這裡。",
       emptySearchTitle: "沒有符合的聯絡人",

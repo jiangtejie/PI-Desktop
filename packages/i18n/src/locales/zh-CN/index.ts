@@ -118,7 +118,10 @@ export const zhCN = {
       readOnlyNote: "只读联系人信息",
       searchPlaceholder: "搜索联系人",
       searchLabel: "搜索联系人",
-      loading: "正在加载联系人…",
+
+      resultsCapped: "仅显示前 {{count}} 个联系人，输入关键词可缩小范围。",
+
+            loading: "正在加载联系人…",
       emptyTitle: "还没有联系人",
       emptyBody: "已连接微信账号的联系人会显示在这里。",
       emptySearchTitle: "没有匹配的联系人",

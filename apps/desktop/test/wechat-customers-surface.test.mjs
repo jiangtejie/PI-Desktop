@@ -83,6 +83,7 @@ function contactsState(overrides = {}) {
     errorCode: null,
     coverage: null,
     query: "",
+    capped: false,
     ...overrides,
   };
 }
@@ -779,4 +780,24 @@ test("section headings are expandable toggles over their own lists", async () =>
   assert.match(source, /hidden=\{collapsed\}/);
   assert.match(source, /onClick=\{\(\) => toggleSection\(section\.id\)\}/);
   assert.match(source, /const \[collapsedSections, setCollapsedSections\]/);
+});
+
+test("a capped answer states the page limit above the retained rows", async () => {
+  await withCustomersModules(({ render, CustomersView }) => {
+    const html = render(
+      CustomersView,
+      viewProps(
+        contactsState({ contacts: [CONTACT_ALPHA], capped: true }),
+      ),
+    );
+    assert.match(html, /customers-list-note/);
+    assert.match(html, /first 500 contacts/);
+  });
+  await withCustomersModules(({ render, CustomersView }) => {
+    const html = render(
+      CustomersView,
+      viewProps(contactsState({ contacts: [CONTACT_ALPHA], capped: false })),
+    );
+    assert.doesNotMatch(html, /customers-list-note/);
+  });
 });

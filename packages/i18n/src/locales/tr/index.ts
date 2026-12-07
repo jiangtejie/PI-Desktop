@@ -118,7 +118,10 @@ export const tr = {
       readOnlyNote: "Salt okunur kişi bilgileri",
       searchPlaceholder: "Kişilerde ara",
       searchLabel: "Kişilerde ara",
-      loading: "Kişiler yükleniyor…",
+
+      resultsCapped: "Yalnızca ilk {{count}} kişi gösteriliyor. Listeyi daraltmak için bir anahtar kelime yazın.",
+
+            loading: "Kişiler yükleniyor…",
       emptyTitle: "Henüz kişi yok",
       emptyBody: "Bağlı WeChat hesabındaki kişiler burada görünecek.",
       emptySearchTitle: "Eşleşen kişi yok",

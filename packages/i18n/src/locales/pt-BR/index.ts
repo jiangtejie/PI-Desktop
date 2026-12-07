@@ -118,7 +118,10 @@ export const ptBR = {
       readOnlyNote: "Informações de contato somente leitura",
       searchPlaceholder: "Pesquisar contatos",
       searchLabel: "Pesquisar contatos",
-      loading: "Carregando contatos…",
+
+      resultsCapped: "Somente os primeiros {{count}} contatos são exibidos. Digite uma palavra-chave para refinar a lista.",
+
+            loading: "Carregando contatos…",
       emptyTitle: "Ainda não há contatos",
       emptyBody: "Os contatos da conta do WeChat conectada aparecerão aqui.",
       emptySearchTitle: "Nenhum contato correspondente",

@@ -118,7 +118,10 @@ export const ko = {
       readOnlyNote: "읽기 전용 연락처 정보",
       searchPlaceholder: "연락처 검색",
       searchLabel: "연락처 검색",
-      loading: "연락처를 불러오는 중…",
+
+      resultsCapped: "처음 {{count}}명의 연락처만 표시됩니다. 검색어로 범위를 좁힐 수 있습니다.",
+
+            loading: "연락처를 불러오는 중…",
       emptyTitle: "아직 연락처가 없습니다",
       emptyBody: "연결된 WeChat 계정의 연락처가 여기에 표시됩니다.",
       emptySearchTitle: "일치하는 연락처가 없습니다",

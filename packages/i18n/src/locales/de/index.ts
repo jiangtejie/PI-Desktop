@@ -118,7 +118,10 @@ export const de = {
       readOnlyNote: "Schreibgeschützte Kontaktinformationen",
       searchPlaceholder: "Kontakte suchen",
       searchLabel: "Kontakte suchen",
-      loading: "Kontakte werden geladen…",
+
+      resultsCapped: "Es werden nur die ersten {{count}} Kontakte angezeigt. Gib ein Stichwort ein, um die Liste einzugrenzen.",
+
+            loading: "Kontakte werden geladen…",
       emptyTitle: "Noch keine Kontakte",
       emptyBody: "Kontakte aus dem verbundenen WeChat-Konto erscheinen hier.",
       emptySearchTitle: "Keine passenden Kontakte",
