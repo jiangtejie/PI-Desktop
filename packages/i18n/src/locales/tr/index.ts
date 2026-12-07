@@ -87,12 +87,9 @@ export const tr = {
       monitor: "İzleme",
       customers: "Müşteriler",
       data: "Veriler",
-      more: "Daha fazla",
     },
     more: {
       assistant: "Asistan",
-      scheduled: "Planlanmış",
-      plugins: "Eklentiler",
     },
     onboarding: {
       title: "WeChat hesabınızı bağlayın",

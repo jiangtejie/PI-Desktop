@@ -87,12 +87,9 @@ export const ko = {
       monitor: "모니터",
       customers: "고객",
       data: "데이터",
-      more: "더 보기",
     },
     more: {
       assistant: "어시스턴트",
-      scheduled: "예약",
-      plugins: "플러그인",
     },
     onboarding: {
       title: "WeChat 계정 연결",

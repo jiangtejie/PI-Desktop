@@ -269,31 +269,6 @@
 }
 
 /*
-  More popover — the rail's overflow menu. It paints on the sidebar surface
-  like the rail it belongs to and sits above the main pane.
-*/
-
-.private-domain-more-menu {
-  position: absolute;
-  bottom: 64px;
-  left: 80px;
-  z-index: 60;
-  display: flex;
-  min-width: 168px;
-  flex-direction: column;
-  padding: 6px;
-  gap: 2px;
-  border: 1px solid var(--ds-border-default);
-  border-radius: var(--radius-md);
-  background: var(--ds-bg-sidebar);
-  box-shadow: var(--ds-shadow-dialog);
-}
-
-.private-domain-more-menu .btn {
-  justify-content: flex-start;
-}
-
-/*
   Centered single-card page. Conversations' onboarding and the remaining
   product placeholders (Monitor, Data) share this column, so a destination
   that has not shipped reads as one settings card, not a mock dashboard.

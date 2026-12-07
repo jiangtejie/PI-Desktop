@@ -87,12 +87,9 @@ export const zhCN = {
       monitor: "监控",
       customers: "客户",
       data: "数据",
-      more: "更多",
     },
     more: {
       assistant: "助手",
-      scheduled: "定时任务",
-      plugins: "插件",
     },
     onboarding: {
       title: "连接你的微信账号",

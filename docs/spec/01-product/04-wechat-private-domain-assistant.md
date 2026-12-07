@@ -737,10 +737,10 @@ Do not reuse:
   bounded reading measure. While no
   conversation is open, the session column's search row carries the
   all-scope issues entry instead, so the two scopes never compete. The
-  private-domain rail's duplicate entries are removed: the brand
-  button is the single return path to the PI Assistant shell, and the
-  More menu lists Scheduled and Plugins only, leaving Settings to the
-  rail's gear. Media failure rows are compact: one line of stable copy
+  private-domain rail's duplicate entries are removed: the rail keeps
+  only the four product destinations and the Settings gear, and the
+  brand button is the single return path to the PI Assistant shell,
+  whose sidebar owns the Scheduled and Plugins destinations. Media failure rows are compact: one line of stable copy
   plus Retry, with the raw error code moved to the frame's tooltip
   instead of the message body. No IPC, stored data, engine, or
   assistant behavior changes.

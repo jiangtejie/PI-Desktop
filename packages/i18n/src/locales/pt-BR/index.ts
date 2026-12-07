@@ -87,12 +87,9 @@ export const ptBR = {
       monitor: "Monitor",
       customers: "Clientes",
       data: "Dados",
-      more: "Mais",
     },
     more: {
       assistant: "Assistente",
-      scheduled: "Agendado",
-      plugins: "Plugins",
     },
     onboarding: {
       title: "Conecte sua conta do WeChat",

@@ -4,8 +4,8 @@
  * AppShell decides between the product rail (Conversations, Monitor,
  * Customers, Data) and the legacy PI session sidebar. AppShell itself owns
  * runtime hooks and cannot be server-rendered, so the route split is pinned as
- * a source contract; the two new presentational pieces (ProductTitlebar,
- * MoreMenu) render through the real Vite SSR graph, like the rail.
+ * a source contract; the presentational ProductTitlebar renders through the
+ * real Vite SSR graph, like the rail.
  */
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
@@ -36,10 +36,6 @@ const privateDomainStyles = await readFile(
   new URL("../src/styles/private-domain.css", import.meta.url),
   "utf8",
 );
-const moreMenu = await readFile(
-  new URL("../src/features/wechat/shell/MoreMenu.tsx", import.meta.url),
-  "utf8",
-);
 const privateDomainNav = await readFile(
   new URL("../src/features/wechat/shell/PrivateDomainNav.tsx", import.meta.url),
   "utf8",
@@ -68,16 +64,13 @@ async function withShell(run) {
     const { ProductTitlebar } = await server.ssrLoadModule(
       "/src/features/wechat/shell/ProductTitlebar.tsx",
     );
-    const { MoreMenu } = await server.ssrLoadModule(
-      "/src/features/wechat/shell/MoreMenu.tsx",
-    );
     const i18n = createInstance();
     await i18n.init({ lng: "en", resources: { en: { translation: catalogs.en } } });
     const render = (Component, props = {}) =>
       renderToStaticMarkup(
         createElement(I18nextProvider, { i18n }, createElement(Component, props)),
       );
-    return await run({ render, ProductTitlebar, MoreMenu });
+    return await run({ render, ProductTitlebar });
   } finally {
     await server.close();
   }
@@ -88,7 +81,6 @@ const noop = () => undefined;
 test("AppShell separates the product rail from the More shell", () => {
   assert.match(appShell, /import \{ PrivateDomainNav \} from "\.\.\/wechat\/shell\/PrivateDomainNav"/);
   assert.match(appShell, /import \{ ProductTitlebar \} from "\.\.\/wechat\/shell\/ProductTitlebar"/);
-  assert.match(appShell, /import \{ MoreMenu \} from "\.\.\/wechat\/shell\/MoreMenu"/);
   assert.match(appShell, /import \{ ConversationsSurface \} from "\.\.\/wechat\/conversations\/ConversationsSurface"/);
   assert.match(appShell, /import \{ isPrivateDomainPage \} from "\.\.\/\.\.\/lib\/private-domain-pages"/);
   assert.match(appShell, /const productPage = isPrivateDomainPage\(page\);/);
@@ -134,15 +126,9 @@ test("product pages route to the Conversations and Customers surfaces and the re
   assert.match(appShell, /<ChatSurface visible=\{page === "chat"\} \/>/);
 });
 
-test("More opens the existing PI destinations and the sidebar brand returns to Conversations", () => {
-  assert.match(appShell, /\{productPage && moreOpen \? \(\s*<MoreMenu/);
-  assert.match(appShell, /moreOpen=\{moreOpen\}/);
-  assert.match(appShell, /onNavigate=\{\(target\) => setPage\(target\)\}/);
-  assert.match(appShell, /onMore=\{\(\) => setMoreOpen\(\(open\) => !open\)\}/);
-  // The legacy Sidebar brand is the way back from the More destinations.
+test("window chrome, overlays, and search stay shell-level on every route", () => {
+  // The legacy Sidebar brand is the way back from the PI destinations.
   assert.match(sidebar, /data-nav="home"[\s\S]*?onClick=\{\(\) => setPage\("conversations"\)\}/);
-
-  // Window chrome, overlays, and search stay shell-level on every route.
   assert.match(appShell, /<WindowControls \/>/);
   assert.match(appShell, /<AppOverlayHost active=\{!showSplash\} \/>/);
   assert.match(appShell, /<SearchDialog open=\{searchOpen\}/);
@@ -224,30 +210,7 @@ test("the product titlebar shows only the page label", async () => {
   });
 });
 
-test("More lists the secondary PI destinations and no Settings duplicate", async () => {
-  await withShell(({ render, MoreMenu }) => {
-    const html = render(MoreMenu, {
-      onNavigate: noop,
-      onClose: noop,
-    });
-    assert.match(html, /class="private-domain-more-menu"[^>]*role="menu"/);
-    assert.match(html, /aria-label="More"/);
-    const items = [...html.matchAll(/role="menuitem"[^>]*>([^<]+)</g)].map(
-      (match) => match[1],
-    );
-    assert.deepEqual(items, ["Scheduled", "Plugins"]);
-    // Stable automation hooks for the destinations behind More, so E2E probes
-    // never have to match localized labels.
-    for (const hook of ["more-scheduled", "more-plugins"]) {
-      assert.match(html, new RegExp(`data-nav="${hook}"`));
-    }
-    // Settings stays the rail gear's single entry.
-    assert.doesNotMatch(html, /more-settings/);
-    assert.doesNotMatch(html, /more-assistant/);
-  });
-});
-
-test("the brand is the return path to the PI Assistant, not a More item", () => {
+test("the brand is the return path to the PI Assistant", () => {
   assert.match(privateDomainNav, /className="private-domain-brand"/);
   assert.match(
     privateDomainNav,
@@ -256,31 +219,10 @@ test("the brand is the return path to the PI Assistant, not a More item", () => 
   );
   assert.doesNotMatch(privateDomainNav, /data-nav="assistant"/);
   assert.doesNotMatch(privateDomainNav, /IconSparkles/);
-  assert.doesNotMatch(moreMenu, /more-assistant/);
-  assert.doesNotMatch(moreMenu, /privateDomain\.more\.assistant/);
 });
 
-test("More returns keyboard focus to its rail trigger on Escape and selection", () => {
-  // The trigger lives in the rail; both dismiss paths put focus back on it so
-  // a keyboard user never falls through to the document.
-  assert.match(
-    moreMenu,
-    /function returnFocusToTrigger\(\) \{\s*document\.querySelector<HTMLElement>\('\[data-nav="more"\]'\)\?\.focus\(\);/,
-  );
-  assert.match(
-    moreMenu,
-    /onClose\(\);\s*\/\/ Escape dismisses without a pointer[\s\S]*?returnFocusToTrigger\(\);/,
-  );
-  assert.match(
-    moreMenu,
-    /const go = \(page: AppState\["page"\]\) => \{\s*onNavigate\(page\);\s*onClose\(\);\s*returnFocusToTrigger\(\);/,
-  );
-  // role="menu" also owns arrow-key roving between its menuitem buttons.
-  assert.match(moreMenu, /nextMenuItemIndex\(/);
-  // A pointer dismissal must not steal focus from what the pointer landed on.
-  const pointerDismiss = moreMenu.match(
-    /const onPointerDown = \(event: PointerEvent\) => \{[\s\S]*?\n    \};/,
-  )?.[0] ?? "";
-  assert.match(pointerDismiss, /onClose\(\);/);
-  assert.doesNotMatch(pointerDismiss, /returnFocusToTrigger/);
+test("the product rail exposes no More overflow", () => {
+  assert.doesNotMatch(appShell, /MoreMenu|moreOpen|setMoreOpen/);
+  assert.doesNotMatch(privateDomainNav, /data-nav="more"|privateDomain\.nav\.more/);
+  assert.match(privateDomainNav, /data-nav="settings"/);
 });

@@ -85,12 +85,9 @@ export const en = {
       monitor: "Monitor",
       customers: "Customers",
       data: "Data",
-      more: "More",
     },
     more: {
       assistant: "Assistant",
-      scheduled: "Scheduled",
-      plugins: "Plugins",
     },
     onboarding: {
       title: "Connect your WeChat account",

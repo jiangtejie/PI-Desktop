@@ -46,9 +46,7 @@ async function renderNav(run) {
 }
 
 const handlers = {
-  moreOpen: false,
   onNavigate: () => undefined,
-  onMore: () => undefined,
   onOpenSettings: () => undefined,
 };
 
@@ -68,26 +66,14 @@ test("renders the four product destinations in order", async () => {
     assert.match(html, /class="private-domain-brand"/);
     assert.match(html, /class="private-domain-brand"[^>]*aria-label="Assistant"/);
     assert.doesNotMatch(html, /data-nav="assistant"/);
-    assert.match(html, /aria-label="More"/);
-    assert.match(html, /aria-haspopup="menu"/);
-    assert.match(html, /aria-expanded="false"/);
+    assert.doesNotMatch(
+      html,
+      /data-nav="more"/,
+      "the rail footer keeps only the settings gear",
+    );
     assert.match(html, /aria-label="Settings"/);
     assert.match(html, /aria-label="Private-domain navigation"/);
     assert.doesNotMatch(html, /Plugin marketplace/);
-  });
-});
-
-test("the More trigger exposes the popover's open state", async () => {
-  await renderNav((render) => {
-    const closed = render({ page: "conversations", ...handlers });
-    const closedTrigger = closed.match(/<button[^>]*data-nav="more"[^>]*>/)?.[0] ?? "";
-    assert.match(closedTrigger, /aria-haspopup="menu"/);
-    assert.match(closedTrigger, /aria-expanded="false"/);
-
-    const open = render({ page: "conversations", ...handlers, moreOpen: true });
-    const openTrigger = open.match(/<button[^>]*data-nav="more"[^>]*>/)?.[0] ?? "";
-    assert.match(openTrigger, /aria-haspopup="menu"/);
-    assert.match(openTrigger, /aria-expanded="true"/);
   });
 });
 

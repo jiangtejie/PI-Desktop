@@ -3,7 +3,6 @@ import {
   lazy,
   type ReactNode,
   Suspense,
-  useCallback,
   useEffect,
   useState,
 } from "react";
@@ -37,7 +36,6 @@ import { ConversationsSurface } from "../wechat/conversations/ConversationsSurfa
 import { CustomersSurface } from "../wechat/customers/CustomersSurface";
 import { DataPlaceholder } from "../wechat/placeholders/DataPlaceholder";
 import { MonitorPlaceholder } from "../wechat/placeholders/MonitorPlaceholder";
-import { MoreMenu } from "../wechat/shell/MoreMenu";
 import { PrivateDomainNav } from "../wechat/shell/PrivateDomainNav";
 import { ProductTitlebar } from "../wechat/shell/ProductTitlebar";
 import { CollapsedTitlebarActions, RoutePending } from "./chrome";
@@ -118,8 +116,6 @@ export function AppShell() {
   const setPage = useAppStore((s) => s.setPage);
   const openSettings = useAppStore((s) => s.openSettings);
   const [toastAnchor, setToastAnchor] = useState<HTMLElement | null>(null);
-  const [moreOpen, setMoreOpen] = useState(false);
-  const closeMoreMenu = useCallback(() => setMoreOpen(false), []);
   useCopyTex();
 
   // Product pages own the rail and the PI routes own the session sidebar; the
@@ -135,11 +131,6 @@ export function AppShell() {
     if (!ready || lastShell === null) return;
     writeLastShell(lastShell);
   }, [ready, lastShell]);
-
-  useEffect(() => {
-    // The More popover belongs to the product page that opened it.
-    setMoreOpen(false);
-  }, [page]);
 
   useEffect(() => {
     void loadChatSurface().catch((error: unknown) => {
@@ -189,22 +180,8 @@ export function AppShell() {
           {productPage ? (
             <PrivateDomainNav
               page={page}
-              moreOpen={moreOpen}
-              onNavigate={(target) => {
-                setMoreOpen(false);
-                setPage(target);
-              }}
-              onMore={() => setMoreOpen((open) => !open)}
-              onOpenSettings={() => {
-                setMoreOpen(false);
-                openSettings();
-              }}
-            />
-          ) : null}
-          {productPage && moreOpen ? (
-            <MoreMenu
               onNavigate={(target) => setPage(target)}
-              onClose={closeMoreMenu}
+              onOpenSettings={openSettings}
             />
           ) : null}
           {!productPage && (!sidebarCollapsed || sidebarExiting) ? (

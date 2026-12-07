@@ -3,7 +3,6 @@ import {
   IconChat,
   IconDatabase,
   IconMonitor,
-  IconMore,
   IconSettings,
   IconUser,
 } from "../../../components/icons";
@@ -17,11 +16,8 @@ import type { AppState } from "../../../stores/app-state";
 
 export type PrivateDomainNavProps = {
   page: AppState["page"];
-  /** Whether the More popover is open, so the trigger can expose its state. */
-  moreOpen: boolean;
   /** Product destinations and the PI Assistant shell. */
   onNavigate: (page: PrivateDomainPage | "chat") => void;
-  onMore: () => void;
   onOpenSettings: () => void;
 };
 
@@ -34,9 +30,7 @@ const items = [
 
 export function PrivateDomainNav({
   page,
-  moreOpen,
   onNavigate,
-  onMore,
   onOpenSettings,
 }: PrivateDomainNavProps) {
   const { t } = useTranslation();
@@ -75,17 +69,6 @@ export function PrivateDomainNav({
         })}
       </div>
       <div className="private-domain-footer">
-        <TooltipButton
-          type="button"
-          tooltip={t("privateDomain.nav.more")}
-          ariaLabel={t("privateDomain.nav.more")}
-          aria-haspopup="menu"
-          aria-expanded={moreOpen}
-          data-nav="more"
-          onClick={onMore}
-        >
-          <IconMore size={20} aria-hidden />
-        </TooltipButton>
         <TooltipButton
           type="button"
           tooltip={t("nav.settings")}

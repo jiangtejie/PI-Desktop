@@ -87,12 +87,9 @@ export const zhTW = {
       monitor: "監控",
       customers: "客戶",
       data: "資料",
-      more: "更多",
     },
     more: {
       assistant: "助理",
-      scheduled: "排程任務",
-      plugins: "外掛",
     },
     onboarding: {
       title: "連接你的微信帳號",
