@@ -3532,9 +3532,12 @@ sklm: {
       model: "Modelo de análisis",
       modelHint: "Usa el modelo de chat por defecto.",
       modelMissing: "No hay un modelo de análisis configurado. Elige uno aquí o define un modelo de chat predeterminado.",
+      modelUnavailable: "Este modelo ya no está disponible",
       autoCloseHours: "Cierre automático tras el silencio del cliente (horas)",
       stalledDays: "Marcar como estancada tras (días)",
       chooseModel: "Usar el modelo de chat predeterminado",
+      catalogError: "No se pudo cargar la lista de modelos.",
+      catalogRetry: "Reintentar",
     },
     error: {
       title: "La conexión de WeChat requiere atención",

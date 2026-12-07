@@ -3684,9 +3684,12 @@ importConfirm: "Imported extensions run inside the agent process with the same a
       model: "Analysis model",
       modelHint: "Defaults to the chat model.",
       modelMissing: "No analysis model is configured. Choose one here or set a default chat model.",
+      modelUnavailable: "This model is no longer available",
       autoCloseHours: "Auto-close after customer silence (hours)",
       stalledDays: "Mark as stalled after (days)",
       chooseModel: "Use default chat model",
+      catalogError: "The model list could not be loaded.",
+      catalogRetry: "Retry",
     },
     error: {
       title: "WeChat connection needs attention",

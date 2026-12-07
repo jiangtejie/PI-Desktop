@@ -3602,9 +3602,12 @@ sklm: {
       model: "分析模型",
       modelHint: "默认使用聊天模型。",
       modelMissing: "尚未配置分析模型。请在此选择，或先设置默认聊天模型。",
+      modelUnavailable: "该模型已不可用",
       autoCloseHours: "客户静默后自动收尾（小时）",
       stalledDays: "超期转异常（天）",
       chooseModel: "使用默认聊天模型。",
+      catalogError: "模型列表加载失败。",
+      catalogRetry: "重试",
     },
     error: {
       title: "微信连接需要处理",

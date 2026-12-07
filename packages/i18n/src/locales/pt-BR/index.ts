@@ -3502,9 +3502,12 @@ export const ptBR = {
       model: "Modelo de análise",
       modelHint: "Usa o modelo de chat padrão.",
       modelMissing: "Nenhum modelo de análise configurado. Escolha um aqui ou defina um modelo de chat padrão.",
+      modelUnavailable: "Este modelo não está mais disponível",
       autoCloseHours: "Encerrar automaticamente após o silêncio do cliente (horas)",
       stalledDays: "Marcar como parada após (dias)",
       chooseModel: "Usar o modelo de chat padrão",
+      catalogError: "Não foi possível carregar a lista de modelos.",
+      catalogRetry: "Tentar novamente",
     },
     error: {
       title: "A conexão do WeChat requer atenção",

@@ -34,21 +34,28 @@ export function WechatSettingsPage({
   const { t } = useTranslation();
   const { flow, state } = useWechatConnectionFlow();
   const [providers, setProviders] = useState<ProviderPublic[]>([]);
+  const [catalogError, setCatalogError] = useState(false);
+  const [catalogAttempt, setCatalogAttempt] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
+    setCatalogError(false);
     void api
       .listProviders()
       .then((result) => {
         if (!cancelled) setProviders(result.providers.filter((provider) => provider.enabled));
       })
       .catch(() => {
-        if (!cancelled) setProviders([]);
+        if (cancelled) return;
+        setProviders([]);
+        setCatalogError(true);
       });
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [catalogAttempt]);
+
+  const retryCatalog = () => setCatalogAttempt((attempt) => attempt + 1);
 
   const modelOptions = useMemo(() => {
     const options = [{ id: "", label: t("wechat.issuesSettings.chooseModel") }];
@@ -81,6 +88,8 @@ export function WechatSettingsPage({
       settings={settings}
       modelOptions={modelOptions}
       saveSettings={saveSettings}
+      catalogError={catalogError}
+      onRetryCatalog={retryCatalog}
     />
   );
 

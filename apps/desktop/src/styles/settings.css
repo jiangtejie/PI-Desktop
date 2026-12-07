@@ -1171,6 +1171,12 @@
   line-height: var(--leading-body);
 }
 
+.wechat-issues-catalog-error {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
 /*
  * Boot animation status line (D679). The file name and the folder action sit
  * in the detail slot rather than the control slot: the control slot is capped

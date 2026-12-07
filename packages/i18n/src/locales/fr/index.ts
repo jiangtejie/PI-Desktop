@@ -3533,9 +3533,12 @@ sklm: {
       model: "Modèle d'analyse",
       modelHint: "Utilise le modèle de chat par défaut.",
       modelMissing: "Aucun modèle d’analyse n’est configuré. Choisissez-en un ici ou définissez un modèle de chat par défaut.",
+      modelUnavailable: "Ce modèle n'est plus disponible",
       autoCloseHours: "Clôture automatique après le silence du client (heures)",
       stalledDays: "Marquer en attente après (jours)",
       chooseModel: "Utiliser le modèle de chat par défaut",
+      catalogError: "La liste des modèles n'a pas pu être chargée.",
+      catalogRetry: "Réessayer",
     },
     error: {
       title: "La connexion WeChat nécessite votre attention",

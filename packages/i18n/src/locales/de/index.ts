@@ -3535,9 +3535,12 @@ sklm: {
       model: "Analysemodell",
       modelHint: "Verwendet standardmäßig das Chat-Modell.",
       modelMissing: "Kein Analysemodell konfiguriert. Wählen Sie hier eines oder legen Sie ein Standard-Chatmodell fest.",
+      modelUnavailable: "Dieses Modell ist nicht mehr verfügbar",
       autoCloseHours: "Nach Kundenstille automatisch abschließen (Stunden)",
       stalledDays: "Als stockend markieren nach (Tagen)",
       chooseModel: "Standard-Chat-Modell verwenden",
+      catalogError: "Die Modellliste konnte nicht geladen werden.",
+      catalogRetry: "Erneut versuchen",
     },
     error: {
       title: "WeChat-Verbindung erfordert Aufmerksamkeit",

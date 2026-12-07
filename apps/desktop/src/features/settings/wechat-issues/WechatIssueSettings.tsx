@@ -5,7 +5,7 @@ import type {
   WechatIssueSettings as WechatIssueSettingsValue,
 } from "@pi-desktop/shared";
 import { normalizeWechatIssueSettings } from "@pi-desktop/shared";
-import { Input, SettingsToggle } from "../../../components/ui";
+import { Button, Input, SettingsToggle } from "../../../components/ui";
 import { SettingsMenuSelect } from "../../../components/settings/SettingsMenuSelect";
 import { SettingsCard, SettingsRow } from "../primitives";
 
@@ -54,10 +54,15 @@ export function WechatIssueSettings({
   settings,
   modelOptions,
   saveSettings,
+  catalogError = false,
+  onRetryCatalog,
 }: {
   settings: AppSettings;
   modelOptions: Array<{ id: string; label: string }>;
   saveSettings: (patch: Partial<AppSettings>) => Promise<void>;
+  /** The provider catalog read failed, so the stored binding cannot be resolved. */
+  catalogError?: boolean;
+  onRetryCatalog?: () => void;
 }) {
   const { t } = useTranslation();
   const value = normalizeWechatIssueSettings(settings.wechatIssues);
@@ -69,6 +74,20 @@ export function WechatIssueSettings({
       resolvedProviderId === "" ||
       typeof resolvedModelId !== "string" ||
       resolvedModelId === "");
+  const selectedModelId =
+    value.providerId && value.modelId ? `${value.providerId}:${value.modelId}` : "";
+  // A stored binding the catalog no longer offers would otherwise render as a
+  // bare providerId:modelId; give it its own readable option instead.
+  const modelStale =
+    selectedModelId !== "" &&
+    !modelOptions.some((option) => option.id === selectedModelId);
+  const selectOptions = modelStale
+    ? [
+        modelOptions[0] ?? { id: "", label: t("wechat.issuesSettings.chooseModel") },
+        { id: selectedModelId, label: t("wechat.issuesSettings.modelUnavailable") },
+        ...modelOptions.slice(1),
+      ]
+    : modelOptions;
   const autoCloseHours = value.autoCloseHours ?? AUTO_CLOSE_HOURS_DEFAULT;
   const stalledDays = value.stalledDays ?? STALLED_DAYS_DEFAULT;
   const [hoursDraft, setHoursDraft] = useState(String(autoCloseHours));
@@ -128,11 +147,25 @@ export function WechatIssueSettings({
             ? "wechat.issuesSettings.modelMissing"
             : "wechat.issuesSettings.modelHint",
         )}
+        detail={
+          catalogError ? (
+            <span className="wechat-issues-catalog-error">
+              {t("wechat.issuesSettings.catalogError")}{" "}
+              {onRetryCatalog ? (
+                <Button size="sm" variant="ghost" onClick={onRetryCatalog}>
+                  {t("wechat.issuesSettings.catalogRetry")}
+                </Button>
+              ) : null}
+            </span>
+          ) : modelStale ? (
+            <span>{t("wechat.issuesSettings.modelUnavailable")}</span>
+          ) : null
+        }
       >
         <SettingsMenuSelect
           label={t("wechat.issuesSettings.model")}
-          value={value.providerId && value.modelId ? `${value.providerId}:${value.modelId}` : ""}
-          options={modelOptions}
+          value={selectedModelId}
+          options={selectOptions}
           onChange={(id) => {
             // The empty default option is the engine fallback: clearing the
             // binding lets the issue cycle use the chat model.

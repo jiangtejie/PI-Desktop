@@ -3563,9 +3563,12 @@ importConfirm: "İçe aktarılan uzantılar ajan sürecinde, ajanın kendi araç
       model: "Analiz modeli",
       modelHint: "Varsayılan olarak sohbet modelini kullanır.",
       modelMissing: "Analiz modeli yapılandırılmadı. Buradan birini seçin veya varsayılan sohbet modeli belirleyin.",
+      modelUnavailable: "Bu model artık kullanılamıyor",
       autoCloseHours: "Müşteri sessizliğinden sonra otomatik kapat (saat)",
       stalledDays: "Durgun olarak işaretle (gün)",
       chooseModel: "Varsayılan sohbet modelini kullan",
+      catalogError: "Model listesi yüklenemedi.",
+      catalogRetry: "Yeniden dene",
     },
     error: {
       title: "WeChat bağlantısı ilgi gerektiriyor",
