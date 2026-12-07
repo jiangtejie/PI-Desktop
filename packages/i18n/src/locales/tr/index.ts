@@ -3524,6 +3524,7 @@ importConfirm: "İçe aktarılan uzantılar ajan sürecinde, ajanın kendi araç
       dataRoot: "Veri klasörü",
       chooseRoot: "Klasör seç",
       chooseAccount: "Bir hesap klasörü seçin",
+      discoveredAccount: "Bulunan hesap",
       changeRoot: "Klasörü değiştir",
       keyRing: "Anahtarlık",
       keyRingImported: "İçe aktarıldı ({{count}} anahtar, v{{version}})",

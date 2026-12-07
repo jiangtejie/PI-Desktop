@@ -3563,6 +3563,7 @@ sklm: {
       dataRoot: "数据文件夹",
       chooseRoot: "选择文件夹",
       chooseAccount: "选择账号文件夹",
+      discoveredAccount: "发现的账号",
       changeRoot: "更改文件夹",
       keyRing: "密钥环",
       keyRingImported: "已导入（{{count}} 个密钥，v{{version}}）",

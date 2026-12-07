@@ -525,3 +525,41 @@ test("discovered account folders render a select beside the manual picker", asyn
   );
   assert.match(source, /onSelectRoot\?\.\(rootId\)/);
 });
+
+test("a discovered account gets its own row and the folder keeps one action", async () => {
+  await withWechatRender((render) => {
+    const html = render(
+      { state: "disconnected", configured: false, platformSupported: true },
+      {
+        rootOptions: [
+          { id: "a", label: "wxid_alpha", path: "D:/wx/alpha" },
+          { id: "b", label: "wxid_beta", path: "D:/wx/beta" },
+        ],
+        staged: { root: "D:/wx/beta", keyRing: null, imageKeys: false },
+        onSelectRoot: () => undefined,
+        onChooseRoot: () => undefined,
+      },
+    );
+    assert.match(html, /Discovered account/, "the account choice has its own row");
+    assert.match(html, /<select[^>]*wechat-root-select/);
+    assert.match(html, /wxid_beta/);
+    assert.doesNotMatch(
+      html,
+      /wechat-root-picker-actions/,
+      "the folder row no longer stacks two controls",
+    );
+    const folderRow = html.split("Data folder")[1] ?? "";
+    assert.match(folderRow, /D:\/wx\/beta/, "the folder row carries the chosen path");
+    assert.match(folderRow, /Choose folder/, "the folder row keeps the native picker action");
+  });
+
+  await withWechatRender((render) => {
+    const html = render(
+      { state: "disconnected", configured: false, platformSupported: true },
+      { onChooseRoot: () => undefined },
+    );
+    assert.doesNotMatch(html, /Discovered account/, "no discovered accounts: no empty row");
+    assert.match(html, /Choose folder/);
+  });
+});
+

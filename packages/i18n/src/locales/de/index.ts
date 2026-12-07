@@ -3496,6 +3496,7 @@ sklm: {
       dataRoot: "Datenordner",
       chooseRoot: "Ordner auswählen",
       chooseAccount: "Kontenordner auswählen",
+      discoveredAccount: "Gefundenes Konto",
       changeRoot: "Ordner ändern",
       keyRing: "Keyring",
       keyRingImported: "Importiert ({{count}} Schlüssel, v{{version}})",

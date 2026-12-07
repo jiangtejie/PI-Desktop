@@ -801,14 +801,13 @@
   margin-top: -4px;
 }
 
-/* Data-root row: discovered account folders sit beside the manual picker. */
-.wechat-root-picker-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
+/* Discovered accounts get their own row; the selector fills the control
+   column, and the folder path wraps inside the copy column. */
+.wechat-root-select {
+  width: 100%;
+  max-width: 240px;
 }
 
-.wechat-root-select {
-  max-width: 220px;
+.wechat-root-path {
+  overflow-wrap: anywhere;
 }

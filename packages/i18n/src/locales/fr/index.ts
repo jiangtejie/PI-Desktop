@@ -3494,6 +3494,7 @@ sklm: {
       dataRoot: "Dossier de données",
       chooseRoot: "Choisir un dossier",
       chooseAccount: "Sélectionnez un dossier de compte",
+      discoveredAccount: "Compte détecté",
       changeRoot: "Changer de dossier",
       keyRing: "Trousseau",
       keyRingImported: "Importé ({{count}} clés, v{{version}})",

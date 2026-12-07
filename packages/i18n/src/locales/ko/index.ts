@@ -3530,6 +3530,7 @@ importConfirm: "가져온 확장은 에이전트 프로세스 안에서 에이�
       dataRoot: "데이터 폴더",
       chooseRoot: "폴더 선택",
       chooseAccount: "계정 폴더 선택",
+      discoveredAccount: "발견된 계정",
       changeRoot: "폴더 변경",
       keyRing: "키링",
       keyRingImported: "가져옴 (키 {{count}}개, v{{version}})",

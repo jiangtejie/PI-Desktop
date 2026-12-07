@@ -3463,6 +3463,7 @@ export const ptBR = {
       dataRoot: "Pasta de dados",
       chooseRoot: "Escolher pasta",
       chooseAccount: "Selecione uma pasta de conta",
+      discoveredAccount: "Conta encontrada",
       changeRoot: "Alterar pasta",
       keyRing: "Chaveiro",
       keyRingImported: "Importado ({{count}} chaves, v{{version}})",

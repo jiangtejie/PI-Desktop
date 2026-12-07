@@ -238,33 +238,40 @@ export function WechatConnectionCard({
                 {t("wechat.connection.replaceKeptLive")}
               </p>
             ) : null}
-            <SettingsRow title={t("wechat.connection.dataRoot")} detail={staged.root ?? undefined}>
-              <div className="wechat-root-picker-actions">
-                {rootOptions.length > 0 ? (
-                  <Select
-                    className="wechat-root-select"
-                    aria-label={t("wechat.connection.chooseAccount")}
-                    disabled={disabled}
-                    value={
-                      rootOptions.find((root) => root.path === staged.root)?.id ?? ""
-                    }
-                    onChange={(event) => {
-                      const rootId = event.target.value;
-                      if (rootId) onSelectRoot?.(rootId);
-                    }}
-                  >
-                    <option value="">{t("wechat.connection.chooseAccount")}</option>
-                    {rootOptions.map((root) => (
-                      <option key={root.id} value={root.id}>
-                        {root.label}
-                      </option>
-                    ))}
-                  </Select>
-                ) : null}
-                <Button variant="secondary" disabled={disabled} onClick={onChooseRoot ?? NOOP}>
-                  {t("wechat.connection.chooseRoot")}
-                </Button>
-              </div>
+            {rootOptions.length > 0 ? (
+              <SettingsRow title={t("wechat.connection.discoveredAccount")}>
+                <Select
+                  className="wechat-root-select"
+                  aria-label={t("wechat.connection.chooseAccount")}
+                  disabled={disabled}
+                  value={
+                    rootOptions.find((root) => root.path === staged.root)?.id ?? ""
+                  }
+                  onChange={(event) => {
+                    const rootId = event.target.value;
+                    if (rootId) onSelectRoot?.(rootId);
+                  }}
+                >
+                  <option value="">{t("wechat.connection.chooseAccount")}</option>
+                  {rootOptions.map((root) => (
+                    <option key={root.id} value={root.id}>
+                      {root.label}
+                    </option>
+                  ))}
+                </Select>
+              </SettingsRow>
+            ) : null}
+            <SettingsRow
+              title={t("wechat.connection.dataRoot")}
+              detail={
+                staged.root ? (
+                  <span className="wechat-root-path">{staged.root}</span>
+                ) : undefined
+              }
+            >
+              <Button variant="secondary" disabled={disabled} onClick={onChooseRoot ?? NOOP}>
+                {t("wechat.connection.chooseRoot")}
+              </Button>
             </SettingsRow>
 
             <SettingsRow

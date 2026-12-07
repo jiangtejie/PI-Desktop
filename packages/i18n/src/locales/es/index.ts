@@ -3493,6 +3493,7 @@ sklm: {
       dataRoot: "Carpeta de datos",
       chooseRoot: "Elegir carpeta",
       chooseAccount: "Selecciona una carpeta de cuenta",
+      discoveredAccount: "Cuenta detectada",
       changeRoot: "Cambiar carpeta",
       keyRing: "Llavero",
       keyRingImported: "Importado ({{count}} claves, v{{version}})",
