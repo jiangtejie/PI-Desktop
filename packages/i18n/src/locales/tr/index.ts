@@ -118,7 +118,10 @@ export const tr = {
       readOnlyNote: "Salt okunur kişi bilgileri",
       searchPlaceholder: "Kişilerde ara",
       searchLabel: "Kişilerde ara",
-      loading: "Kişiler yükleniyor…",
+
+      resultsCapped: "Yalnızca ilk {{count}} kişi gösteriliyor. Listeyi daraltmak için bir anahtar kelime yazın.",
+
+            loading: "Kişiler yükleniyor…",
       emptyTitle: "Henüz kişi yok",
       emptyBody: "Bağlı WeChat hesabındaki kişiler burada görünecek.",
       emptySearchTitle: "Eşleşen kişi yok",
@@ -169,6 +172,7 @@ export const tr = {
       mediaImageAlt: "{{sender}} tarafından gönderilen görsel",
       mediaVoiceLabel: "{{sender}} tarafından gönderilen sesli mesaj",
       mediaVideoLabel: "{{sender}} tarafından gönderilen video",
+      mediaVideoPlay: "{{sender}} videosunu oynat",
       mediaRetry: "Yeniden dene",
     },
     assistant: {
@@ -3563,9 +3567,12 @@ importConfirm: "İçe aktarılan uzantılar ajan sürecinde, ajanın kendi araç
       model: "Analiz modeli",
       modelHint: "Varsayılan olarak sohbet modelini kullanır.",
       modelMissing: "Analiz modeli yapılandırılmadı. Buradan birini seçin veya varsayılan sohbet modeli belirleyin.",
+      modelUnavailable: "Bu model artık kullanılamıyor",
       autoCloseHours: "Müşteri sessizliğinden sonra otomatik kapat (saat)",
       stalledDays: "Durgun olarak işaretle (gün)",
       chooseModel: "Varsayılan sohbet modelini kullan",
+      catalogError: "Model listesi yüklenemedi.",
+      catalogRetry: "Yeniden dene",
     },
     error: {
       title: "WeChat bağlantısı ilgi gerektiriyor",

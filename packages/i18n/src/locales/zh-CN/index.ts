@@ -118,7 +118,10 @@ export const zhCN = {
       readOnlyNote: "只读联系人信息",
       searchPlaceholder: "搜索联系人",
       searchLabel: "搜索联系人",
-      loading: "正在加载联系人…",
+
+      resultsCapped: "仅显示前 {{count}} 个联系人，输入关键词可缩小范围。",
+
+            loading: "正在加载联系人…",
       emptyTitle: "还没有联系人",
       emptyBody: "已连接微信账号的联系人会显示在这里。",
       emptySearchTitle: "没有匹配的联系人",
@@ -169,6 +172,7 @@ export const zhCN = {
       mediaImageAlt: "来自 {{sender}} 的图片",
       mediaVoiceLabel: "来自 {{sender}} 的语音消息",
       mediaVideoLabel: "来自 {{sender}} 的视频",
+      mediaVideoPlay: "播放 {{sender}} 的视频",
       mediaRetry: "重试",
     },
     assistant: {
@@ -3602,9 +3606,12 @@ sklm: {
       model: "分析模型",
       modelHint: "默认使用聊天模型。",
       modelMissing: "尚未配置分析模型。请在此选择，或先设置默认聊天模型。",
+      modelUnavailable: "该模型已不可用",
       autoCloseHours: "客户静默后自动收尾（小时）",
       stalledDays: "超期转异常（天）",
       chooseModel: "使用默认聊天模型。",
+      catalogError: "模型列表加载失败。",
+      catalogRetry: "重试",
     },
     error: {
       title: "微信连接需要处理",

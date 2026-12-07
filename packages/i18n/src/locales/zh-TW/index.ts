@@ -118,7 +118,10 @@ export const zhTW = {
       readOnlyNote: "唯讀聯絡人資訊",
       searchPlaceholder: "搜尋聯絡人",
       searchLabel: "搜尋聯絡人",
-      loading: "正在載入聯絡人…",
+
+      resultsCapped: "僅顯示前 {{count}} 個聯絡人，輸入關鍵字可縮小範圍。",
+
+            loading: "正在載入聯絡人…",
       emptyTitle: "還沒有聯絡人",
       emptyBody: "已連接微信帳號的聯絡人會顯示在這裡。",
       emptySearchTitle: "沒有符合的聯絡人",
@@ -169,6 +172,7 @@ export const zhTW = {
       mediaImageAlt: "來自 {{sender}} 的圖片",
       mediaVoiceLabel: "來自 {{sender}} 的語音訊息",
       mediaVideoLabel: "來自 {{sender}} 的影片",
+      mediaVideoPlay: "播放 {{sender}} 的影片",
       mediaRetry: "重試",
     },
     assistant: {
@@ -3552,9 +3556,12 @@ sklm: {
       model: "分析模型",
       modelHint: "預設使用聊天模型。",
       modelMissing: "尚未設定分析模型。請在此選擇，或先設定預設聊天模型。",
+      modelUnavailable: "該模型已無法使用",
       autoCloseHours: "客戶靜默後自動收尾（小時）",
       stalledDays: "超期轉異常（天）",
       chooseModel: "使用預設聊天模型。",
+      catalogError: "模型清單載入失敗。",
+      catalogRetry: "重試",
     },
     error: {
       title: "微信連接需要處理",

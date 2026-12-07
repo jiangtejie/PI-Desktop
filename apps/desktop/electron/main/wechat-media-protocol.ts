@@ -182,6 +182,26 @@ function isVideoRelativePath(value: string): boolean {
   return value.toLowerCase().endsWith(".mp4");
 }
 
+/** Bounded poster payload: a base64 image data URL, nothing else. */
+const VIDEO_POSTER_MAX_CHARS = 700_000;
+const VIDEO_POSTER_PATTERN = /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/]+={0,2}$/;
+
+/**
+ * The optional poster carried beside a video descriptor.
+ *
+ * Only the exact data-URL shape and a bounded length cross into the typed
+ * result; anything else (a foreign scheme, a path, an oversized blob) is
+ * dropped and the row renders without a poster.
+ */
+export function readVideoPosterDataUrl(value: unknown): string | undefined {
+  if (!isRecord(value) || !isRecord(value.poster)) return undefined;
+  const dataUrl = value.poster.dataUrl;
+  if (typeof dataUrl !== "string" || dataUrl.length > VIDEO_POSTER_MAX_CHARS) {
+    return undefined;
+  }
+  return VIDEO_POSTER_PATTERN.test(dataUrl) ? dataUrl : undefined;
+}
+
 /**
  * Re-validate the service's video descriptor against the connected data root.
  *

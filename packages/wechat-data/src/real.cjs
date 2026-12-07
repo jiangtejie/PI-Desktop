@@ -300,6 +300,7 @@ function datHint(descriptor) {
 const THUMBNAIL_MAX_BYTES = 256 * 1024;
 const FULL_IMAGE_MAX_BYTES = 8 * 1024 * 1024;
 const VIDEO_MAX_BYTES = 512 * 1024 * 1024;
+const VIDEO_POSTER_MAX_BYTES = 256 * 1024;
 
 /** Largest candidate whose cached size fits the tool thumbnail cap, or null. */
 function pickThumbnailCandidate(candidates, capBytes) {
@@ -470,6 +471,44 @@ function videoCandidate(accountRoot, file) {
   };
 }
 
+/** Plain (never encrypted) image bytes as a data-URL poster, or null. */
+function videoPoster(options, hint) {
+  let best = null;
+  for (const file of mediaIndex.findMediaByPrefix(getMediaIndex(options), hint)) {
+    if (!/\.(jpe?g|png|webp)$/i.test(file)) continue;
+    try {
+      const stat = fs.statSync(file);
+      if (!stat.isFile() || stat.size <= 0 || stat.size > VIDEO_POSTER_MAX_BYTES) continue;
+      if (!best || stat.size > best.size) best = { file, size: stat.size };
+    } catch {
+      // A candidate that cannot be inspected must not hide the rest.
+    }
+  }
+  if (!best) return null;
+  try {
+    const data = fs.readFileSync(best.file);
+    let mime = null;
+    if (data.length >= 3 && data[0] === 0xff && data[1] === 0xd8 && data[2] === 0xff) {
+      mime = "image/jpeg";
+    } else if (
+      data.length >= 8 &&
+      data.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))
+    ) {
+      mime = "image/png";
+    } else if (
+      data.length >= 12 &&
+      data.subarray(0, 4).toString("ascii") === "RIFF" &&
+      data.subarray(8, 12).toString("ascii") === "WEBP"
+    ) {
+      mime = "image/webp";
+    }
+    if (!mime) return null;
+    return { mime, dataUrl: `data:${mime};base64,${data.toString("base64")}` };
+  } catch {
+    return null;
+  }
+}
+
 function createWavBuffer(pcmData, sampleRate = 24000, channels = 1) {
   const header = Buffer.alloc(44);
   header.write("RIFF", 0);
@@ -579,9 +618,13 @@ async function mediaVideo(descriptor) {
   // checks; once every candidate failed, the renderer only needs to know that
   // no playable cached video exists.
   for (let attempt = 0; attempt < 2; attempt += 1) {
+    // A cached thumbnail is optional decoration; a missing or unreadable
+    // poster never blocks the playable video behind it.
+    const poster = videoPoster(options, hint);
     for (const file of videoCandidates(options, hint)) {
       try {
-        return videoCandidate(accountRoot, file);
+        const located = videoCandidate(accountRoot, file);
+        return poster ? { ...located, poster } : located;
       } catch {
         // Rejecting one candidate must not hide the ones the index lists after
         // it; the final failure below is the single "no cached video" verdict.
@@ -613,4 +656,5 @@ module.exports = {
   pickThumbnailCandidate,
   THUMBNAIL_MAX_BYTES,
   VIDEO_MAX_BYTES,
+  VIDEO_POSTER_MAX_BYTES,
 };

@@ -116,7 +116,10 @@ export const en = {
       readOnlyNote: "Read-only contact information",
       searchPlaceholder: "Search contacts",
       searchLabel: "Search contacts",
-      loading: "Loading contacts…",
+
+      resultsCapped: "Showing the first {{count}} contacts. Type a keyword to narrow the list.",
+
+            loading: "Loading contacts…",
       emptyTitle: "No contacts yet",
       emptyBody: "Contacts from the connected WeChat account will appear here.",
       emptySearchTitle: "No matching contacts",
@@ -167,6 +170,7 @@ export const en = {
       mediaImageAlt: "Image from {{sender}}",
       mediaVoiceLabel: "Voice message from {{sender}}",
       mediaVideoLabel: "Video from {{sender}}",
+      mediaVideoPlay: "Play video from {{sender}}",
       mediaRetry: "Retry",
     },
     assistant: {
@@ -3684,9 +3688,12 @@ importConfirm: "Imported extensions run inside the agent process with the same a
       model: "Analysis model",
       modelHint: "Defaults to the chat model.",
       modelMissing: "No analysis model is configured. Choose one here or set a default chat model.",
+      modelUnavailable: "This model is no longer available",
       autoCloseHours: "Auto-close after customer silence (hours)",
       stalledDays: "Mark as stalled after (days)",
       chooseModel: "Use default chat model",
+      catalogError: "The model list could not be loaded.",
+      catalogRetry: "Retry",
     },
     error: {
       title: "WeChat connection needs attention",

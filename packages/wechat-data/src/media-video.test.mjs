@@ -7,7 +7,7 @@ import { createRequire } from "node:module";
 
 const require = createRequire(import.meta.url);
 const REAL_MODULE = require.resolve("./real.cjs");
-const { videoCandidate, VIDEO_MAX_BYTES } = require("./real.cjs");
+const { videoCandidate, VIDEO_MAX_BYTES, VIDEO_POSTER_MAX_BYTES } = require("./real.cjs");
 
 // Synthetic 64-hex value only; no real account key.
 const KEY_A = "1".repeat(64);
@@ -252,4 +252,59 @@ test("a miss refreshes the index so a later cached video is visible", async (t) 
   fs.writeFileSync(late, "late-bytes");
   const descriptor = await real.mediaVideo({ content: MD5_D });
   assert.equal(descriptor.relativePath, `msg/video/2026-01/${MD5_D}.mp4`);
+});
+
+/** Synthetic JPEG magic bytes only; never a real thumbnail. */
+function jpegBytes(size = 32) {
+  const header = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46]);
+  const body = Buffer.alloc(Math.max(0, size - header.length), 0x20);
+  return Buffer.concat([header, body]);
+}
+
+function videoDescriptor(hint) {
+  return {
+    packedInfoBase64: Buffer.from(`${hint}.dat`).toString("base64"),
+    content: "",
+  };
+}
+
+test("a cached plain thumbnail beside the video becomes the poster", async (t) => {
+  const { accountRoot } = makeAccount(t);
+  fs.writeFileSync(
+    path.join(accountRoot, "msg", "attach", `${MD5_A}_thumb.jpg`),
+    jpegBytes(),
+  );
+  const real = freshReal();
+  connect(real, accountRoot);
+  const result = await real.mediaVideo(videoDescriptor(MD5_A));
+  assert.equal(result.kind, "video");
+  assert.match(result.relativePath, /\.mp4$/);
+  assert.equal(result.poster.mime, "image/jpeg");
+  assert.match(result.poster.dataUrl, /^data:image\/jpeg;base64,/);
+});
+
+test("without a thumbnail the descriptor carries no poster", async (t) => {
+  const { accountRoot } = makeAccount(t);
+  const real = freshReal();
+  connect(real, accountRoot);
+  const result = await real.mediaVideo(videoDescriptor(MD5_A));
+  assert.equal(result.kind, "video");
+  assert.equal(result.poster, undefined);
+});
+
+test("an oversized or unrecognizable thumbnail is ignored", async (t) => {
+  const { accountRoot } = makeAccount(t);
+  fs.writeFileSync(
+    path.join(accountRoot, "msg", "attach", `${MD5_A}_thumb.jpg`),
+    Buffer.alloc(VIDEO_POSTER_MAX_BYTES + 1, 0xff),
+  );
+  fs.writeFileSync(
+    path.join(accountRoot, "msg", "attach", `${MD5_A}_flat.jpg`),
+    Buffer.alloc(64, 0x20),
+  );
+  const real = freshReal();
+  connect(real, accountRoot);
+  const result = await real.mediaVideo(videoDescriptor(MD5_A));
+  assert.equal(result.kind, "video");
+  assert.equal(result.poster, undefined);
 });

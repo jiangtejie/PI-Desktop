@@ -352,7 +352,20 @@ export function ConversationsWorkbench({
   const settings = useAppStore((s) => s.settings);
   const engineEnabled =
     normalizeWechatIssueSettings(settings?.wechatIssues).enabled === true;
-  const issues = useWechatIssues({ connectionKey });
+  // The side panel's state lives here, not inside the panel: the assistant
+  // child must see the active mode to receive `open`. The memory key names the
+  // panel's own destination so it never collides with other remembered UI.
+  const sidePanelMemoryKey = `${connectionKey}:right-panel`;
+  const [sidePanelOpen, setSidePanelOpen] = useState(() =>
+    readAssistantPanelExpanded(sidePanelMemoryKey),
+  );
+  const [sideMode, setSideMode] = useState<SidePanelMode>("issues");
+  // Evidence rows are the bulk of each poll and only the open issues panel
+  // renders them, so a closed panel (or the assistant tab) polls badges only.
+  const issues = useWechatIssues({
+    connectionKey,
+    withEvidence: sidePanelOpen && sideMode === "issues",
+  });
   const issuesState = issues.state;
   // Watch rows arrive per session; an absent row means the conversation is not
   // watched, and the thread head's toggle flips that stored flag.
@@ -397,14 +410,6 @@ export function ConversationsWorkbench({
       createdAt: point.createdAt,
     });
   };
-  // The side panel's state lives here, not inside the panel: the assistant
-  // child must see the active mode to receive `open`. The memory key names the
-  // panel's own destination so it never collides with other remembered UI.
-  const sidePanelMemoryKey = `${connectionKey}:right-panel`;
-  const [sidePanelOpen, setSidePanelOpen] = useState(() =>
-    readAssistantPanelExpanded(sidePanelMemoryKey),
-  );
-  const [sideMode, setSideMode] = useState<SidePanelMode>("issues");
   const setPanelExpanded = (next: boolean) => {
     writeAssistantPanelExpanded(sidePanelMemoryKey, next);
     setSidePanelOpen(next);

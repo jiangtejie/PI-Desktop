@@ -515,6 +515,15 @@ renders as unknown: no preview falls back to the kind label, a message
 without `isSend` stays on the received side instead of guessing, and a
 missing sender identity falls back to the monogram.
 
+Later P1-B slices extend the same display-only rule. `messages.list` rows
+may also carry `card` (title/description for link and app messages), `file`
+(a type-6 transfer's name plus optional lower-case extension and declared
+byte size), and `videoDurationSec` (a video's declared playback length);
+`media.video` may carry `posterDataUrl`, a bounded base64 jpeg/png/webp
+thumbnail shown until playback starts. Every field is additive and
+best-effort: a missing or unusable value falls back to the previous
+rendering, and no filesystem path, key, or arbitrary URL crosses the channel.
+
 ## 8. Security and privacy
 
 - Read-only: no WeChat writes, no sending, no UI automation.
@@ -656,7 +665,7 @@ the trust boundary:
 
 | Method | Caller | Purpose |
 | --- | --- | --- |
-| `wechat.issues.list` | renderer, engine | Issues plus per-status counts for the derived account, optionally scoped to one session and a status whitelist; the list limit clamps to 1..500 |
+| `wechat.issues.list` | renderer, engine | Issues plus per-status counts for the derived account, optionally scoped to one session and a status whitelist; the list limit clamps to 1..500; `includeEvidence: false` returns the same rows with empty `evidence` arrays for badge-only polling |
 | `wechat.issues.watch.list` | renderer, engine | Watch rows with the stored watermark and last analysis stamps |
 | `wechat.issues.watch.set` | renderer | Watch or unwatch one conversation |
 | `wechat.issues.setStatus` | renderer, engine | Operator transitions through the renderer (`open`, `done`, `archived`); the engine supplies the settle-managed flags, `stalled`, and an engine-only `expectedStatus` precondition that makes a settle write a no-op when the stored status no longer matches |

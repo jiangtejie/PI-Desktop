@@ -20,6 +20,8 @@ export type WechatIssuesListQuery = {
   sessionId?: string;
   statuses?: WechatIssueStatus[];
   limit?: number;
+  /** Omit evidence rows for badge-only polling; the panel asks for them when open. */
+  includeEvidence?: boolean;
 };
 export type WechatIssuesListResult = { issues: WechatIssue[]; counts: WechatIssueCounts };
 export type WechatIssuesApi = {

@@ -12,6 +12,7 @@ enableStagedVendor();
 const path = require("node:path");
 const scope = require("./scope.cjs");
 const { normalizeKeyRing } = require("./key-ring.cjs");
+const { parseAppCard, parseFileCard, parseVideoDurationSec } = require("./app-message.cjs");
 
 const MAX_DATA_ROOT_LENGTH = 32 * 1024;
 const IMAGE_AES_KEY_LENGTH = 16;
@@ -300,56 +301,6 @@ function truncateText(value, max) {
   return text.length > max ? text.slice(0, max) : text;
 }
 
-const APP_CARD_TITLE_MAX = 200;
-const APP_CARD_DESCRIPTION_MAX = 1000;
-
-function decodeXmlEntities(text) {
-  return String(text ?? "")
-    .replace(/&lt;/g, "<")
-    .replace(/&gt;/g, ">")
-    .replace(/&quot;/g, '"')
-    .replace(/&#39;/g, "'")
-    .replace(/&apos;/g, "'")
-    .replace(/&nbsp;/g, " ")
-    .replace(/&#x([0-9a-fA-F]+);/g, (_, hex) => String.fromCodePoint(parseInt(hex, 16)))
-    .replace(/&#(\d+);/g, (_, code) => String.fromCodePoint(Number(code)))
-    .replace(/&amp;/g, "&");
-}
-
-/** One CDATA/entity-clean value from the appmsg fragment. */
-function readAppXmlValue(xml, tagName) {
-  const match = new RegExp(`<${tagName}>([\\s\\S]*?)</${tagName}>`, "i").exec(xml);
-  if (!match) return "";
-  return decodeXmlEntities(
-    match[1]
-      .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1")
-      .replace(/\]\]>/g, ""),
-  ).trim();
-}
-
-/**
- * One official-account/link app message as a card. The formatted text keeps a
- * one-line `[链接] title · description`, which is unreadable once the
- * description carries structured lines (a change log, a balance notice); the
- * raw appmsg XML still holds the title and body separately. Only link cards
- * (appmsg type 5/49) become cards; every other app message keeps its text.
- */
-function parseAppCard(rawContent) {
-  const raw = typeof rawContent === "string" ? rawContent : "";
-  if (!/<appmsg/i.test(raw)) return null;
-  const appmsg = /<appmsg[\s\S]*?<\/appmsg>/i.exec(raw)?.[0] ?? raw;
-  const type =
-    readAppXmlValue(appmsg, "type") ||
-    (/<appmsg[^>]*\stype\s*=\s*["']([^"']*)["']/i.exec(appmsg)?.[1] ?? "");
-  if (type !== "5" && type !== "49") return null;
-  const title = readAppXmlValue(appmsg, "title");
-  if (!title) return null;
-  const description = readAppXmlValue(appmsg, "des");
-  const card = { title: truncateText(title, APP_CARD_TITLE_MAX) };
-  if (description) card.description = truncateText(description, APP_CARD_DESCRIPTION_MAX);
-  return card;
-}
-
 /**
  * Serialize a tool payload under the 64 KiB text cap, shrinking the delivered
  * items first. `build(count, capped)` must grow monotonically with `count`; it
@@ -451,6 +402,14 @@ function createHandler({
     if (senderUsername) message.senderUsername = truncateText(senderUsername, TOOL_TITLE_MAX);
     const card = parseAppCard(row.rawContent);
     if (card) message.card = card;
+    if (message.kind === "file") {
+      const file = parseFileCard(row.rawContent);
+      if (file) message.file = file;
+    }
+    if (message.kind === "video") {
+      const durationSec = parseVideoDurationSec(row.rawContent);
+      if (durationSec !== undefined) message.videoDurationSec = durationSec;
+    }
     return message;
   }
 

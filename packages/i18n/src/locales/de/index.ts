@@ -118,7 +118,10 @@ export const de = {
       readOnlyNote: "Schreibgeschützte Kontaktinformationen",
       searchPlaceholder: "Kontakte suchen",
       searchLabel: "Kontakte suchen",
-      loading: "Kontakte werden geladen…",
+
+      resultsCapped: "Es werden nur die ersten {{count}} Kontakte angezeigt. Gib ein Stichwort ein, um die Liste einzugrenzen.",
+
+            loading: "Kontakte werden geladen…",
       emptyTitle: "Noch keine Kontakte",
       emptyBody: "Kontakte aus dem verbundenen WeChat-Konto erscheinen hier.",
       emptySearchTitle: "Keine passenden Kontakte",
@@ -169,6 +172,7 @@ export const de = {
       mediaImageAlt: "Bild von {{sender}}",
       mediaVoiceLabel: "Sprachnachricht von {{sender}}",
       mediaVideoLabel: "Video von {{sender}}",
+      mediaVideoPlay: "Video von {{sender}} abspielen",
       mediaRetry: "Erneut versuchen",
     },
     assistant: {
@@ -3535,9 +3539,12 @@ sklm: {
       model: "Analysemodell",
       modelHint: "Verwendet standardmäßig das Chat-Modell.",
       modelMissing: "Kein Analysemodell konfiguriert. Wählen Sie hier eines oder legen Sie ein Standard-Chatmodell fest.",
+      modelUnavailable: "Dieses Modell ist nicht mehr verfügbar",
       autoCloseHours: "Nach Kundenstille automatisch abschließen (Stunden)",
       stalledDays: "Als stockend markieren nach (Tagen)",
       chooseModel: "Standard-Chat-Modell verwenden",
+      catalogError: "Die Modellliste konnte nicht geladen werden.",
+      catalogRetry: "Erneut versuchen",
     },
     error: {
       title: "WeChat-Verbindung erfordert Aufmerksamkeit",

@@ -118,7 +118,10 @@ export const ko = {
       readOnlyNote: "읽기 전용 연락처 정보",
       searchPlaceholder: "연락처 검색",
       searchLabel: "연락처 검색",
-      loading: "연락처를 불러오는 중…",
+
+      resultsCapped: "처음 {{count}}명의 연락처만 표시됩니다. 검색어로 범위를 좁힐 수 있습니다.",
+
+            loading: "연락처를 불러오는 중…",
       emptyTitle: "아직 연락처가 없습니다",
       emptyBody: "연결된 WeChat 계정의 연락처가 여기에 표시됩니다.",
       emptySearchTitle: "일치하는 연락처가 없습니다",
@@ -169,6 +172,7 @@ export const ko = {
       mediaImageAlt: "{{sender}}의 이미지",
       mediaVoiceLabel: "{{sender}}의 음성 메시지",
       mediaVideoLabel: "{{sender}}의 동영상",
+      mediaVideoPlay: "{{sender}}님의 동영상 재생",
       mediaRetry: "다시 시도",
     },
     assistant: {
@@ -3569,9 +3573,12 @@ importConfirm: "가져온 확장은 에이전트 프로세스 안에서 에이�
       model: "분석 모델",
       modelHint: "기본 채팅 모델을 사용합니다.",
       modelMissing: "분석 모델이 설정되지 않았습니다. 여기에서 선택하거나 기본 채팅 모델을 설정하세요.",
+      modelUnavailable: "이 모델은 더 이상 사용할 수 없습니다",
       autoCloseHours: "고객 응답이 없으면 자동 종료 (시간)",
       stalledDays: "정체로 표시 (일)",
       chooseModel: "기본 채팅 모델 사용",
+      catalogError: "모델 목록을 불러오지 못했습니다.",
+      catalogRetry: "다시 시도",
     },
     error: {
       title: "WeChat 연결을 확인해야 합니다",

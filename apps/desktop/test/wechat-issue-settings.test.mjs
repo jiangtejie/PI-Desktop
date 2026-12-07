@@ -229,3 +229,39 @@ test("every shipped catalog carries the block and points at the same title", () 
     );
   }
 });
+
+test("a stored binding outside the catalog renders as a readable option", async () => {
+  await withSection(({ renderSection }) => {
+    const html = renderSection({
+      settings: {
+        wechatIssues: { enabled: true, providerId: "openai", modelId: "gone-model" },
+      },
+    });
+    assert.match(html, /This model is no longer available/);
+    assert.doesNotMatch(
+      html,
+      /openai:gone-model/,
+      "the raw provider:model pair never reaches the trigger",
+    );
+  });
+});
+
+test("a failed catalog read states the failure and offers Retry", async () => {
+  await withSection(({ renderSection }) => {
+    const html = renderSection({ catalogError: true, onRetryCatalog: () => undefined });
+    assert.match(html, /The model list could not be loaded\./);
+    assert.match(html, />Retry</);
+  });
+});
+
+test("the settings page retries the provider catalog and forwards its state", async () => {
+  const source = await readFile(
+    new URL("../src/features/wechat/WechatSettingsPage.tsx", import.meta.url),
+    "utf8",
+  );
+  assert.match(source, /setCatalogAttempt\(\(attempt\) => attempt \+ 1\)/);
+  assert.match(source, /\[catalogAttempt\]/, "the read reruns on every retry");
+  assert.match(source, /catalogError=\{catalogError\}/);
+  assert.match(source, /onRetryCatalog=\{retryCatalog\}/);
+});
+

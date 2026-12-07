@@ -22,12 +22,17 @@ import type { WechatContactSummary, WechatKeyCoverage } from "@pi-desktop/shared
 import { readWechatErrorCode } from "../wechat-api";
 import type { WechatDataApi } from "../wechat-data-api";
 
+/** Service-side contact page cap; a full page means the list may be clipped. */
+export const CONTACT_PAGE_LIMIT = 500;
+
 export type ContactsState = {
   contacts: WechatContactSummary[];
   loading: boolean;
   errorCode: string | null;
   coverage: WechatKeyCoverage | null;
   query: string;
+  /** The last answer filled the service page cap, so later rows are hidden. */
+  capped: boolean;
 };
 
 export type ContactsController = {
@@ -45,6 +50,7 @@ export function createContactsController(api: WechatDataApi): ContactsController
     errorCode: null,
     coverage: null,
     query: "",
+    capped: false,
   };
   let generation = 0;
   let disposed = false;
@@ -73,12 +79,13 @@ export function createContactsController(api: WechatDataApi): ContactsController
         });
         return;
       }
-      const page = await api.contacts({ query, limit: 500 });
+      const page = await api.contacts({ query, limit: CONTACT_PAGE_LIMIT });
       if (disposed || token !== generation) return;
       publish({
         contacts: page.contacts,
         coverage: page.coverage ?? null,
         loading: false,
+        capped: page.contacts.length >= CONTACT_PAGE_LIMIT,
       });
     } catch (error) {
       if (disposed || token !== generation) return;

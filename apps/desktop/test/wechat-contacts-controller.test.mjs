@@ -71,6 +71,7 @@ test("the initial snapshot is an idle empty view", () => {
     errorCode: null,
     coverage: null,
     query: "",
+    capped: false,
   });
 });
 
@@ -98,6 +99,30 @@ test("load connects, then reads the bounded contact page", async () => {
   assert.equal(state.errorCode, null);
   assert.deepEqual(state.coverage, COVERAGE);
   assert.equal(state.query, "");
+});
+
+test("a full contact page marks the view as capped; a partial page clears it", async () => {
+  const fullPage = {
+    contacts: Array.from({ length: 500 }, (_, index) => ({
+      id: `wxid_${index}`,
+      username: `wxid_${index}`,
+      displayName: `Contact ${index}`,
+    })),
+    coverage: COVERAGE,
+    nextCursor: null,
+  };
+  let page = fullPage;
+  const controller = createContactsController({
+    ensureConnected: async () => CONNECTED,
+    contacts: async () => page,
+  });
+  await controller.load("");
+  assert.equal(controller.getState().capped, true);
+  assert.equal(controller.getState().contacts.length, 500);
+
+  page = PAGE_A;
+  await controller.load("");
+  assert.equal(controller.getState().capped, false);
 });
 
 test("a non-connected status keeps its stable code and never reads contacts", async () => {

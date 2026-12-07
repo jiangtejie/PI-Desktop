@@ -1,5 +1,6 @@
 import { useTranslation } from "react-i18next";
 import type { WechatMessageKind, WechatMessageSummary } from "@pi-desktop/shared";
+import { WechatFileCard } from "./WechatFileCard";
 import { WechatMedia } from "./WechatMedia";
 import { WechatVideo } from "./WechatVideo";
 import { ConversationAvatar } from "./conversation-avatar";
@@ -18,8 +19,9 @@ import { wechatClockLabel } from "./wechat-time";
  * read and paint the loading, ready (image preview, voice player, or cached
  * video player), or failed frame. A parsed official-account/link card renders
  * as a title-over-body card instead of the flattened text, so a notice keeps
- * its own line structure. The same kinds without an id keep the
- * pending placeholder, and file rows stay placeholders until a later phase.
+ * its own line structure. A file transfer with parsed appmsg metadata renders
+ * a file card; the same media kinds without an id keep the pending
+ * placeholder, and a file row without metadata falls back to it too.
  * The row itself never reads a payload and never injects HTML: an image/voice
  * source is only ever the service's bounded data URL on the boundary's
  * element, a video source is only the host-minted `pi-wechat-media` token URL,
@@ -106,6 +108,8 @@ export function WechatMessage({
           </p>
         )}
       </>
+    ) : message.kind === "file" && message.file ? (
+      <WechatFileCard file={message.file} />
     ) : MEDIA_KINDS.has(message.kind) ? (
       <>
         {hasText ? <p className="wechat-message-text">{message.text}</p> : null}

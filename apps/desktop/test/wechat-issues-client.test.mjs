@@ -30,6 +30,21 @@ test("the hook polls with cleanup", async () => {
   assert.match(hook, /clearInterval\(handle\)/);
 });
 
+test("the hook asks for evidence only while the panel needs it", async () => {
+  const hook = await readFile(new URL("../src/features/wechat/issues/use-wechat-issues.ts", import.meta.url), "utf8");
+  assert.match(
+    hook,
+    /api\.list\(\{ includeEvidence: withEvidenceRef\.current \}\)/,
+    "every poll carries the live mode without restarting the interval",
+  );
+  assert.match(
+    hook,
+    /if \(withEvidence && alive\.current\) void refresh\(\);/,
+    "opening the panel swaps a lean poll for the full rows immediately",
+  );
+  assert.match(hook, /withEvidence = true/, "the default keeps the full payload");
+});
+
 test("the hook records the first successful refresh", async () => {
   const hook = await readFile(new URL("../src/features/wechat/issues/use-wechat-issues.ts", import.meta.url), "utf8");
   assert.match(hook, /loadedOnce: false/, "a fresh snapshot has not loaded once yet");
