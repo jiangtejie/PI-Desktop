@@ -837,3 +837,18 @@ Do not reuse:
   the manual picker as the only action and never fails the page. No
   renderer-supplied path is accepted. New copy is present in all nine
   locales.
+- 2026-12-07: Built-in image-key derivation. After `keys.acquire`
+  verifies database keys, the flow now asks the service for
+  `keys.deriveImage`: the service reads the account's uin candidates
+  from `%APPDATA%/Tencent/xwechat/*/kvcomm` file names, derives
+  `md5(uin + wxid)[0:16]` (ASCII hex used directly as the AES-128 key),
+  and verifies the candidate against a cached V2 `_t.dat` template
+  (decrypting its first AES block to an image magic; the XOR key comes
+  from the template pool's last-two-byte vote). It is read-only and
+  process-free — no memory scan, hook, DLL, or network — so image keys
+  no longer require a manual import or the external helper on accounts
+  with cached templates and kvcomm history. Only a verified pair is
+  staged; a failed derivation keeps verified database keys and falls
+  back to the optional `PI_WECHAT_WDECODE_CLI` helper, then the manual
+  import. The key never enters logs, tool output, or the renderer.
+

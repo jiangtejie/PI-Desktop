@@ -194,6 +194,28 @@ Host config is stored in `kv('wechat', 'connection')`:
   decryption failure is treated as missing and returns
   `WECHAT_SECRET_UNAVAILABLE`.
 
+### 4.3.1 Image-key derivation (offline)
+
+`keys.deriveImage` is idle-safe: it needs no connection and no running
+WeChat process. The service reads only local files:
+
+- uin candidates come from kvcomm cache file names under
+  `%APPDATA%/Tencent/xwechat/<component>/kvcomm` (decimal runs in the
+  names; wrong numbers simply fail verification);
+- the XOR key comes from cached `_t.dat` templates (last-two-byte vote:
+  `x ^ 0xff === y ^ 0xd9`);
+- the AES key is derived as `md5(uin + wxid)[0:16]`, whose ASCII hex
+  characters are used directly as the AES-128 key, and is verified by
+  decrypting a V2 template's first AES block `[0x0f, 0x1f)` to an image
+  magic.
+
+Only a fully verified pair is returned to Main for staging; failures
+return `{ imageKeys: null, templateCount, reason }` and keep verified
+database keys. The key is never logged, never returned to the
+renderer, and never written to disk outside host secrets. The optional
+`PI_WECHAT_WDECODE_CLI` helper remains a fallback when a uin cannot be
+found.
+
 ### 4.4 Candidate and live service lifecycle
 
 - Main forks a candidate `utilityProcess` from
@@ -259,6 +281,9 @@ Main to the data service:
   `tools.list_contacts`, `tools.search_messages`
 - retained UI/test methods: `sessions.list`, `messages.list`,
   `media.get`, `keys.status`, `scope.status`
+- key discovery: `keys.acquire` (database keys from the Config.Cipher
+  memory scan) and `keys.deriveImage` (offline DAT image-key
+  derivation; see §4.4)
 - `messages.since` (Main only, issue engine; see §12.1)
 
 The product path removes `files.read` and the plugin-tool probe. The

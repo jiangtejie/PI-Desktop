@@ -121,3 +121,8 @@ export function wechatMediaVideo(params?: unknown): Promise<unknown> {
 export function wechatKeysAcquire(params?: unknown): Promise<unknown> {
   return wechatServiceSupervisor.callOneShot("keys.acquire", params);
 }
+
+/** Offline DAT image-key derivation; no running WeChat process is needed. */
+export function wechatImageKeysDerive(params?: unknown): Promise<unknown> {
+  return wechatServiceSupervisor.callOneShot("keys.deriveImage", params);
+}

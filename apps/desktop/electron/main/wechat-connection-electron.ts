@@ -10,7 +10,8 @@ import {
   wechatOpenDialogOptions,
   type WechatConnectionController,
 } from "./wechat-connection";
-import { wechatKeysAcquire, wechatServiceSupervisor } from "./wechat-service";
+import { wechatImageKeysDerive, wechatKeysAcquire, wechatServiceSupervisor } from "./wechat-service";
+import { readDerivedImageKeys } from "./wechat-connection-contract";
 import { discoverWechatRoots } from "./wechat-data-roots";
 import { readWdecodeImageKeys } from "./wechat-wdecode-helper";
 
@@ -63,7 +64,20 @@ export function createElectronWechatConnectionController(deps: {
     },
     listRoots: () => discoverWechatRoots(app.getPath("documents")),
     acquireKeys: (params) => wechatKeysAcquire(params),
-    acquireImageKeys: ({ accountDir }) => readWdecodeImageKeys(accountDir),
+    // Built-in offline derivation first (kvcomm file names + template
+    // verification); the optional local helper stays as a fallback for
+    // accounts whose uin cannot be found.
+    acquireImageKeys: async ({ accountDir }) => {
+      try {
+        const derived = readDerivedImageKeys(
+          await wechatImageKeysDerive({ accountDir }),
+        );
+        if (derived) return derived;
+      } catch {
+        // A failed derivation must not discard verified database keys.
+      }
+      return readWdecodeImageKeys(accountDir);
+    },
     readFile: async (path, maxBytes) => {
       const info = await stat(path);
       if (info.size > maxBytes) {

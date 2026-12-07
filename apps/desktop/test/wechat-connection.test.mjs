@@ -1598,3 +1598,40 @@ test("maps a key-provider failure to a stable code", async () => {
   await harness.controller.chooseRoot();
   await assert.rejects(harness.controller.acquireKeys(), hasCode("KEY_PROVIDER_TIMEOUT"));
 });
+
+test("the derived image-key envelope accepts only a verified pair", () => {
+  const read = wechatContract.readDerivedImageKeys;
+  assert.deepEqual(read({ imageKeys: { xorKey: 136, aesKey: "0123456789abcdef" } }), {
+    xorKey: 136,
+    aesKey: "0123456789abcdef",
+  });
+  for (const bad of [
+    {},
+    { imageKeys: null },
+    { imageKeys: { xorKey: 256, aesKey: "0123456789abcdef" } },
+    { imageKeys: { xorKey: -1, aesKey: "0123456789abcdef" } },
+    { imageKeys: { xorKey: 1.5, aesKey: "0123456789abcdef" } },
+    { imageKeys: { xorKey: 1, aesKey: "0123456789abcde" } },
+    { imageKeys: { xorKey: 1, aesKey: "0123456789abcdeg" } },
+    { imageKeys: { xorKey: 1, aesKey: 7 } },
+  ]) {
+    assert.equal(read(bad), null, JSON.stringify(bad));
+  }
+});
+
+test("image acquisition prefers the built-in derivation and keeps the helper fallback", async () => {
+  const source = await fs.promises.readFile(
+    new URL("../electron/main/wechat-connection-electron.ts", import.meta.url),
+    "utf8",
+  );
+  assert.match(source, /wechatImageKeysDerive\(\{ accountDir \}\)/);
+  assert.match(source, /readDerivedImageKeys\(/);
+  assert.match(source, /return readWdecodeImageKeys\(accountDir\);/);
+  const deriveIndex = source.indexOf("wechatImageKeysDerive");
+  const helperIndex = source.indexOf("readWdecodeImageKeys(accountDir)");
+  assert.ok(
+    deriveIndex >= 0 && helperIndex > deriveIndex,
+    "the built-in derivation runs before the optional local helper",
+  );
+});
+

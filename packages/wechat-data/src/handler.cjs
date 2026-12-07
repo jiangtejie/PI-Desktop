@@ -13,6 +13,7 @@ const path = require("node:path");
 const scope = require("./scope.cjs");
 const { normalizeKeyRing } = require("./key-ring.cjs");
 const { parseAppCard, parseFileCard, parseVideoDurationSec } = require("./app-message.cjs");
+const { deriveImageKeys } = require("./image-key-derive.cjs");
 
 const MAX_DATA_ROOT_LENGTH = 32 * 1024;
 const IMAGE_AES_KEY_LENGTH = 16;
@@ -328,6 +329,7 @@ function boundToolText(build, itemCount) {
 function createHandler({
   realFactory = () => require("./real.cjs"),
   keyAcquirer = (options) => require("./key-provider-acquire.cjs").acquireKeyRing(options),
+  imageKeyDeriver = (params) => deriveImageKeys(params),
 } = {}) {
   let real = null;
   let fixture = false;
@@ -1164,6 +1166,25 @@ function createHandler({
     return fail("WECHAT_MEDIA_UNSUPPORTED", "media type is not supported");
   }
 
+  /**
+   * Offline DAT image-key derivation for one account folder. Read-only and
+   * process-free; a failure is a stable code, and the key never enters a log
+   * or the renderer.
+   */
+  function deriveImage(params) {
+    const accountDir =
+      typeof params.accountDir === "string" ? params.accountDir.trim() : "";
+    if (!accountDir) return fail("INVALID_ARGUMENT", "accountDir required");
+    let result;
+    try {
+      result = imageKeyDeriver({ accountDir });
+    } catch (error) {
+      const code = error?.code === "INVALID_ARGUMENT" ? "INVALID_ARGUMENT" : "IMAGE_KEY_DERIVE_FAILED";
+      return fail(code, "image keys could not be derived");
+    }
+    return { ok: true, data: result };
+  }
+
   async function acquireKeys(params) {
     if (typeof params.accountDir !== "string" || params.accountDir.trim().length === 0) {
       return fail("INVALID_ARGUMENT", "accountDir required");
@@ -1189,6 +1210,7 @@ function createHandler({
     const params = request?.params ?? {};
 
     if (method === "keys.acquire") return acquireKeys(params);
+    if (method === "keys.deriveImage") return deriveImage(params);
     if (method === "connection.connect") return connect(params);
     if (method === "connection.disconnect") {
       reset();

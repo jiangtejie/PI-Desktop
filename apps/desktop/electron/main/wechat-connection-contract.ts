@@ -218,6 +218,29 @@ export type WechatKeyAcquisition = {
 };
 
 /** Validate the untrusted keys.acquire envelope; key values stay Main-only. */
+/**
+ * The service's offline derivation envelope: `{ imageKeys: {xorKey, aesKey} | null }`.
+ * Only a fully verified pair (single XOR byte, 16 ASCII hex key characters)
+ * crosses; anything else is treated as "not derivable".
+ */
+export function readDerivedImageKeys(value: unknown): WechatImageKeys | null {
+  if (!isRecord(value) || !isRecord(value.imageKeys)) return null;
+  const xorKey = value.imageKeys.xorKey;
+  const aesKey = value.imageKeys.aesKey;
+  if (
+    typeof xorKey !== "number" ||
+    !Number.isInteger(xorKey) ||
+    xorKey < 0 ||
+    xorKey > 255
+  ) {
+    return null;
+  }
+  if (typeof aesKey !== "string" || aesKey.length !== 16 || !/^[0-9a-f]+$/i.test(aesKey)) {
+    return null;
+  }
+  return { xorKey, aesKey };
+}
+
 export function readKeyAcquisition(value: unknown): WechatKeyAcquisition | null {
   if (!isRecord(value)) return null;
   const keyRing = normalizeKeyRingDocument(value.keyRing);

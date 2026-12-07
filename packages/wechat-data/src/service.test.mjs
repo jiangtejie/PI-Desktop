@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createRequire } from "node:module";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import crypto from "node:crypto";
 import { createHandler } from "./handler.cjs";
 
 const require = createRequire(import.meta.url);
@@ -1799,6 +1803,110 @@ test("returns a stable keys.acquire error without leaking key material", async (
   assert.equal(result.ok, false);
   assert.equal(result.error.code, "KEY_PROVIDER_ACQUIRE_FAILED");
   assert.equal(JSON.stringify(result).includes("a".repeat(64)), false);
+});
+
+test("routes keys.deriveImage through the injected deriver while idle", async () => {
+  const calls = [];
+  const handler = createHandler({
+    imageKeyDeriver: (params) => {
+      calls.push(params);
+      return {
+        imageKeys: { xorKey: 1, aesKey: "0123456789abcdef" },
+        templateCount: 2,
+        reason: "derived",
+      };
+    },
+  });
+  const result = await handler.handle({
+    method: "keys.deriveImage",
+    params: { accountDir: "C:ccount" },
+  });
+  assert.equal(result.ok, true, JSON.stringify(result));
+  assert.deepEqual(result.data.imageKeys, {
+    xorKey: 1,
+    aesKey: "0123456789abcdef",
+  });
+  assert.equal(calls[0].accountDir, "C:ccount");
+
+  const missing = await handler.handle({
+    method: "keys.deriveImage",
+    params: {},
+  });
+  assert.equal(missing.ok, false);
+  assert.equal(missing.error.code, "INVALID_ARGUMENT");
+});
+
+test("returns a stable keys.deriveImage error without leaking key material", async () => {
+  const handler = createHandler({
+    imageKeyDeriver: () => {
+      throw new Error("derive failed");
+    },
+  });
+  const result = await handler.handle({
+    method: "keys.deriveImage",
+    params: { accountDir: "C:ccount" },
+  });
+  assert.equal(result.ok, false);
+  assert.equal(result.error.code, "IMAGE_KEY_DERIVE_FAILED");
+  assert.equal(JSON.stringify(result).includes("derive failed"), false);
+});
+
+test("keys.deriveImage derives from kvcomm file names on the default path", async (t) => {
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), "wechat-imgkey-svc-"));
+  const previousAppData = process.env.APPDATA;
+  t.after(() => {
+    if (previousAppData === undefined) delete process.env.APPDATA;
+    else process.env.APPDATA = previousAppData;
+    fs.rmSync(base, { recursive: true, force: true });
+  });
+  process.env.APPDATA = base;
+
+  const uin = "123456789";
+  const wxid = "wxid_synth";
+  const aesHex = crypto
+    .createHash("md5")
+    .update(`${uin}${wxid}`)
+    .digest("hex")
+    .slice(0, 16);
+  const magic = Buffer.alloc(16);
+  magic.set([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46]);
+  const cipher = crypto.createCipheriv(
+    "aes-128-ecb",
+    Buffer.from(aesHex, "ascii"),
+    null,
+  );
+  cipher.setAutoPadding(false);
+  const aesBlock = Buffer.concat([cipher.update(magic), cipher.final()]);
+  const header = Buffer.alloc(15);
+  header.set([0x07, 0x08, 0x56, 0x32, 0x08, 0x07], 0);
+  header.writeUInt32LE(16, 6);
+  header[14] = 1;
+  const xorKey = 0x88;
+  const template = Buffer.concat([
+    header,
+    aesBlock,
+    Buffer.from([xorKey ^ 0xff, xorKey ^ 0xd9]),
+  ]);
+
+  const accountDir = path.join(base, "wxid_synth_ab12");
+  const imgDir = path.join(accountDir, "msg", "attach", "x", "Img");
+  fs.mkdirSync(imgDir, { recursive: true });
+  fs.writeFileSync(path.join(imgDir, "abc_t.dat"), template);
+  const kvDir = path.join(base, "Tencent", "xwechat", "net", "kvcomm");
+  fs.mkdirSync(kvDir, { recursive: true });
+  fs.writeFileSync(
+    path.join(kvDir, `1_${uin}_1_1799999999_1_3600_input.statistic`),
+    "",
+  );
+
+  const handler = createHandler();
+  const result = await handler.handle({
+    method: "keys.deriveImage",
+    params: { accountDir },
+  });
+  assert.equal(result.ok, true, JSON.stringify(result));
+  assert.deepEqual(result.data.imageKeys, { xorKey, aesKey: aesHex });
+  assert.equal(result.data.reason, "derived");
 });
 
 function contactPreflight(overrides = {}) {
