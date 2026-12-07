@@ -784,3 +784,35 @@ Do not reuse:
   and four-slot queue, and falls back to the monogram for missing
   identities, rows, or unsupported images. No remote avatar URL, path,
   or messaging action ships.
+- 2026-12-07: File cards and video posters. `messages.list` rows gain
+  optional display-only `file` (name, lower-case extension, declared
+  size for appmsg type 6) and `videoDurationSec` (the video message's
+  declared `playlength`); the thread renders a file card with an
+  extension tile, name, and locale-aware size instead of the flattened
+  text, and a video row shows its duration on the poster. The appmsg
+  XML helpers and both card parsers moved to a pure module tested
+  without a database or account. `media.video` may now carry a
+  `posterDataUrl`: a cached plain jpeg/png/webp thumbnail beside the
+  video, at most 256 KiB, returned as a data URL and re-bounded in Main
+  (shape and length) before it reaches the typed result. A missing or
+  unreadable poster never blocks playback; the row falls back to the
+  plain player, and a failed poster image swaps to the player too.
+- 2026-12-07: Customers page limit notice. A contact page that fills the
+  service's 500-row cap now states the limit above the retained rows
+  (same add-on-doubt rule as the conversation list); the rows, query,
+  and failure behavior are unchanged.
+- 2026-12-07: Smart-issue model setup feedback. A failed provider
+  catalog read keeps a visible message with its own Retry in the model
+  row instead of silently offering only the default option, and a
+  stored binding outside the catalog renders as an unavailable-model
+  option instead of a bare `providerId:modelId`. The stored binding is
+  never rewritten by rendering; the user picks another option or clears
+  it.
+- 2026-12-07: Smart-issue polling payload. The issue hook now polls badge
+  data only while the issues panel is closed or the assistant tab is
+  active (`wechat.issues.list` with `includeEvidence: false`, returning
+  empty evidence arrays), and swaps to the full rows immediately when
+  the issues tab opens. Counts, badges, and watch rows stay current at
+  the same cadence; the panel renders no evidence list for an
+  evidence-free poll instead of an empty one.
+
