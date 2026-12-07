@@ -10,7 +10,7 @@ import test from "node:test";
 import { createRequire } from "node:module";
 
 const require = createRequire(import.meta.url);
-const { parseAppCard, parseFileCard, readAppXmlValue } = require("./app-message.cjs");
+const { parseAppCard, parseFileCard, parseVideoDurationSec, readAppXmlValue } = require("./app-message.cjs");
 
 test("a file transfer yields its name, lower-case extension, and size", () => {
   const xml =
@@ -69,4 +69,19 @@ test("the value reader strips CDATA and decodes entities", () => {
   const xml = "<appmsg><title><![CDATA[A &amp; B]]></title></appmsg>";
   assert.equal(readAppXmlValue(xml, "title"), "A & B");
   assert.equal(readAppXmlValue(xml, "missing"), "");
+});
+
+test("a video message yields its declared playback length", () => {
+  const xml =
+    '<msg><videomsg aeskey="00" md5="abc" length="75" playlength="75" /></msg>';
+  assert.equal(parseVideoDurationSec(xml), 75);
+  assert.equal(parseVideoDurationSec('<msg><videomsg playlength="4"/></msg>'), 4);
+});
+
+test("a missing or absurd playback length stays absent", () => {
+  assert.equal(parseVideoDurationSec("<msg><videomsg md5=\"abc\" /></msg>"), undefined);
+  assert.equal(parseVideoDurationSec('<msg><videomsg playlength="0"/></msg>'), undefined);
+  assert.equal(parseVideoDurationSec('<msg><videomsg playlength="999999"/></msg>'), undefined);
+  assert.equal(parseVideoDurationSec('<msg><videomsg playlength="abc"/></msg>'), undefined);
+  assert.equal(parseVideoDurationSec("plain text"), undefined);
 });

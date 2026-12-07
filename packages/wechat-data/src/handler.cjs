@@ -12,7 +12,7 @@ enableStagedVendor();
 const path = require("node:path");
 const scope = require("./scope.cjs");
 const { normalizeKeyRing } = require("./key-ring.cjs");
-const { parseAppCard, parseFileCard } = require("./app-message.cjs");
+const { parseAppCard, parseFileCard, parseVideoDurationSec } = require("./app-message.cjs");
 
 const MAX_DATA_ROOT_LENGTH = 32 * 1024;
 const IMAGE_AES_KEY_LENGTH = 16;
@@ -405,6 +405,10 @@ function createHandler({
     if (message.kind === "file") {
       const file = parseFileCard(row.rawContent);
       if (file) message.file = file;
+    }
+    if (message.kind === "video") {
+      const durationSec = parseVideoDurationSec(row.rawContent);
+      if (durationSec !== undefined) message.videoDurationSec = durationSec;
     }
     return message;
   }

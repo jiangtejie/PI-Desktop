@@ -1052,6 +1052,38 @@ test("messages.list turns link app messages into cards, not flattened text", asy
   assert.equal(text.file, undefined, "plain text rows never carry a file");
 });
 
+test("a video row carries its declared playback length", async () => {
+  const rows = [
+    {
+      localId: 1,
+      serverId: "1",
+      sender: "peer",
+      localType: 43,
+      content: "",
+      rawContent: '<msg><videomsg md5="abc" length="75" playlength="75" /></msg>',
+      createTime: 1_796_000_000,
+    },
+    {
+      localId: 2,
+      serverId: "2",
+      sender: "peer",
+      localType: 43,
+      content: "",
+      rawContent: '<msg><videomsg md5="def" /></msg>',
+      createTime: 1_796_000_001,
+    },
+  ];
+  const { handler } = await connectedMessagesHandler({ rows });
+  const page = await handler.handle({
+    method: "messages.list",
+    params: { sessionId: "session-1" },
+  });
+  assert.equal(page.ok, true, JSON.stringify(page));
+  const [timed, untimed] = page.data.messages;
+  assert.equal(timed.videoDurationSec, 75);
+  assert.equal(untimed.videoDurationSec, undefined);
+});
+
 test("messages.list focus reads a window around the fixture anchor", async () => {
   const handler = createHandler();
   await handler.handle({ method: "connection.connect", params: { fixture: true } });

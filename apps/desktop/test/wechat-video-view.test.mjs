@@ -68,8 +68,12 @@ async function withViewModules(run) {
     optimizeDeps: { noDiscovery: true, include: [] },
   });
   try {
-    const { WechatVideoView, isRenderableVideoResult } = await server.ssrLoadModule(
-      "/src/features/wechat/conversations/WechatVideo.tsx",
+    const { WechatVideoView, isRenderableVideoResult, isRenderableVideoPoster } =
+      await server.ssrLoadModule(
+        "/src/features/wechat/conversations/WechatVideo.tsx",
+      );
+    const { formatMediaDuration } = await server.ssrLoadModule(
+      "/src/features/wechat/conversations/media-duration.ts",
     );
     const i18n = createInstance();
     await i18n.init({
@@ -85,12 +89,17 @@ async function withViewModules(run) {
           createElement(WechatVideoView, {
             onRetry: () => undefined,
             playbackFailed: false,
+            durationSec: undefined,
+            playing: false,
+            onPlay: () => undefined,
+            posterFailed: false,
+            onPosterError: () => undefined,
             onPlaybackError: () => undefined,
             ...props,
           }),
         ),
       );
-    return await run({ render, isRenderableVideoResult });
+    return await run({ render, isRenderableVideoResult, isRenderableVideoPoster, formatMediaDuration });
   } finally {
     await server.close();
   }
@@ -291,12 +300,100 @@ test("the video row turns a player error into Retry and clears it when the sourc
   );
   assert.match(
     source,
-    /useEffect\(\(\) => \{\s*setPlaybackFailed\(false\);\s*\}, \[resultUrl\]\)/,
-    "a changed source clears the stale playback failure",
+    /useEffect\(\(\) => \{\s*setPlaybackFailed\(false\);\s*setPlaying\(false\);\s*setPosterFailed\(false\);\s*\}, \[resultUrl\]\)/,
+    "a changed source clears the stale playback failure, poster tap, and poster error",
   );
   assert.match(
     source,
     /setPlaybackFailed\(false\);\s*retry\(\);/,
     "Retry clears the failure before the read re-mints the token",
   );
+});
+
+test("the duration label is a clock and rejects unusable values", async () => {
+  await withViewModules(({ formatMediaDuration }) => {
+    assert.equal(formatMediaDuration(undefined), null);
+    assert.equal(formatMediaDuration(0), null);
+    assert.equal(formatMediaDuration(-3), null);
+    assert.equal(formatMediaDuration(Number.NaN), null);
+    assert.equal(formatMediaDuration(5), "0:05");
+    assert.equal(formatMediaDuration(75), "1:15");
+    assert.equal(formatMediaDuration(3599), "59:59");
+    assert.equal(formatMediaDuration(3600), "1:00:00");
+    assert.equal(formatMediaDuration(3661), "1:01:01");
+  });
+});
+
+test("the poster gate accepts only bounded image data URLs", async () => {
+  await withViewModules(({ isRenderableVideoPoster }) => {
+    assert.equal(
+      isRenderableVideoPoster("data:image/jpeg;base64,/9j/4AAQSkZJRg=="),
+      true,
+    );
+    assert.equal(isRenderableVideoPoster("data:image/png;base64,iVBORw0KGgo="), true);
+    assert.equal(isRenderableVideoPoster("https://example.test/x.jpg"), false);
+    assert.equal(isRenderableVideoPoster("data:image/svg+xml;base64,PHN2Zz4="), false);
+    assert.equal(isRenderableVideoPoster(`data:image/jpeg;base64,${"A".repeat(700_001)}`), false);
+    assert.equal(isRenderableVideoPoster(undefined), false);
+  });
+});
+
+test("a ready video with a cached thumbnail shows a poster frame and duration", async () => {
+  await withViewModules(({ render }) => {
+    const html = render({
+      sender: SENDER,
+      state: readyWith({ posterDataUrl: "data:image/jpeg;base64,/9j/4AAQSkZJRg==" }),
+      durationSec: 75,
+    });
+    assert.match(html, /class="wechat-media-poster"/);
+    assert.match(html, /src="data:image\/jpeg;base64,\/9j\/4AAQSkZJRg=="/);
+    assert.match(html, /class="wechat-media-poster-play"/);
+    assert.match(html, /class="wechat-media-duration">1:15</);
+    assert.match(html, /aria-label="Play video from Li Wei"/);
+    assert.doesNotMatch(html, /<video/, "a poster frame renders no player yet");
+  });
+});
+
+test("a foreign poster or a failed poster image falls back to the player", async () => {
+  await withViewModules(({ render }) => {
+    const foreign = render({
+      sender: SENDER,
+      state: readyWith({ posterDataUrl: "https://example.test/x.jpg" }),
+    });
+    assert.doesNotMatch(foreign, /wechat-media-poster/);
+    assert.match(foreign, /<video/);
+
+    const failed = render({
+      sender: SENDER,
+      state: readyWith({ posterDataUrl: "data:image/jpeg;base64,/9j/4AAQSkZJRg==" }),
+      posterFailed: true,
+    });
+    assert.doesNotMatch(failed, /wechat-media-poster/);
+    assert.match(failed, /<video/);
+  });
+});
+
+test("starting playback swaps the poster for an autoplaying player", async () => {
+  await withViewModules(({ render }) => {
+    const html = render({
+      sender: SENDER,
+      state: readyWith({ posterDataUrl: "data:image/jpeg;base64,/9j/4AAQSkZJRg==" }),
+      playing: true,
+    });
+    assert.doesNotMatch(html, /wechat-media-poster/);
+    assert.match(html, /<video[^>]*controls/);
+    assert.match(html, /<video[^>]*autoPlay/i);
+  });
+});
+
+test("the poster wiring arms playback and replaces a broken thumbnail", async () => {
+  const source = await readFile(
+    new URL("../src/features/wechat/conversations/WechatVideo.tsx", import.meta.url),
+    "utf8",
+  );
+  assert.match(source, /onClick=\{onPlay\}/, "the poster starts playback");
+  assert.match(source, /onError=\{onPosterError\}/, "a broken thumbnail is reported");
+  assert.match(source, /onPlay=\{\(\) => setPlaying\(true\)\}/);
+  assert.match(source, /onPosterError=\{\(\) => setPosterFailed\(true\)\}/);
+  assert.match(source, /durationSec=\{message\.videoDurationSec\}/);
 });

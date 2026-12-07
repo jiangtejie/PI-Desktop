@@ -170,6 +170,7 @@ export const en = {
       mediaImageAlt: "Image from {{sender}}",
       mediaVoiceLabel: "Voice message from {{sender}}",
       mediaVideoLabel: "Video from {{sender}}",
+      mediaVideoPlay: "Play video from {{sender}}",
       mediaRetry: "Retry",
     },
     assistant: {

@@ -172,6 +172,7 @@ export const zhCN = {
       mediaImageAlt: "来自 {{sender}} 的图片",
       mediaVoiceLabel: "来自 {{sender}} 的语音消息",
       mediaVideoLabel: "来自 {{sender}} 的视频",
+      mediaVideoPlay: "播放 {{sender}} 的视频",
       mediaRetry: "重试",
     },
     assistant: {

@@ -172,6 +172,7 @@ export const ptBR = {
       mediaImageAlt: "Imagem de {{sender}}",
       mediaVoiceLabel: "Mensagem de voz de {{sender}}",
       mediaVideoLabel: "Vídeo de {{sender}}",
+      mediaVideoPlay: "Reproduzir vídeo de {{sender}}",
       mediaRetry: "Tentar novamente",
     },
     assistant: {

@@ -4,6 +4,7 @@ import type { WechatConnectionController } from "../wechat-connection";
 import { controllerError, toolErrorCode } from "../wechat-connection-contract";
 import {
   clearWechatMediaTokens,
+  readVideoPosterDataUrl,
   validateWechatVideoDescriptor,
   wechatMediaTokens,
 } from "../wechat-media-protocol";
@@ -153,13 +154,16 @@ export function registerWechatIpc({
         generation,
       });
       // The service envelope's other fields stay in Main: the renderer only
-      // ever sees the typed result.
+      // ever sees the typed result. The poster is the one optional exception,
+      // and only in its bounded data-URL shape.
+      const posterDataUrl = readVideoPosterDataUrl(descriptor);
       return {
         kind: "video",
         mime: "video/mp4",
         bytes: validated.size,
         expiresAt: minted.expiresAt,
         url: minted.url,
+        ...(posterDataUrl ? { posterDataUrl } : {}),
       };
     },
   );

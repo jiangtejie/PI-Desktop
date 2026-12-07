@@ -101,4 +101,27 @@ function parseFileCard(rawContent) {
   return file;
 }
 
-module.exports = { decodeXmlEntities, readAppXmlValue, parseAppCard, parseFileCard };
+/**
+ * The declared playback length of a video message, in whole seconds.
+ *
+ * WeChat writes `<videomsg ... playlength="12" .../>`; the attribute is
+ * optional, so a missing, non-numeric, zero, or absurd value stays absent and
+ * the row simply shows no duration chip.
+ */
+function parseVideoDurationSec(rawContent) {
+  const raw = typeof rawContent === "string" ? rawContent : "";
+  const match = /<videomsg[^>]*\splaylength\s*=\s*["'](\d{1,6})["']/i.exec(raw);
+  if (!match) return undefined;
+  const seconds = Number(match[1]);
+  return Number.isFinite(seconds) && seconds > 0 && seconds <= 86_400
+    ? seconds
+    : undefined;
+}
+
+module.exports = {
+  decodeXmlEntities,
+  readAppXmlValue,
+  parseAppCard,
+  parseFileCard,
+  parseVideoDurationSec,
+};

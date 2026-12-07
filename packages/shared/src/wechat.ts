@@ -145,6 +145,8 @@ export type WechatMessageSummary = {
   card?: WechatMessageCard;
   /** Present for file transfers; the row renders a file card instead of text. */
   file?: WechatMessageFile;
+  /** Declared video playback length in whole seconds, when the row carries one. */
+  videoDurationSec?: number;
 };
 
 export type WechatMediaResult = {
@@ -169,6 +171,11 @@ export type WechatVideoResult = {
   expiresAt: number;
   /** pi-wechat-media://<32 hex>; never a filesystem path. */
   url: string;
+  /**
+   * Optional cached-thumbnail data URL (jpeg/png/webp, bounded) shown as the
+   * poster until playback starts. Absent when no readable thumbnail exists.
+   */
+  posterDataUrl?: string;
 };
 
 export type WechatMessagePage = {

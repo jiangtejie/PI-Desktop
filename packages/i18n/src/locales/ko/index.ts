@@ -172,6 +172,7 @@ export const ko = {
       mediaImageAlt: "{{sender}}의 이미지",
       mediaVoiceLabel: "{{sender}}의 음성 메시지",
       mediaVideoLabel: "{{sender}}의 동영상",
+      mediaVideoPlay: "{{sender}}님의 동영상 재생",
       mediaRetry: "다시 시도",
     },
     assistant: {

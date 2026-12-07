@@ -172,6 +172,7 @@ export const tr = {
       mediaImageAlt: "{{sender}} tarafından gönderilen görsel",
       mediaVoiceLabel: "{{sender}} tarafından gönderilen sesli mesaj",
       mediaVideoLabel: "{{sender}} tarafından gönderilen video",
+      mediaVideoPlay: "{{sender}} videosunu oynat",
       mediaRetry: "Yeniden dene",
     },
     assistant: {

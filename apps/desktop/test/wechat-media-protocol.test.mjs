@@ -39,6 +39,7 @@ const {
   WECHAT_MEDIA_SCHEME_PRIVILEGES,
   createWechatMediaProtocol,
   createWechatMediaTokens,
+  readVideoPosterDataUrl,
   validateWechatVideoDescriptor,
 } = await import("../electron/main/wechat-media-protocol.ts");
 // Pure contract module: the transpiled IPC harness exercises the real mapping.
@@ -699,6 +700,7 @@ function loadWechatIpc(overrides) {
     },
     "../wechat-media-protocol": {
       clearWechatMediaTokens: overrides.clearWechatMediaTokens,
+      readVideoPosterDataUrl: overrides.readVideoPosterDataUrl ?? readVideoPosterDataUrl,
       validateWechatVideoDescriptor: overrides.validateWechatVideoDescriptor,
       wechatMediaTokens: { mint: overrides.mint },
     },
@@ -796,6 +798,78 @@ test("media.video mints a token only for a validated descriptor", async () => {
   });
   // The renderer receives the typed result only: no descriptor fields leak.
   assert.deepEqual(Object.keys(result).sort(), ["bytes", "expiresAt", "kind", "mime", "url"]);
+});
+
+test("the optional poster crosses only in its bounded data-URL shape", () => {
+  const poster = "data:image/jpeg;base64,/9j/4AAQSkZJRg==";
+  assert.equal(readVideoPosterDataUrl({ poster: { dataUrl: poster } }), poster);
+  assert.equal(
+    readVideoPosterDataUrl({ poster: { dataUrl: "data:image/png;base64,iVBORw0KGgo=" } }),
+    "data:image/png;base64,iVBORw0KGgo=",
+  );
+  assert.equal(readVideoPosterDataUrl({ poster: { dataUrl: "https://example.test/x.jpg" } }), undefined);
+  assert.equal(readVideoPosterDataUrl({ poster: { dataUrl: "data:image/svg+xml;base64,PHN2Zz4=" } }), undefined);
+  assert.equal(
+    readVideoPosterDataUrl({ poster: { dataUrl: `data:image/jpeg;base64,${"A".repeat(700_001)}` } }),
+    undefined,
+    "an oversized poster is dropped",
+  );
+  assert.equal(readVideoPosterDataUrl({ poster: { dataUrl: 42 } }), undefined);
+  assert.equal(readVideoPosterDataUrl({ poster: null }), undefined);
+  assert.equal(readVideoPosterDataUrl({}), undefined);
+});
+
+test("a descriptor poster reaches the typed result; a foreign one is dropped", async () => {
+  const descriptor = (poster) => ({
+    kind: "video",
+    accountRoot: String.raw`C:\synthetic-account`,
+    relativePath: `msg/video/2026-01/${MD5}.mp4`,
+    mime: "video/mp4",
+    bytes: 9,
+    mtimeMs: 1000,
+    ...(poster === undefined ? {} : { poster: { dataUrl: poster } }),
+  });
+  const module = loadWechatIpc({
+    wechatMediaVideo: async () => descriptor("data:image/jpeg;base64,/9j/4AAQSkZJRg=="),
+    validateWechatVideoDescriptor: () => ({ filePath: "C:\synthetic\video.mp4", size: 9, mtimeMs: 1000 }),
+    mint: () => ({ url: `${WECHAT_MEDIA_SCHEME}://${"a".repeat(32)}`, expiresAt: 1234 }),
+    generation: 7,
+    clearWechatMediaTokens: () => {},
+  });
+  const handlers = registerIpc(module, {
+    get: async () => ({
+      state: "connected",
+      configured: true,
+      platformSupported: true,
+      dataRoot: String.raw`C:\synthetic-account`,
+    }),
+  }).handlers;
+  const result = await handlers.get(IPC.invoke.wechatMediaVideo)(
+    { sender: { id: 1 } },
+    { mediaId: "srv:1" },
+  );
+  assert.equal(result.posterDataUrl, "data:image/jpeg;base64,/9j/4AAQSkZJRg==");
+
+  const foreign = loadWechatIpc({
+    wechatMediaVideo: async () => descriptor("https://example.test/x.jpg"),
+    validateWechatVideoDescriptor: () => ({ filePath: "C:\synthetic\video.mp4", size: 9, mtimeMs: 1000 }),
+    mint: () => ({ url: `${WECHAT_MEDIA_SCHEME}://${"a".repeat(32)}`, expiresAt: 1234 }),
+    generation: 7,
+    clearWechatMediaTokens: () => {},
+  });
+  const foreignHandlers = registerIpc(foreign, {
+    get: async () => ({
+      state: "connected",
+      configured: true,
+      platformSupported: true,
+      dataRoot: String.raw`C:\synthetic-account`,
+    }),
+  }).handlers;
+  const dropped = await foreignHandlers.get(IPC.invoke.wechatMediaVideo)(
+    { sender: { id: 1 } },
+    { mediaId: "srv:1" },
+  );
+  assert.equal("posterDataUrl" in dropped, false, "a foreign poster never crosses");
 });
 
 test("a connection change during the lookup fails the mint closed", async () => {
