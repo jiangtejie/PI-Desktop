@@ -52,6 +52,29 @@ export function registerWechatIpc({
       return run();
     });
   };
+  /**
+   * The only connection channel with a renderer argument: an opaque account
+   * folder id. Main re-discovers and validates it; a path can never cross.
+   */
+  const handleRootSelection = (channel: string): void => {
+    registrar.handleWithEvent(channel, async (event, params) => {
+      assertTrustedSender(event);
+      const rootId =
+        params && typeof params === "object"
+          ? (params as { rootId?: unknown }).rootId
+          : undefined;
+      if (
+        typeof rootId !== "string" ||
+        rootId.trim().length === 0 ||
+        rootId.length > 256
+      ) {
+        throw Object.assign(new Error("invalid account folder id"), {
+          errorCode: "WECHAT_CONNECTION_INVALID",
+        });
+      }
+      return controller.selectRoot(rootId.trim());
+    });
+  };
   const handleData = (
     channel: string,
     read: (params: unknown) => Promise<unknown>,
@@ -63,6 +86,8 @@ export function registerWechatIpc({
   };
 
   handleConnection(IPC.invoke.wechatConnectionGet, () => controller.get());
+  handleConnection(IPC.invoke.wechatConnectionListRoots, () => controller.listRoots());
+  handleRootSelection(IPC.invoke.wechatConnectionSelectRoot);
   handleConnection(IPC.invoke.wechatConnectionChooseRoot, () => controller.chooseRoot());
   handleConnection(IPC.invoke.wechatConnectionImportKeyRing, () =>
     controller.importKeyRing(),

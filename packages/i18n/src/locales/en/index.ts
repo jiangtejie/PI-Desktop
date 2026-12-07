@@ -3640,6 +3640,7 @@ importConfirm: "Imported extensions run inside the agent process with the same a
         "The WeChat data service reads a local account folder without changing it.",
       dataRoot: "Data folder",
       chooseRoot: "Choose folder",
+      chooseAccount: "Select an account folder",
       changeRoot: "Change folder",
       keyRing: "Key ring",
       keyRingImported: "Imported ({{count}} keys, v{{version}})",

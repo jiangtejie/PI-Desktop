@@ -382,3 +382,20 @@ export type WechatConnectionStatus = {
   secretBackend?: "file_fallback";
   errorCode?: WechatToolErrorCode;
 };
+
+/**
+ * One account folder discovered under the default WeChat data root. `id` is
+ * the folder name (never a renderer-supplied path); Main resolves it back to
+ * the discovered path when the dropdown selection is staged.
+ */
+export type WechatRootOption = {
+  id: string;
+  label: string;
+  path: string;
+};
+
+export type WechatRootList = {
+  /** `Documents/xwechat_files` when that folder exists; else null. */
+  baseRoot: string | null;
+  roots: WechatRootOption[];
+};

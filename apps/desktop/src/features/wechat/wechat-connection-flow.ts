@@ -66,6 +66,7 @@ export type WechatConnectionFlow = {
   sync(): Promise<void>;
   setConsent(checked: boolean): void;
   chooseRoot(): Promise<void>;
+  selectRoot(rootId: string): Promise<void>;
   importKeyRing(): Promise<void>;
   importImageKeys(): Promise<void>;
   acquireKeys(): Promise<void>;
@@ -192,6 +193,24 @@ export function createWechatConnectionFlow(api: WechatConnectionApi): WechatConn
     if (token === null) return;
     try {
       const selection = await api.chooseRoot();
+      if (!current(token) || "canceled" in selection) return;
+      publish({
+        staged: { root: selection.path, keyRing: null, imageKeys: false },
+        acquisition: null,
+      });
+    } catch (error) {
+      if (!current(token)) return;
+      publish({ actionError: errorCode(error) });
+    } finally {
+      settle(token);
+    }
+  };
+
+  const selectRoot = async (rootId: string) => {
+    const token = startMutation("chooseRoot");
+    if (token === null) return;
+    try {
+      const selection = await api.selectRoot(rootId);
       if (!current(token) || "canceled" in selection) return;
       publish({
         staged: { root: selection.path, keyRing: null, imageKeys: false },
@@ -379,6 +398,7 @@ export function createWechatConnectionFlow(api: WechatConnectionApi): WechatConn
     sync: () => readStatus("sync"),
     setConsent: (checked: boolean) => publish({ consentChecked: checked }),
     chooseRoot,
+    selectRoot,
     importKeyRing,
     importImageKeys,
     acquireKeys,

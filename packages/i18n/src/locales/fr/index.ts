@@ -3493,6 +3493,7 @@ sklm: {
       stateDescription: "Le service de données WeChat lit un dossier de compte local sans le modifier.",
       dataRoot: "Dossier de données",
       chooseRoot: "Choisir un dossier",
+      chooseAccount: "Sélectionnez un dossier de compte",
       changeRoot: "Changer de dossier",
       keyRing: "Trousseau",
       keyRingImported: "Importé ({{count}} clés, v{{version}})",

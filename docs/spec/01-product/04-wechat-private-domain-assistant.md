@@ -825,3 +825,15 @@ Do not reuse:
   the issues tab opens. Counts, badges, and watch rows stay current at
   the same cadence; the panel renders no evidence list for an
   evidence-free poll instead of an empty one.
+
+- 2026-12-07: WeChat data-folder quick selection. Settings and onboarding
+  discover account folders under the app documents directory's
+  `xwechat_files` folder (immediate children containing `db_storage`;
+  names only, no database reads) and render them in a dropdown next to
+  the existing "Choose folder" action. `connection.selectRoot` stages
+  one discovered folder by its opaque id and re-validates it in Main;
+  `connection.chooseRoot` now defaults the native picker to the
+  discovered `xwechat_files` root. A missing folder or empty list leaves
+  the manual picker as the only action and never fails the page. No
+  renderer-supplied path is accepted. New copy is present in all nine
+  locales.

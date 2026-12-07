@@ -6,6 +6,7 @@ import type {
   WechatKeyAcquisitionMeta,
   WechatKeyCoverage,
   WechatKeyImportMeta,
+  WechatRootList,
   WechatToolErrorCode,
 } from "@pi-desktop/shared";
 import {
@@ -249,13 +250,40 @@ export function createWechatConnectionController(
     return picked ?? null;
   }
 
+  function discoveredRoots(): WechatRootList {
+    return deps.listRoots?.() ?? { baseRoot: null, roots: [] };
+  }
+
+  async function listRoots(): Promise<WechatRootList> {
+    return supported ? discoveredRoots() : { baseRoot: null, roots: [] };
+  }
+
+  /**
+   * Stage a folder discovered under the default root. The renderer sends the
+   * folder-name id; Main resolves it against a fresh discovery, so it cannot
+   * supply an arbitrary path.
+   */
+  async function selectRoot(rootId: string): Promise<WechatRootSelection> {
+    if (!supported) {
+      throw controllerError("WECHAT_UNSUPPORTED", "WeChat data access is only available on Windows");
+    }
+    const found = discoveredRoots().roots.find((root) => root.id === rootId);
+    if (!found) {
+      throw controllerError("WECHAT_CONNECTION_INVALID", "the account folder was not discovered");
+    }
+    staged.dataRoot = found.path;
+    return { path: found.path };
+  }
+
   async function chooseRoot(): Promise<WechatRootSelection> {
     if (!supported) {
       throw controllerError("WECHAT_UNSUPPORTED", "WeChat data access is only available on Windows");
     }
+    const roots = discoveredRoots();
     const result = await deps.showOpenDialog({
       title: deps.dialogLabels().chooseRootTitle,
       mode: "directory",
+      ...(roots.baseRoot ? { defaultPath: roots.baseRoot } : {}),
     });
     if (result.canceled) return { canceled: true };
     const path = result.filePaths.find(
@@ -705,6 +733,8 @@ export function createWechatConnectionController(
   }
 
   return {
+    listRoots,
+    selectRoot,
     chooseRoot,
     importKeyRing,
     importImageKeys,

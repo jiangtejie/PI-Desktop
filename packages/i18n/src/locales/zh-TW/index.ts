@@ -3512,6 +3512,7 @@ sklm: {
       stateDescription: "微信資料服務只讀取本機帳號資料夾，不會修改它。",
       dataRoot: "資料資料夾",
       chooseRoot: "選擇資料夾",
+      chooseAccount: "選擇帳號資料夾",
       changeRoot: "變更資料夾",
       keyRing: "金鑰環",
       keyRingImported: "已匯入（{{count}} 個金鑰，v{{version}}）",

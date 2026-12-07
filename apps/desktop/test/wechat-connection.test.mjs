@@ -188,6 +188,7 @@ function createHarness({
   acquireKeys,
   acquireImageKeys,
   showAcquireConsent,
+  rootList,
 } = {}) {
   const hostRpc = host ?? createHost();
   const service = supervisor ?? createSupervisor();
@@ -232,6 +233,7 @@ function createHarness({
       return state.readFileText;
     },
     hostCall: (method, params) => hostRpc.call(method, params),
+    ...(rootList === undefined ? {} : { listRoots: () => rootList }),
     supervisor: service,
     randomUUID: () => {
       const id = idList.shift();
@@ -311,6 +313,41 @@ test("verifies before writing secrets and refuses arbitrary paths", async () => 
   assert.equal(secretWrites.length, 1);
   assert.match(secretWrites[0][1].secretRef, /wechat-key-ring-gen-1/);
   assert.equal(JSON.stringify(status).includes("a".repeat(64)), false);
+});
+
+test("discovers account folders and stages one by its opaque id", async () => {
+  const rootList = {
+    baseRoot: "C:/Users/tester/Documents/xwechat_files",
+    roots: [
+      {
+        id: "wxid_alpha",
+        label: "wxid_alpha",
+        path: "C:/Users/tester/Documents/xwechat_files/wxid_alpha",
+      },
+      {
+        id: "wxid_beta",
+        label: "wxid_beta",
+        path: "C:/Users/tester/Documents/xwechat_files/wxid_beta",
+      },
+    ],
+  };
+  const h = createHarness({ rootList });
+  assert.deepEqual(await h.controller.listRoots(), rootList);
+  assert.deepEqual(await h.controller.selectRoot("wxid_beta"), {
+    path: rootList.roots[1].path,
+  });
+  assert.equal(h.dialogCalls.length, 0, "a dropdown selection never opens the picker");
+  await assert.rejects(
+    h.controller.selectRoot("../escape"),
+    (error) => error.errorCode === "WECHAT_CONNECTION_INVALID",
+    "the id is resolved against discovery, never used as a path",
+  );
+  await h.controller.chooseRoot();
+  assert.equal(
+    h.dialogCalls[0].defaultPath,
+    rootList.baseRoot,
+    "the manual picker starts at the discovered xwechat_files root",
+  );
 });
 
 test("the staged root always comes from the directory picker", async () => {
@@ -1381,6 +1418,7 @@ function loadWechatIpc() {
 test("every connection channel asserts the main-window sender before work", async () => {
   const channels = [
     [IPC.invoke.wechatConnectionGet, "get"],
+    [IPC.invoke.wechatConnectionListRoots, "listRoots"],
     [IPC.invoke.wechatConnectionChooseRoot, "chooseRoot"],
     [IPC.invoke.wechatConnectionImportKeyRing, "importKeyRing"],
     [IPC.invoke.wechatConnectionImportImageKeys, "importImageKeys"],
@@ -1413,6 +1451,11 @@ test("every connection channel asserts the main-window sender before work", asyn
       }
     },
   };
+  controller.selectRoot = async (...args) => {
+    order.push("selectRoot");
+    controllerCalls.push(["selectRoot", args]);
+    return { state: "selectRoot" };
+  };
   const { registerWechatIpc } = loadWechatIpc();
   registerWechatIpc({
     registrar,
@@ -1429,7 +1472,27 @@ test("every connection channel asserts the main-window sender before work", asyn
     assert.deepEqual(order, ["assert", method], `${channel} asserts before the controller`);
   }
 
-  // Renderer arguments never reach the controller: Main uses staged state.
+  // The root dropdown is the one typed argument channel: only an opaque id
+  // reaches the controller.
+  const selectRoot = handlers.get(IPC.invoke.wechatConnectionSelectRoot);
+  assert.equal(typeof selectRoot, "function");
+  order.length = 0;
+  assert.deepEqual(
+    await selectRoot({ sender: { id: 1 } }, { rootId: "wxid_alpha" }),
+    { state: "selectRoot" },
+  );
+  assert.deepEqual(order, ["assert", "selectRoot"]);
+  assert.deepEqual(controllerCalls.at(-1), ["selectRoot", ["wxid_alpha"]]);
+  await assert.rejects(
+    selectRoot({ sender: { id: 1 } }, { rootId: "   " }),
+    hasCode("WECHAT_CONNECTION_INVALID"),
+  );
+  await assert.rejects(
+    selectRoot({ sender: { id: 2 } }, { rootId: "wxid_alpha" }),
+    hasCode("PERMISSION_DENIED"),
+  );
+
+  // Renderer paths never reach the controller: Main uses staged state.
   const connectHandler = handlers.get(IPC.invoke.wechatConnectionConnect);
   await connectHandler({ sender: { id: 1 } }, { path: "C:\\renderer-supplied" });
   const connectCalls = controllerCalls.filter(([method]) => method === "connect");

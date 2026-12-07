@@ -8,6 +8,7 @@ import { WechatIssueSettings } from "../settings/wechat-issues/WechatIssueSettin
 import { useWechatConnectionFlow } from "./use-wechat-connection-flow";
 import { WechatActionErrorNotice } from "./WechatActionErrorNotice";
 import { WechatConnectionCard } from "./WechatConnectionCard";
+import { useWechatRoots } from "./use-wechat-roots";
 
 /**
  * Settings -> WeChat.
@@ -33,6 +34,7 @@ export function WechatSettingsPage({
 }) {
   const { t } = useTranslation();
   const { flow, state } = useWechatConnectionFlow();
+  const roots = useWechatRoots();
   const [providers, setProviders] = useState<ProviderPublic[]>([]);
   const [catalogError, setCatalogError] = useState(false);
   const [catalogAttempt, setCatalogAttempt] = useState(0);
@@ -121,6 +123,8 @@ export function WechatSettingsPage({
         busy={busy}
         acquiring={state.busy === "acquireKeys"}
         replacing={state.replacing}
+        rootOptions={roots.roots}
+        onSelectRoot={(rootId) => void flow.selectRoot(rootId)}
         onChooseRoot={() => void flow.chooseRoot()}
         onImportKeyRing={() => void flow.importKeyRing()}
         onImportImageKeys={() => void flow.importImageKeys()}

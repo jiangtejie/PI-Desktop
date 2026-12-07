@@ -3462,6 +3462,7 @@ export const ptBR = {
       stateDescription: "O serviço de dados do WeChat lê uma pasta de conta local sem alterá-la.",
       dataRoot: "Pasta de dados",
       chooseRoot: "Escolher pasta",
+      chooseAccount: "Selecione uma pasta de conta",
       changeRoot: "Alterar pasta",
       keyRing: "Chaveiro",
       keyRingImported: "Importado ({{count}} chaves, v{{version}})",

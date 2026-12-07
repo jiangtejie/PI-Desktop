@@ -113,6 +113,8 @@ export const IPC = {
     wechatMediaVideo: "pi-desktop/wechat/media.video",
     /** P1-A: host-owned WeChat connection surface (all sender-asserted). */
     wechatConnectionGet: "pi-desktop/wechat/connection.get",
+    wechatConnectionListRoots: "pi-desktop/wechat/connection.listRoots",
+    wechatConnectionSelectRoot: "pi-desktop/wechat/connection.selectRoot",
     wechatConnectionChooseRoot: "pi-desktop/wechat/connection.chooseRoot",
     wechatConnectionImportKeyRing: "pi-desktop/wechat/connection.importKeyRing",
     wechatConnectionImportImageKeys: "pi-desktop/wechat/connection.importImageKeys",

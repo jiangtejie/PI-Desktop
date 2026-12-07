@@ -3562,6 +3562,7 @@ sklm: {
       stateDescription: "微信数据服务只读取本地账号文件夹，不会修改它。",
       dataRoot: "数据文件夹",
       chooseRoot: "选择文件夹",
+      chooseAccount: "选择账号文件夹",
       changeRoot: "更改文件夹",
       keyRing: "密钥环",
       keyRingImported: "已导入（{{count}} 个密钥，v{{version}}）",

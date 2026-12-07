@@ -56,6 +56,7 @@ function createFakeApi(overrides = {}) {
     get: async () => status(),
     status: async () => status(),
     chooseRoot: async () => ({ canceled: true }),
+    selectRoot: async () => ({ canceled: true }),
     importKeyRing: async () => ({ canceled: true }),
     importImageKeys: async () => ({ canceled: true }),
     acquireKeys: async () => ({
@@ -182,6 +183,28 @@ test("a passive sync keeps a visible action error and applies the new status", a
     "only an explicit Refresh/Retry accepts the stored state",
   );
   assert.equal(state.status.configured, false);
+});
+
+test("a discovered account selection stages its path and resets stale keys", async () => {
+  const api = createFakeApi({
+    selectRoot: async (rootId) => ({
+      path: `D:/WeChat/accounts/${rootId}`,
+    }),
+    importKeyRing: async () => ({ version: 2, keyCount: 20 }),
+  });
+  const flow = createWechatConnectionFlow(api);
+  await flow.load();
+  await flow.importKeyRing();
+  assert.deepEqual(flow.getState().staged.keyRing, { version: 2, keyCount: 20 });
+
+  await flow.selectRoot("wxid_alpha");
+  assert.equal(flow.getState().staged.root, "D:/WeChat/accounts/wxid_alpha");
+  assert.equal(flow.getState().staged.keyRing, null, "a new folder clears the old keys");
+  assert.equal(count(api, "chooseRoot"), 0, "the dropdown never opens the native picker");
+  assert.deepEqual(
+    api.calls.filter((name) => name === "selectRoot").length,
+    1,
+  );
 });
 
 test("connect needs a staged folder and key ring and applies the returned status", async () => {

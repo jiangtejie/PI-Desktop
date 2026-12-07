@@ -3495,6 +3495,7 @@ sklm: {
       stateDescription: "Der WeChat-Datendienst liest einen lokalen Kontodatenordner, ohne ihn zu verändern.",
       dataRoot: "Datenordner",
       chooseRoot: "Ordner auswählen",
+      chooseAccount: "Kontenordner auswählen",
       changeRoot: "Ordner ändern",
       keyRing: "Keyring",
       keyRingImported: "Importiert ({{count}} Schlüssel, v{{version}})",

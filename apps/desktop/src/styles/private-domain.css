@@ -800,3 +800,15 @@
 .wechat-image-keys-note {
   margin-top: -4px;
 }
+
+/* Data-root row: discovered account folders sit beside the manual picker. */
+.wechat-root-picker-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.wechat-root-select {
+  max-width: 220px;
+}

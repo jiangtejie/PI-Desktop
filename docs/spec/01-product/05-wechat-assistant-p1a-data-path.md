@@ -119,11 +119,21 @@ SERVICE_ERROR
 ### 4.2 Picker and consent
 
 - The renderer never supplies a filesystem path or key value.
-- `connection.chooseRoot` opens the native directory picker in Main and
+- `connection.listRoots` discovers account folders under the app's
+  `Documents/xwechat_files` directory (immediate children with a
+  `db_storage` folder; names only, no database reads). Settings and
+  onboarding show those folders in a dropdown.
+- `connection.selectRoot` accepts only the discovered folder-name id,
+  re-discovers the list in Main, and stages the matching path; an
+  unknown id is rejected. A renderer cannot turn the dropdown into an
+  arbitrary path.
+- `connection.chooseRoot` opens the native directory picker in Main,
+  defaulting to the discovered `xwechat_files` root when it exists, and
   stores the selected WeChat account directory (or `db_storage`) for the
   next connect; the renderer cannot supply a path. `connect` uses only
   the staged selection and clears it after success or explicit cancel.
-  The service canonicalizes the root and resolves `db_storage`.
+  The service canonicalizes the root and resolves `db_storage`. A
+  missing base folder is an empty list/dropdown, not a page error.
 - `connection.importKeyRing` and `connection.importImageKeys` open
   native file pickers and read the files in Main. Their responses
   contain metadata only (`version`, key count), never key values or
@@ -218,6 +228,8 @@ Host config is stored in `kv('wechat', 'connection')`:
 Renderer to Main (all sender-asserted):
 
 - `pi-desktop/wechat/connection.get`
+- `pi-desktop/wechat/connection.listRoots`
+- `pi-desktop/wechat/connection.selectRoot`
 - `pi-desktop/wechat/connection.chooseRoot`
 - `pi-desktop/wechat/connection.importKeyRing`
 - `pi-desktop/wechat/connection.importImageKeys`
