@@ -1175,9 +1175,19 @@ function createHandler({
     const accountDir =
       typeof params.accountDir === "string" ? params.accountDir.trim() : "";
     if (!accountDir) return fail("INVALID_ARGUMENT", "accountDir required");
+    // Main passes the kvcomm root explicitly because the service runs under a
+    // minimal environment without APPDATA. A non-absolute value is ignored so
+    // the module falls back to its own profile-based default.
+    const kvcommRoot =
+      typeof params.kvcommRoot === "string" &&
+      params.kvcommRoot.trim().length > 0 &&
+      params.kvcommRoot.length <= 1024 &&
+      path.isAbsolute(params.kvcommRoot.trim())
+        ? params.kvcommRoot.trim()
+        : undefined;
     let result;
     try {
-      result = imageKeyDeriver({ accountDir });
+      result = imageKeyDeriver({ accountDir, kvcommRoot });
     } catch (error) {
       const code = error?.code === "INVALID_ARGUMENT" ? "INVALID_ARGUMENT" : "IMAGE_KEY_DERIVE_FAILED";
       return fail(code, "image keys could not be derived");

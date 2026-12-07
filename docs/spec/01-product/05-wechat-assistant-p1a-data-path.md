@@ -209,7 +209,11 @@ WeChat process. The service reads only local files:
   decrypting a V2 template's first AES block `[0x0f, 0x1f)` to an image
   magic.
 
-Only a fully verified pair is returned to Main for staging; failures
+The service process runs under a minimal environment without
+`APPDATA`, so Main passes the kvcomm root explicitly
+(`app.getPath("appData")`); a relative or malformed root is ignored and
+the service falls back to its own profile-based default. Only a fully
+verified pair is returned to Main for staging; failures
 return `{ imageKeys: null, templateCount, reason }` and keep verified
 database keys. The key is never logged, never returned to the
 renderer, and never written to disk outside host secrets. The optional

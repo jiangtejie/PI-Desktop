@@ -844,8 +844,9 @@ Do not reuse:
   `md5(uin + wxid)[0:16]` (ASCII hex used directly as the AES-128 key),
   and verifies the candidate against a cached V2 `_t.dat` template
   (decrypting its first AES block to an image magic; the XOR key comes
-  from the template pool's last-two-byte vote). It is read-only and
-  process-free — no memory scan, hook, DLL, or network — so image keys
+  from the template pool's last-two-byte vote; Main passes the kvcomm
+  root explicitly because the service env has no `APPDATA`). It is
+  read-only and process-free — no memory scan, hook, DLL, or network — so image keys
   no longer require a manual import or the external helper on accounts
   with cached templates and kvcomm history. Only a verified pair is
   staged; a failed derivation keeps verified database keys and falls

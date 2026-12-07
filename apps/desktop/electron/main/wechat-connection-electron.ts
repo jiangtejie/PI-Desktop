@@ -1,6 +1,7 @@
 import { app, type BrowserWindow, type MessageBoxOptions, type OpenDialogOptions, dialog } from "electron";
 import { catalogs, resolveLocale } from "@pi-desktop/i18n";
 import { readFile, stat } from "node:fs/promises";
+import { join } from "node:path";
 import type { HostProcess } from "./host-process";
 import {
   createWechatConnectionController,
@@ -70,7 +71,10 @@ export function createElectronWechatConnectionController(deps: {
     acquireImageKeys: async ({ accountDir }) => {
       try {
         const derived = readDerivedImageKeys(
-          await wechatImageKeysDerive({ accountDir }),
+          await wechatImageKeysDerive({
+            accountDir,
+            kvcommRoot: join(app.getPath("appData"), "Tencent", "xwechat"),
+          }),
         );
         if (derived) return derived;
       } catch {

@@ -33,7 +33,22 @@ const MAX_WALK_DEPTH = 12;
 function defaultKvcommRoot() {
   const appData =
     typeof process.env.APPDATA === "string" ? process.env.APPDATA.trim() : "";
-  return appData ? path.join(appData, "Tencent", "xwechat") : null;
+  if (appData) return path.join(appData, "Tencent", "xwechat");
+  // The data service runs under a minimal environment that drops APPDATA;
+  // USERPROFILE is the same directory's parent and is still forwarded.
+  const profile =
+    typeof process.env.USERPROFILE === "string" ? process.env.USERPROFILE.trim() : "";
+  return profile
+    ? path.join(profile, "AppData", "Roaming", "Tencent", "xwechat")
+    : null;
+}
+
+/** The account folder that holds `msg/`; a selected `db_storage` steps up. */
+function accountRoot(accountDir) {
+  const resolved = path.resolve(accountDir);
+  return path.basename(resolved).toLowerCase() === "db_storage"
+    ? path.dirname(resolved)
+    : resolved;
 }
 
 /** The account id used in the key formula: the wxid without its folder suffix. */
@@ -192,7 +207,7 @@ function deriveImageKeys({
       code: "INVALID_ARGUMENT",
     });
   }
-  const root = path.resolve(accountDir);
+  const root = accountRoot(accountDir);
   if (!fs.existsSync(root) || !fs.statSync(root).isDirectory()) {
     throw Object.assign(new Error("account directory is missing"), {
       code: "INVALID_ARGUMENT",

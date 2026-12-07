@@ -1624,7 +1624,11 @@ test("image acquisition prefers the built-in derivation and keeps the helper fal
     new URL("../electron/main/wechat-connection-electron.ts", import.meta.url),
     "utf8",
   );
-  assert.match(source, /wechatImageKeysDerive\(\{ accountDir \}\)/);
+  assert.match(
+    source,
+    /wechatImageKeysDerive\(\{\s*accountDir,\s*kvcommRoot: join\(app\.getPath\("appData"\), "Tencent", "xwechat"\),\s*\}\)/,
+    "Main hands the service an explicit kvcomm root; its env has no APPDATA",
+  );
   assert.match(source, /readDerivedImageKeys\(/);
   assert.match(source, /return readWdecodeImageKeys\(accountDir\);/);
   const deriveIndex = source.indexOf("wechatImageKeysDerive");

@@ -1819,14 +1819,35 @@ test("routes keys.deriveImage through the injected deriver while idle", async ()
   });
   const result = await handler.handle({
     method: "keys.deriveImage",
-    params: { accountDir: "C:ccount" },
+    params: { accountDir: "C:/account" },
   });
   assert.equal(result.ok, true, JSON.stringify(result));
   assert.deepEqual(result.data.imageKeys, {
     xorKey: 1,
     aesKey: "0123456789abcdef",
   });
-  assert.equal(calls[0].accountDir, "C:ccount");
+  assert.equal(calls[0].accountDir, "C:/account");
+  assert.equal(calls[0].kvcommRoot, undefined, "no root passed stays undefined");
+
+  const withRoot = await handler.handle({
+    method: "keys.deriveImage",
+    params: {
+      accountDir: "C:/account",
+      kvcommRoot: "C:/Users/u/AppData/Roaming/Tencent/xwechat",
+    },
+  });
+  assert.equal(withRoot.ok, true);
+  assert.equal(
+    calls[1].kvcommRoot,
+    "C:/Users/u/AppData/Roaming/Tencent/xwechat",
+    "an absolute kvcomm root is forwarded",
+  );
+  const relative = await handler.handle({
+    method: "keys.deriveImage",
+    params: { accountDir: "C:/account", kvcommRoot: "relative/path" },
+  });
+  assert.equal(relative.ok, true);
+  assert.equal(calls[2].kvcommRoot, undefined, "a relative root is ignored");
 
   const missing = await handler.handle({
     method: "keys.deriveImage",
@@ -1907,6 +1928,81 @@ test("keys.deriveImage derives from kvcomm file names on the default path", asyn
   assert.equal(result.ok, true, JSON.stringify(result));
   assert.deepEqual(result.data.imageKeys, { xorKey, aesKey: aesHex });
   assert.equal(result.data.reason, "derived");
+});
+
+test("keys.deriveImage works under the minimal service env with an explicit root", async (t) => {
+  // The service process gets no APPDATA; Main passes the kvcomm root instead.
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), "wechat-imgkey-env-"));
+  const previousAppData = process.env.APPDATA;
+  const previousProfile = process.env.USERPROFILE;
+  t.after(() => {
+    if (previousAppData === undefined) delete process.env.APPDATA;
+    else process.env.APPDATA = previousAppData;
+    if (previousProfile === undefined) delete process.env.USERPROFILE;
+    else process.env.USERPROFILE = previousProfile;
+    fs.rmSync(base, { recursive: true, force: true });
+  });
+  delete process.env.APPDATA;
+  // Also drop the profile fallback so this test proves the explicit root path.
+  process.env.USERPROFILE = "";
+
+  const uin = "123456789";
+  const wxid = "wxid_synth";
+  const aesHex = crypto
+    .createHash("md5")
+    .update(`${uin}${wxid}`)
+    .digest("hex")
+    .slice(0, 16);
+  const magic = Buffer.alloc(16);
+  magic.set([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46]);
+  const cipher = crypto.createCipheriv(
+    "aes-128-ecb",
+    Buffer.from(aesHex, "ascii"),
+    null,
+  );
+  cipher.setAutoPadding(false);
+  const header = Buffer.alloc(15);
+  header.set([0x07, 0x08, 0x56, 0x32, 0x08, 0x07], 0);
+  header.writeUInt32LE(16, 6);
+  header[14] = 1;
+  const xorKey = 0x88;
+  const accountDir = path.join(base, "wxid_synth_ab12");
+  const imgDir = path.join(accountDir, "msg", "attach", "x", "Img");
+  fs.mkdirSync(imgDir, { recursive: true });
+  fs.writeFileSync(
+    path.join(imgDir, "abc_t.dat"),
+    Buffer.concat([
+      header,
+      Buffer.concat([cipher.update(magic), cipher.final()]),
+      Buffer.from([xorKey ^ 0xff, xorKey ^ 0xd9]),
+    ]),
+  );
+  const kvcommRoot = path.join(base, "Tencent", "xwechat");
+  const kvDir = path.join(kvcommRoot, "net", "kvcomm");
+  fs.mkdirSync(kvDir, { recursive: true });
+  fs.writeFileSync(
+    path.join(kvDir, `1_${uin}_1_1799999999_1_3600_input.statistic`),
+    "",
+  );
+
+  const handler = createHandler();
+  const withoutRoot = await handler.handle({
+    method: "keys.deriveImage",
+    params: { accountDir },
+  });
+  assert.equal(withoutRoot.ok, true);
+  assert.equal(
+    withoutRoot.data.reason,
+    "no-kvcomm",
+    "without APPDATA and without an explicit root nothing is derivable",
+  );
+
+  const result = await handler.handle({
+    method: "keys.deriveImage",
+    params: { accountDir, kvcommRoot },
+  });
+  assert.equal(result.ok, true, JSON.stringify(result));
+  assert.deepEqual(result.data.imageKeys, { xorKey, aesKey: aesHex });
 });
 
 function contactPreflight(overrides = {}) {

@@ -148,3 +148,13 @@ test("the account id drops the folder suffix for the key formula", (t) => {
   const result = deriveImageKeys({ accountDir, kvcommRoot });
   assert.equal(result.reason, "no-verified-key", "a non-wxid folder has no clean wxid");
 });
+
+test("a db_storage selection steps up to the account folder", (t) => {
+  const { accountDir, kvcommRoot } = makeTree(t);
+  const dbStorage = path.join(accountDir, "db_storage");
+  fs.mkdirSync(dbStorage, { recursive: true });
+  const result = deriveImageKeys({ accountDir: dbStorage, kvcommRoot });
+  assert.equal(result.reason, "derived");
+  assert.deepEqual(result.imageKeys, { xorKey: XOR_KEY, aesKey: AES_HEX });
+});
+
