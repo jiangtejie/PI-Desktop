@@ -746,3 +746,57 @@
   font-size: var(--text-base);
   line-height: var(--leading-body);
 }
+
+/* Key acquisition is a long, opaque host scan; an indeterminate bar and a
+   status hint keep the Settings card from looking frozen. */
+.wechat-acquire-progress {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.wechat-acquire-progress-track {
+  position: relative;
+  height: 4px;
+  overflow: hidden;
+  border-radius: var(--radius-full);
+  background: var(--ds-tile-deep);
+}
+
+.wechat-acquire-progress-indicator {
+  position: absolute;
+  inset-block: 0;
+  left: 0;
+  width: 35%;
+  border-radius: inherit;
+  background: var(--ds-accent);
+  animation: wechat-acquire-progress 1.2s ease-in-out infinite;
+}
+
+.wechat-acquire-progress p {
+  margin: 0;
+  color: var(--ds-text-muted);
+  font-size: var(--text-sm);
+  line-height: var(--leading-body);
+}
+
+@keyframes wechat-acquire-progress {
+  from {
+    transform: translateX(-110%);
+  }
+  to {
+    transform: translateX(320%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .wechat-acquire-progress-indicator {
+    width: 100%;
+    animation: none;
+    opacity: 0.45;
+  }
+}
+
+.wechat-image-keys-note {
+  margin-top: -4px;
+}

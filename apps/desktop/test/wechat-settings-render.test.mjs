@@ -440,3 +440,57 @@ test("offers key acquisition and renders its metadata without key material", asy
     assert.doesNotMatch(after, /[0-9a-f]{32,}/i, "no key material may be rendered");
   });
 });
+
+test("key acquisition shows an indeterminate progress bar and a missing-image note", async () => {
+  await withWechatRender((render) => {
+    const status = { state: "disconnected", configured: false, platformSupported: true };
+    const staged = { root: "D:\WeChat\account", keyRing: null, imageKeys: false };
+    const acquiring = render(status, {
+      staged,
+      busy: true,
+      acquiring: true,
+      onAcquireKeys: () => undefined,
+    });
+    assert.match(acquiring, /role="progressbar"/);
+    assert.match(acquiring, /Reading keys from WeChat…/);
+    assert.match(acquiring, /Scanning the running WeChat process and verifying databases/);
+    assert.match(
+      acquiring,
+      /<button[^>]*disabled[^>]*>Reading keys from WeChat…/,
+      "the action shows the running state and stays disabled",
+    );
+
+    const acquisition = {
+      version: 2,
+      keyCount: 20,
+      coverage: {
+        layer: "db-keys",
+        matched: 20,
+        total: 20,
+        missing: [],
+        invalid: [],
+        skipped: [],
+        required: { session: true, contact: true, message: true },
+        ok: true,
+        partial: false,
+      },
+      provider: { id: "config-cipher-2026", version: "1.0.0", wechatVersion: null },
+      candidates: 46,
+      versionUnknown: false,
+      imageKeys: false,
+    };
+    const missing = render(status, {
+      staged: { ...staged, keyRing: { version: 2, keyCount: 20 } },
+      acquisition,
+    });
+    assert.match(missing, /image keys were not found locally/);
+    assert.doesNotMatch(missing, /role="progressbar"/, "the bar yields to the result");
+
+    const withImages = render(status, {
+      staged: { ...staged, keyRing: { version: 2, keyCount: 20 }, imageKeys: true },
+      acquisition: { ...acquisition, imageKeys: true },
+    });
+    assert.doesNotMatch(withImages, /image keys were not found locally/);
+    assert.match(withImages, /Image keys.*Imported/);
+  });
+});
