@@ -127,6 +127,29 @@ test("the shell mounts one overlay host and Settings no longer replaces the shel
   assert.match(host, /<SettingsDialog onClose=\{closeSettings\} \/>/);
 });
 
+test("Settings warms its chunk during idle and paints a pending frame", async () => {
+  const [host, styles] = await Promise.all([
+    read("../src/features/startup/AppOverlayHost.tsx"),
+    read("../src/styles/settings.css"),
+  ]);
+  assert.match(host, /requestIdleCallback\(preload, \{ timeout: 2500 \}\)/);
+  assert.match(host, /void import\("\.\.\/settings\/SettingsDialog"\)/);
+  assert.match(
+    host,
+    /overlay === "settings" \? \(\s*<SettingsDialogPending onClose=\{closeSettings\} \/>\s*\) : null/,
+    "a slow chunk shows the matching frame instead of nothing",
+  );
+  assert.match(
+    host,
+    /setTimeout\(preload, 1200\)/,
+    "browsers without idle callbacks still warm the chunk",
+  );
+  assert.match(
+    styles,
+    /\.settings-dialog-pending \{\s*display: grid;\s*place-items: center;/,
+  );
+});
+
 test("the startup guide embeds the shared Settings destination", async () => {
   const [guide, settingsPage] = await Promise.all([
     read("../src/features/startup/StartupGuideDialog.tsx"),

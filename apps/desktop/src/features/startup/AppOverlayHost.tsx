@@ -1,6 +1,9 @@
 import { imageGenerationBindings } from "@pi-desktop/shared";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { providerServesChatModels } from "../../components/settings/default-model";
+import { OverlayBackdrop, portalOverlay } from "../../components/ui";
+import { ModalLayer } from "../../lib/portal-visibility";
 import { useAppStore } from "../../stores/app-store";
 import {
   type AnnouncementSchedule,
@@ -27,6 +30,43 @@ import type { StartupGuideExit } from "./StartupGuideDialog";
 const SettingsDialog = lazy(() =>
   import("../settings/SettingsDialog").then((module) => ({ default: module.SettingsDialog })),
 );
+/**
+ * The frame shown for the first paint of the lazily loaded Settings chunk.
+ *
+ * The chunk carries every destination body, so the first open can take a
+ * beat on a cold cache; the real dialog replaces this the moment it is
+ * ready. The frame matches the dialog's own footprint, so nothing jumps.
+ */
+function SettingsDialogPending({ onClose }: { onClose: () => void }) {
+  const { t } = useTranslation();
+  return portalOverlay(
+    <ModalLayer>
+      <OverlayBackdrop
+        className="overlay settings-dialog-overlay"
+        role="presentation"
+        onClick={(event) => {
+          if (event.target === event.currentTarget) onClose();
+        }}
+      >
+        <div
+          className="dialog settings-dialog settings-dialog-pending"
+          role="dialog"
+          aria-modal="true"
+          aria-label={t("settings.title")}
+          aria-busy="true"
+          data-surface="settings-dialog"
+        >
+          <span
+            className="route-pending-indicator"
+            role="status"
+            aria-label={t("app.loadingView")}
+          />
+        </div>
+      </OverlayBackdrop>
+    </ModalLayer>,
+  );
+}
+
 const StartupGuideDialog = lazy(() =>
   import("./StartupGuideDialog").then((module) => ({ default: module.StartupGuideDialog })),
 );
@@ -123,6 +163,22 @@ export function AppOverlayHost({ active }: { active: boolean }) {
     saveAnnouncementRecord(announcementShown(announcement, loadAnnouncementRecord()));
   }, [overlay, announcement]);
 
+  // Warm the Settings chunk while the shell is idle: the first gear press
+  // should present the dialog, not start a fetch and parse of every
+  // destination body. The lazy import shares this module cache entry.
+  useEffect(() => {
+    if (!active) return;
+    const preload = () => {
+      void import("../settings/SettingsDialog");
+    };
+    if (typeof window.requestIdleCallback === "function") {
+      const idle = window.requestIdleCallback(preload, { timeout: 2500 });
+      return () => window.cancelIdleCallback(idle);
+    }
+    const timer = window.setTimeout(preload, 1200);
+    return () => window.clearTimeout(timer);
+  }, [active]);
+
   const exitGuide = useCallback((exit: StartupGuideExit) => {
     if (guide?.source === "auto") saveStartupGuideCompletedVersion(STARTUP_GUIDE_VERSION);
     setGuide(null);
@@ -151,5 +207,9 @@ export function AppOverlayHost({ active }: { active: boolean }) {
   } else if (overlay === "settings") {
     dialog = <SettingsDialog onClose={closeSettings} />;
   }
-  return dialog ? <Suspense fallback={null}>{dialog}</Suspense> : null;
+  const fallback =
+    overlay === "settings" ? (
+      <SettingsDialogPending onClose={closeSettings} />
+    ) : null;
+  return dialog ? <Suspense fallback={fallback}>{dialog}</Suspense> : null;
 }

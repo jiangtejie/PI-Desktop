@@ -27,6 +27,13 @@
   z-index: 2;
 }
 
+/* First-frame placeholder while the Settings chunk loads: same footprint,
+   one quiet spinner. */
+.settings-dialog-pending {
+  display: grid;
+  place-items: center;
+}
+
 :root[data-plugin-theme^="plugin:io.github.akshayxkill.nexus-scenic-themes:"] .settings-shell-full .settings-nav.sidebar-surface {
   background: color-mix(in oklab, var(--ds-bg-sidebar) 72%, transparent);
 }
