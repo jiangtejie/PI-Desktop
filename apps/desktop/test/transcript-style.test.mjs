@@ -353,6 +353,24 @@ test("assistant error cards follow the responsive transcript column", () => {
   );
 });
 
+test("the error heading wraps its actions under a narrow column", () => {
+  const heading = stylesSource.match(/\n\.message-error-heading \{([^}]*)\}/)?.[1];
+  const copy = stylesSource.match(/\n\.message-error-copy \{([^}]*)\}/)?.[1];
+  // The shared `display:flex` rule comes first; the layout rule is the last.
+  const actions = [
+    ...stylesSource.matchAll(/\n\.message-error-actions \{([^}]*)\}/g),
+  ].at(-1)?.[1];
+  assert.ok(heading && copy && actions);
+  assert.match(heading, /flex-wrap:\s*wrap;/, "the heading may wrap");
+  assert.match(
+    copy,
+    /flex:\s*1 1 200px;/,
+    "the copy keeps a readable basis before the actions wrap",
+  );
+  assert.match(actions, /flex-wrap:\s*wrap;/, "the actions wrap too");
+  assert.match(actions, /margin-left:\s*auto;/, "a wrapped action row stays right-aligned");
+});
+
 test("decision and outcome cards follow the responsive transcript band", () => {
   const cardRules = [
     stylesSource.match(/\n\.permission-card \{([^}]*)\}/)?.[1],
