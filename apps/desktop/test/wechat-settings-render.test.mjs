@@ -495,7 +495,7 @@ test("key acquisition shows an indeterminate progress bar and a missing-image no
   });
 });
 
-test("discovered account folders render a select beside the manual picker", async () => {
+test("discovered account folders share the settings menu and keep the manual picker", async () => {
   await withWechatRender((render) => {
     const status = { state: "disconnected", configured: false, platformSupported: true };
     const rootOptions = [
@@ -511,11 +511,14 @@ test("discovered account folders render a select beside the manual picker", asyn
       rootOptions,
       onSelectRoot: () => undefined,
     });
-    assert.match(html, /class="field-select wechat-root-select"/);
+    assert.match(
+      html,
+      /class="settings-menu-select-anchor is-full"/,
+      "the picker opens the themed menu surface, not an OS popup",
+    );
     assert.match(html, /aria-label="Select an account folder"/);
-    assert.match(html, /<option value="">Select an account folder<\/option>/);
-    assert.match(html, /<option value="wxid_alpha">wxid_alpha<\/option>/);
-    assert.match(html, /<option value="wxid_beta"[^>]*>wxid_beta<\/option>/);
+    assert.doesNotMatch(html, /<select/, "no native dropdown renders in Settings");
+    assert.match(html, /wxid_beta/, "the staged account labels the trigger");
     assert.match(html, /Choose folder/, "the manual picker stays available");
   });
 
@@ -523,7 +526,12 @@ test("discovered account folders render a select beside the manual picker", asyn
     new URL("../src/features/wechat/WechatConnectionCard.tsx", import.meta.url),
     "utf8",
   );
-  assert.match(source, /onSelectRoot\?\.\(rootId\)/);
+  assert.match(
+    source,
+    /options=\{\s*\[\s*\{ id: "", label: t\("wechat\.connection\.chooseAccount"\) \},[\s\S]*?\.\.\.rootOptions\.map/,
+    "the menu offers the placeholder first, then every discovered account",
+  );
+  assert.match(source, /if \(rootId\) onSelectRoot\?\.\(rootId\);/);
 });
 
 test("a discovered account gets its own row and the folder keeps one action", async () => {
@@ -541,8 +549,14 @@ test("a discovered account gets its own row and the folder keeps one action", as
       },
     );
     assert.match(html, /Discovered account/, "the account choice has its own row");
-    assert.match(html, /<select[^>]*wechat-root-select/);
-    assert.match(html, /wxid_beta/);
+    assert.match(
+      html,
+      /class="settings-menu-select-anchor is-full"/,
+      "the account picker uses the shared settings menu, not a native popup",
+    );
+    assert.match(html, /aria-label="Select an account folder"/);
+    assert.doesNotMatch(html, /<select/, "no OS-styled dropdown renders");
+    assert.match(html, /wxid_beta/, "the stored account labels the closed trigger");
     assert.doesNotMatch(
       html,
       /wechat-root-picker-actions/,

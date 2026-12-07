@@ -6,7 +6,8 @@ import type {
   WechatKeyCoverage,
   WechatRootOption,
 } from "@pi-desktop/shared";
-import { Badge, Button, Checkbox, Select } from "../../components/ui";
+import { Badge, Button, Checkbox } from "../../components/ui";
+import { SettingsMenuSelect } from "../../components/settings/SettingsMenuSelect";
 import { IconRefresh, IconTriangleAlert } from "../../components/icons";
 import { SettingsCard, SettingsRow } from "../settings/primitives";
 import {
@@ -240,25 +241,24 @@ export function WechatConnectionCard({
             ) : null}
             {rootOptions.length > 0 ? (
               <SettingsRow title={t("wechat.connection.discoveredAccount")}>
-                <Select
-                  className="wechat-root-select"
-                  aria-label={t("wechat.connection.chooseAccount")}
+                <SettingsMenuSelect
+                  label={t("wechat.connection.chooseAccount")}
                   disabled={disabled}
+                  fullWidth
                   value={
                     rootOptions.find((root) => root.path === staged.root)?.id ?? ""
                   }
-                  onChange={(event) => {
-                    const rootId = event.target.value;
+                  options={[
+                    { id: "", label: t("wechat.connection.chooseAccount") },
+                    ...rootOptions.map((root) => ({
+                      id: root.id,
+                      label: root.label,
+                    })),
+                  ]}
+                  onChange={(rootId) => {
                     if (rootId) onSelectRoot?.(rootId);
                   }}
-                >
-                  <option value="">{t("wechat.connection.chooseAccount")}</option>
-                  {rootOptions.map((root) => (
-                    <option key={root.id} value={root.id}>
-                      {root.label}
-                    </option>
-                  ))}
-                </Select>
+                />
               </SettingsRow>
             ) : null}
             <SettingsRow
