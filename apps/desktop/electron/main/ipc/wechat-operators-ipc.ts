@@ -56,6 +56,13 @@ export type WechatOperatorsIpcOptions = {
   session: WechatOperatorSessionManager;
 };
 
+function authRequired(message: string): Error {
+  return Object.assign(new Error(message), {
+    errorCode: "WECHAT_AUTH_REQUIRED",
+    code: "WECHAT_AUTH_REQUIRED",
+  });
+}
+
 function invalidParams(message: string): Error {
   return Object.assign(new Error(message), {
     errorCode: ErrorCodes.INVALID_PARAMS,
@@ -170,10 +177,32 @@ export function registerWechatOperatorsIpc(options: WechatOperatorsIpcOptions): 
     const fields = readFields(params, CREATE_FIELDS);
     // Role and admin window first: a locked or non-admin session must not be
     // able to learn anything about the request path, and nothing below runs.
-    const acting = await session.requireAdmin();
+    //
+    // Bootstrap exception: the very first administrator is created while no
+    // shift exists yet (the setup gate). It is allowed only when the host
+    // directory is empty; any later create still needs an unlocked admin.
+    const snapshot = session.snapshot();
+    let actingId: string | null = null;
+    if (snapshot) {
+      actingId = (await session.requireAdmin()).operatorId;
+    } else {
+      const directory = await requireHost().call<{ operators?: unknown[] }>(
+        "wechat.operators.list",
+        {},
+      );
+      const rows = Array.isArray(directory?.operators) ? directory.operators : [];
+      if (rows.length > 0) {
+        throw authRequired("administrator sign-in required");
+      }
+    }
     const name = requireText(fields, "name");
     if (name.length > MAX_OPERATOR_NAME_LENGTH) throw invalidParams("name out of bounds");
     const role = readOperatorRole(fields.role);
+    // The bootstrap row must be the administrator; creating only an operator
+    // first would leave the workstation with no way to sign in as admin.
+    if (snapshot === null && role !== "admin") {
+      throw invalidParams("the first operator must be an administrator");
+    }
     // Administrators always carry a PIN — without one, admin actions could
     // never be unlocked. Operators may sign in without one.
     const pin = readOptionalPin(fields);
@@ -192,7 +221,12 @@ export function registerWechatOperatorsIpc(options: WechatOperatorsIpcOptions): 
       pinHash: secret.pinHash,
       pinSalt: secret.pinSalt,
     });
-    await session.audit({ kind: "operator", operatorId: acting.operatorId, status: "ok", reasonCode: "create" });
+    await session.audit({
+      kind: "operator",
+      operatorId: actingId ?? undefined,
+      status: "ok",
+      reasonCode: "create",
+    });
     return result;
   });
 

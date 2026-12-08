@@ -44,8 +44,8 @@ function authFailed() {
 }
 
 /** One fake host per test: the real wire protocol without a Rust process. */
-function createFakeHost() {
-  const operators = seedOperators();
+function createFakeHost({ seed = true } = {}) {
+  const operators = seed ? seedOperators() : new Map();
   const state = { operators, calls: [], shifts: [], closedShifts: [], audits: [], nextShiftId: 1 };
   const host = {
     call: async (method, params = {}) => {
@@ -213,7 +213,7 @@ const CHANNELS = [
 
 async function withRegistered(overrides = {}, run) {
   const { sessionModule, ipcModule } = await loadModules();
-  const fake = createFakeHost();
+  const fake = createFakeHost({ seed: overrides.seed !== false });
   const handlers = new Map();
   const mainWindow = { isDestroyed: () => false, webContents: { id: 1 } };
   const trustedEvent = { sender: mainWindow.webContents };
@@ -487,6 +487,44 @@ test("create needs an unlocked admin before anything reaches the host", async ()
     await handlers.get(IPC.invoke.wechatOperatorsLock)(trustedEvent);
     await handlers.get(IPC.invoke.wechatOperatorsVerify)(trustedEvent, { operatorId: "op1", pin: "1234" });
     await rejectsCode(create(trustedEvent, payload), "WECHAT_AUTH_REQUIRED");
+    assert.equal(state.calls.filter((call) => call.method === "wechat.operators.create").length, 0);
+  });
+});
+
+test("the first administrator boots the empty directory without a session", async () => {
+  await withRegistered({ seed: false }, async ({ handlers, state, trustedEvent }) => {
+    const create = handlers.get(IPC.invoke.wechatOperatorsCreate);
+    // An empty directory may only bootstrap an administrator.
+    await rejectsCode(create(trustedEvent, { name: "Owner", role: "operator" }), "INVALID_PARAMS");
+    assert.equal(state.calls.filter((call) => call.method === "wechat.operators.create").length, 0);
+
+    const created = await create(trustedEvent, { name: "Owner", role: "admin", pin: "1234" });
+    assert.equal(created.operator.role, "admin");
+    assert.equal(created.operator.hasPin, true);
+    const call = state.calls.filter((entry) => entry.method === "wechat.operators.create").at(-1);
+    assert.match(call.params.pinHash, /^[0-9a-f]{64}$/, "Main hashed the PIN");
+    const audit = state.audits.filter((row) => row.kind === "operator").at(-1);
+    assert.equal(audit.reasonCode, "create");
+    assert.equal(audit.operatorId, undefined, "no acting operator exists yet");
+
+    const session = await handlers.get(IPC.invoke.wechatOperatorsVerify)(trustedEvent, {
+      operatorId: created.operator.id,
+      pin: "1234",
+    });
+    assert.equal(session.role, "admin");
+  });
+});
+
+test("bootstrap is refused once any operator exists", async () => {
+  await withRegistered({}, async ({ handlers, state, trustedEvent }) => {
+    await rejectsCode(
+      handlers.get(IPC.invoke.wechatOperatorsCreate)(trustedEvent, {
+        name: "Owner",
+        role: "admin",
+        pin: "1234",
+      }),
+      "WECHAT_AUTH_REQUIRED",
+    );
     assert.equal(state.calls.filter((call) => call.method === "wechat.operators.create").length, 0);
   });
 });
