@@ -1,13 +1,15 @@
 /**
  * Product placeholders.
  *
- * Monitor and Data have no surface yet, so each renders one centered settings
- * card through the shared `ProductPlaceholder` — never a mock dashboard. These
- * tests render the real components through Vite's SSR graph: the card is
- * presentational and needs only the translation catalog. Conversations left
- * this set when P1-B-2 replaced its ready placeholder with the conversation
- * workbench, and Customers left it when the Contacts slice replaced its
- * placeholder with the read-only contact directory.
+ * Monitor has no surface yet and Data's route now lands on the audit page, so
+ * the placeholder components still render one centered settings card through
+ * the shared `ProductPlaceholder` — never a mock dashboard. These tests render
+ * the real components through Vite's SSR graph: the card is presentational and
+ * needs only the translation catalog. Conversations left this set when P1-B-2
+ * replaced its ready placeholder with the conversation workbench, Customers
+ * left it when the Contacts slice replaced its placeholder with the read-only
+ * contact directory, and Data left it with the A4 audit read surface; its
+ * component and key stay cataloged until the Monitor surface retires them.
  */
 import assert from "node:assert/strict";
 import test from "node:test";

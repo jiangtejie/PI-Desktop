@@ -41,7 +41,7 @@ import {
 import { AppOverlayHost } from "../startup/AppOverlayHost";
 import { ConversationsSurface } from "../wechat/conversations/ConversationsSurface";
 import { CustomersSurface } from "../wechat/customers/CustomersSurface";
-import { DataPlaceholder } from "../wechat/placeholders/DataPlaceholder";
+import { WechatDataPage } from "../wechat/data/WechatDataPage";
 import { MonitorPlaceholder } from "../wechat/placeholders/MonitorPlaceholder";
 import { PrivateDomainNav } from "../wechat/shell/PrivateDomainNav";
 import { ProductTitlebar } from "../wechat/shell/ProductTitlebar";
@@ -371,7 +371,7 @@ export function AppShell() {
                   ) : page === "customers" ? (
                     <CustomersSurface settingsOpen={settingsOpen} />
                   ) : (
-                    <DataPlaceholder />
+                    <WechatDataPage />
                   )
                 ) : (
                   <ChatSurface visible={page === "chat"} />

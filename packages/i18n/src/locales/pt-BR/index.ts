@@ -101,6 +101,33 @@ export const ptBR = {
       dataTitle: "Os dados ainda não estão disponíveis",
       dataBody: "As ferramentas de exportação e arquivamento serão adicionadas em uma fase posterior.",
     },
+    data: {
+      title: "Dados",
+      subtitle:
+        "O registro de auditoria deste posto de trabalho: turnos, entradas e mudanças de operador.",
+      refresh: "Atualizar",
+      loading: "Carregando registros de auditoria…",
+      filterLabel: "Filtro de operador",
+      filterAll: "Todos os operadores",
+      columnTime: "Hora",
+      columnKind: "Tipo",
+      columnOperator: "Operador",
+      columnStatus: "Status",
+      columnReason: "Motivo",
+      tableLabel: "Registros de auditoria recentes",
+      systemOperator: "Sistema",
+      timeUnknown: "Hora indisponível",
+      emptyTitle: "Ainda não há registros de auditoria",
+      emptyBody:
+        "Registros de turnos, entradas e mudanças de operador aparecerão aqui.",
+      errorTitle: "Não foi possível carregar o registro de auditoria.",
+      unlockTitle: "As ações de administrador estão bloqueadas",
+      unlockBody:
+        "Digite o PIN deste administrador para ler o registro de auditoria de toda a equipe.",
+      unlockAction: "Desbloquear",
+      exportTitle: "Exportar",
+      exportNotReady: "A exportação ainda não está disponível.",
+    },
     customers: {
       title: "Clientes",
       subtitle: "Contatos do WeChat somente leitura da conta conectada.",

@@ -101,6 +101,33 @@ export const fr = {
       dataTitle: "Les données ne sont pas encore disponibles",
       dataBody: "Les outils d'exportation et d'archivage seront ajoutés dans une phase ultérieure.",
     },
+    data: {
+      title: "Données",
+      subtitle:
+        "Le journal d'audit de ce poste : vacations, connexions et modifications d'opérateur.",
+      refresh: "Actualiser",
+      loading: "Chargement du journal d'audit…",
+      filterLabel: "Filtre d'opérateur",
+      filterAll: "Tous les opérateurs",
+      columnTime: "Heure",
+      columnKind: "Type",
+      columnOperator: "Opérateur",
+      columnStatus: "Statut",
+      columnReason: "Motif",
+      tableLabel: "Entrées d'audit récentes",
+      systemOperator: "Système",
+      timeUnknown: "Heure indisponible",
+      emptyTitle: "Aucune entrée d'audit pour l'instant",
+      emptyBody:
+        "Les entrées de vacation, de connexion et de modification d'opérateur apparaîtront ici.",
+      errorTitle: "Impossible de charger le journal d'audit.",
+      unlockTitle: "Les actions d'administrateur sont verrouillées",
+      unlockBody:
+        "Saisissez le PIN de cet administrateur pour lire le journal d'audit de toute l'équipe.",
+      unlockAction: "Déverrouiller",
+      exportTitle: "Exporter",
+      exportNotReady: "L'export n'est pas encore disponible.",
+    },
     customers: {
       title: "Clients",
       subtitle: "Contacts WeChat en lecture seule du compte connecté.",
