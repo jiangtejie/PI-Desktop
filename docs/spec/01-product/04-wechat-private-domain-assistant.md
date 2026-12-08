@@ -11,6 +11,12 @@
 > PI-Desktop baseline and does not change the frozen decisions in
 > [00-baseline.md](../00-baseline.md). Any conflict with the frozen process,
 > data-ownership, or security model is resolved by an ADR before code lands.
+>
+> Positioning update (2026-12-08): for the team-console product line, the
+> target users, navigation, and the sending/automation non-goals of this
+> document are superseded by
+> [06-wechat-team-console.md](06-wechat-team-console.md). The data-path and
+> security decisions here still apply unless 06 says otherwise.
 
 ## 1. Decision summary
 
@@ -852,4 +858,11 @@ Do not reuse:
   staged; a failed derivation keeps verified database keys and falls
   back to the optional `PI_WECHAT_WDECODE_CLI` helper, then the manual
   import. The key never enters logs, tool output, or the renderer.
+- 2026-12-08: Positioning moves to a team console. The product now targets
+  a 2–5 person team sharing one Windows workstation and rotating one
+  WeChat account; sending becomes a core capability under a controlled
+  full-auto envelope, with light local login/PIN and two-level roles. See
+  [06-wechat-team-console.md](06-wechat-team-console.md) for the new
+  positioning, identity model, and phased rollout; this document remains
+  the P0 read-only data-path baseline.
 
