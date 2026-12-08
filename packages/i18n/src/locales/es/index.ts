@@ -236,6 +236,32 @@ export const es = {
       },
     },
   },
+  /**
+   * Identidad de operador del panel de equipo (Phase A): la puerta de
+   * inicio/turno y el distintivo de turno en la barra lateral.
+   */
+  "operators": {
+    "gateTitle": "¿Quién está de turno?",
+    "gateBody": "El mostrador de servicio comparte un solo equipo. Elige un operador para iniciar el turno.",
+    "setupTitle": "Crea el primer administrador",
+    "setupBody": "Esta cuenta gestiona la política de respuestas automáticas y los operadores.",
+    "nameLabel": "Nombre",
+    "pinLabel": "PIN",
+    "pinConfirm": "Confirmar PIN",
+    "pinOptional": "Déjalo vacío para no usar PIN",
+    "pinRequired": "Se requiere un PIN de al menos 4 caracteres",
+    "verify": "Iniciar turno",
+    "switchOperator": "Cambiar de operador",
+    "lockedTitle": "Equipo bloqueado",
+    "lockedBody": "El bloqueo por inactividad devolvió este equipo a la selección de operadores.",
+    "onShift": "De turno",
+    "admin": "Administrador",
+    "wrongPin": "El PIN no coincide",
+    "selectOperator": "Elige un operador",
+    "errorAuthRequired": "El turno terminó. Elige un operador para continuar.",
+    "errorForbidden": "Esta acción requiere un administrador.",
+    "errorUnknown": "El equipo no respondió. Inténtalo de nuevo."
+  },
   "app": {
     "shellName": "Private-Domain Assistant",
     "tagline": "Socio de codificación de IA local",
@@ -1217,6 +1243,25 @@ export const es = {
   "settings": {
     "wechat": "WeChat",
     "wechatSubtitle": "Acceso de solo lectura a los datos de WeChat de este equipo Windows para las herramientas de WeChat de PI.",
+    "team": "Equipo y permisos",
+    "teamSubtitle": "Operadores de este equipo, sus roles y el bloqueo por inactividad.",
+    "teamOperators": "Operadores",
+    "teamAdd": "Añadir operador",
+    "teamRole": "Rol",
+    "teamRoleAdmin": "Administrador",
+    "teamRoleOperator": "Operador",
+    "teamIdleLock": "Bloquear el equipo tras",
+    "teamIdleLockValue": "Operadores 10 minutos · administradores desbloqueados 5 minutos",
+    "teamPinRecovery": "Un PIN de administrador olvidado solo puede restablecerse con acceso al sistema operativo de esta máquina.",
+    "teamPin": "PIN",
+    "teamDisable": "Desactivar",
+    "teamEnable": "Activar",
+    "teamDisabled": "Desactivado",
+    "teamUnlockTitle": "Las acciones de administrador están bloqueadas",
+    "teamUnlockBody": "Introduce el PIN de este administrador para gestionar operadores.",
+    "teamUnlock": "Desbloquear",
+    "teamPromoteTitle": "Hacer administrador a {{name}}",
+    "teamPromoteConfirm": "Hacer administrador",
     "startupGuide": "Guía de inicio",
     "startupGuideDesc": "Vuelve a ver las indicaciones de configuración del modelo y del atajo del lanzador de plugins.",
     "openStartupGuide": "Abrir guía",
@@ -1429,7 +1474,8 @@ sklm: {
       "remoteHosts": "Hosts remotos",
       "info": "Información",
       "voice": "Voz",
-      "wechat": "WeChat"
+      "wechat": "WeChat",
+      "team": "Equipo"
     },
     "configSync": {
       title: "Cloud sync",

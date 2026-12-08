@@ -95,6 +95,7 @@ import {
   Trash2,
   TriangleAlert,
   UserRound,
+  Users,
   Undo2,
   Video,
   Volume2,
@@ -229,6 +230,8 @@ export const IconVolume = icon(Volume2);
 export const IconPlug = icon(Plug);
 export const IconSlash = icon(Slash);
 export const IconUser = icon(UserRound);
+/** The workstation's operator directory (Settings -> Team). */
+export const IconUsers = icon(Users);
 /** A signed-in vendor account, as opposed to a pasted key. */
 export const IconKey = icon(KeyRound);
 export const IconLogOut = icon(LogOut);

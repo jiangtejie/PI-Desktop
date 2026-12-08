@@ -780,3 +780,222 @@
 .wechat-root-path {
   overflow-wrap: anywhere;
 }
+
+/*
+  Team console identity (Phase A): the boot/shift operator gate, the rail's
+  on-shift chip, and the Team settings page. The gate reuses the shared
+  dialog surface; only the choice list, the initials chip, and the settings
+  row actions are new geometry. Everything paints from surface tokens so
+  contributed themes keep the same reach.
+*/
+
+.operator-gate {
+  width: min(100%, 520px);
+}
+
+/* Identity precedes every shell overlay. The startup guide, the release
+   announcement, and an already-open Settings dialog mount into the same
+   overlay root later and would otherwise paint above the gate; 42 keeps the
+   gate over them and their menu layers (41) while leaving toasts on top. */
+.operator-gate-overlay {
+  z-index: 42;
+}
+
+.operator-gate-head {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 14px;
+}
+
+.operator-gate-title {
+  margin: 0;
+  color: var(--ds-text-primary);
+  font-size: var(--text-lg);
+  font-weight: var(--font-weight-semibold);
+  line-height: var(--leading-tight);
+}
+
+.operator-gate-body {
+  margin: 0;
+  color: var(--ds-text-secondary);
+  font-size: var(--text-sm);
+  line-height: var(--leading-body);
+}
+
+.operator-gate-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.operator-gate-loading {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--ds-text-secondary);
+  font-size: var(--text-sm);
+}
+
+.operator-gate-choices {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+/* One selectable operator: a shared ghost button lifted into a card row so
+   the whole row is the hit target and the list stays keyboard reachable. */
+.operator-gate-choice {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--ds-border-default);
+  border-radius: var(--radius-md);
+  background: var(--ds-bg-primary);
+  text-align: left;
+}
+
+.operator-gate-choice:hover:not(:disabled) {
+  background: var(--ds-bg-hover);
+  color: var(--ds-text-primary);
+}
+
+.operator-gate-choice.is-selected,
+.operator-gate-choice[aria-pressed="true"] {
+  border-color: var(--ds-accent);
+  background: var(--ds-bg-active);
+  color: var(--ds-text-primary);
+}
+
+.operator-gate-choice:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.operator-gate-initials {
+  display: grid;
+  flex: 0 0 auto;
+  width: 32px;
+  height: 32px;
+  place-items: center;
+  border-radius: var(--radius-full);
+  background: var(--ds-bg-active);
+  color: var(--ds-text-secondary);
+  font-size: var(--text-xs);
+  font-weight: var(--font-weight-semibold);
+  text-transform: uppercase;
+}
+
+.operator-gate-choice-copy {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.operator-gate-choice-name {
+  overflow: hidden;
+  color: var(--ds-text-primary);
+  font-size: var(--text-sm);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.operator-gate-choice-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+
+.operator-gate-error {
+  margin: 0;
+  color: var(--ds-error);
+  font-size: var(--text-sm);
+  line-height: var(--leading-body);
+}
+
+.operator-gate-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+/* The rail's identity chip: the on-shift operator above the gear. */
+.private-domain-operator {
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+
+.private-domain-operator .operator-gate-initials {
+  width: 28px;
+  height: 28px;
+  font-size: var(--text-2xs);
+}
+
+.private-domain-operator:hover .operator-gate-initials {
+  background: var(--ds-bg-hover);
+  color: var(--ds-text-primary);
+}
+
+/* Settings -> Team & permissions. */
+
+.team-settings-row-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+
+.team-settings-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.team-settings-readonly {
+  color: var(--ds-text-secondary);
+  font-size: var(--text-sm);
+  line-height: var(--leading-body);
+}
+
+.team-settings-unlock {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  padding: 12px 14px;
+}
+
+.team-settings-unlock label {
+  flex: 1 1 auto;
+}
+
+.team-settings-error {
+  margin: 0;
+  color: var(--ds-error);
+  font-size: var(--text-sm);
+  line-height: var(--leading-body);
+}
+
+.team-settings-unlock .team-settings-error {
+  padding: 0 14px 12px;
+}
+
+.team-settings-notice {
+  margin: 0;
+  padding: 12px 14px;
+  border: 1px solid var(--ds-border-subtle);
+  border-radius: var(--radius-md);
+  background: var(--ds-bg-primary);
+  color: var(--ds-text-secondary);
+  font-size: var(--text-sm);
+  line-height: var(--leading-body);
+}
+
+.team-settings-dialog {
+  width: min(100%, 440px);
+}

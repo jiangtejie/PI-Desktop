@@ -25,6 +25,7 @@ export type SettingsTabId =
   | "modes"
   | "projects"
   | "wechat"
+  | "team"
   | "system"
   | "sync"
   | "remoteHosts"
@@ -368,6 +369,22 @@ export const SETTINGS_NAV: SettingsNavEntry[] = [
       "wechat.consent.title",
       "wechat.issuesSettings.title",
       "wechat.issuesSettings.enable",
+    ],
+  },
+  {
+    id: "team",
+    labelKey: "settings.nav.team",
+    titleKey: "settings.team",
+    subtitleKey: "settings.teamSubtitle",
+    group: "workspace",
+    // The workstation's operator directory; rows sit beside the WeChat
+    // connection because both decide who this shared machine serves.
+    keywordKeys: [
+      "settings.team",
+      "settings.teamOperators",
+      "settings.teamIdleLock",
+      "settings.teamRole",
+      "settings.teamPin",
     ],
   },
   {

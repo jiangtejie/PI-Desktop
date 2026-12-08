@@ -236,6 +236,32 @@ export const de = {
       },
     },
   },
+  /**
+   * Bedieneridentität der Teamkonsole (Phase A): Start-/Schicht-Sperre und
+   * die Schichtanzeige in der Leiste.
+   */
+  "operators": {
+    "gateTitle": "Wer ist im Dienst?",
+    "gateBody": "Der Servicetresen teilt sich einen Arbeitsplatz. Wählen Sie eine Bedienerin oder einen Bediener, um die Schicht zu starten.",
+    "setupTitle": "Ersten Administrator anlegen",
+    "setupBody": "Dieses Konto verwaltet die Auto-Antwort-Richtlinie und die Bediener.",
+    "nameLabel": "Name",
+    "pinLabel": "PIN",
+    "pinConfirm": "PIN bestätigen",
+    "pinOptional": "Leer lassen für keinen PIN",
+    "pinRequired": "Ein PIN mit mindestens 4 Zeichen ist erforderlich",
+    "verify": "Schicht starten",
+    "switchOperator": "Bediener wechseln",
+    "lockedTitle": "Arbeitsplatz gesperrt",
+    "lockedBody": "Die Leerlaufsperre hat diesen Arbeitsplatz zurück zur Bedienerauswahl gebracht.",
+    "onShift": "Im Dienst",
+    "admin": "Administrator",
+    "wrongPin": "PIN stimmt nicht überein",
+    "selectOperator": "Bediener auswählen",
+    "errorAuthRequired": "Die Schicht ist beendet. Wählen Sie erneut einen Bediener.",
+    "errorForbidden": "Diese Aktion erfordert einen Administrator.",
+    "errorUnknown": "Der Arbeitsplatz hat nicht geantwortet. Versuchen Sie es erneut."
+  },
   "app": {
     "shellName": "Private-Domain Assistant",
     "tagline": "Lokaler AI-Codierungspartner",
@@ -1218,6 +1244,25 @@ export const de = {
   "settings": {
     "wechat": "WeChat",
     "wechatSubtitle": "Schreibgeschützter Zugriff auf die WeChat-Daten dieses Windows-Computers für die WeChat-Werkzeuge von PI.",
+    "team": "Team und Berechtigungen",
+    "teamSubtitle": "Bediener an diesem Arbeitsplatz, ihre Rollen und die Leerlaufsperre.",
+    "teamOperators": "Bediener",
+    "teamAdd": "Bediener hinzufügen",
+    "teamRole": "Rolle",
+    "teamRoleAdmin": "Administrator",
+    "teamRoleOperator": "Bediener",
+    "teamIdleLock": "Arbeitsplatz sperren nach",
+    "teamIdleLockValue": "Bediener 10 Minuten · entsperrte Administratoren 5 Minuten",
+    "teamPinRecovery": "Ein vergessener Admin-PIN kann nur mit Betriebssystemzugriff auf dieses Gerät zurückgesetzt werden.",
+    "teamPin": "PIN",
+    "teamDisable": "Deaktivieren",
+    "teamEnable": "Aktivieren",
+    "teamDisabled": "Deaktiviert",
+    "teamUnlockTitle": "Administratoraktionen sind gesperrt",
+    "teamUnlockBody": "Geben Sie den PIN dieses Administrators ein, um Bediener zu verwalten.",
+    "teamUnlock": "Entsperren",
+    "teamPromoteTitle": "{{name}} zum Administrator machen",
+    "teamPromoteConfirm": "Zum Administrator machen",
     "startupGuide": "Einführung",
     "startupGuideDesc": "Tipps zur Modelleinrichtung und zum Tastenkürzel des Plugin-Starters erneut ansehen.",
     "openStartupGuide": "Einführung öffnen",
@@ -1430,7 +1475,8 @@ sklm: {
       "remoteHosts": "Remote-Hosts",
       "info": "Informationen",
       "voice": "Sprache",
-      "wechat": "WeChat"
+      "wechat": "WeChat",
+      "team": "Team"
     },
     "configSync": {
       title: "Cloud sync",

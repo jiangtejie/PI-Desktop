@@ -32,6 +32,7 @@ import {
   IconSparkles,
   IconCloudDown,
   IconMic,
+  IconUsers,
   IconWorkflow,
 } from "../../components/icons";
 import { Badge, cx } from "../../components/ui";
@@ -192,6 +193,7 @@ export function SettingsPage() {
       modes: <IconWorkflow size={14} />,
       projects: <IconArchive size={14} />,
       wechat: <IconSmartphone size={14} />,
+      team: <IconUsers size={14} />,
       system: <IconMonitor size={14} />,
       sync: <IconCloudDown size={14} />,
       remoteHosts: <IconGlobe size={14} />,

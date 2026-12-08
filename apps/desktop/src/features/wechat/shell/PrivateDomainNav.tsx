@@ -1,4 +1,5 @@
 import { useTranslation } from "react-i18next";
+import type { WechatOperatorSession } from "@pi-desktop/shared";
 import {
   IconChat,
   IconDatabase,
@@ -12,6 +13,7 @@ import {
   type PrivateDomainPage,
   isPrivateDomainPage,
 } from "../../../lib/private-domain-pages";
+import { operatorInitials } from "../../operators/use-wechat-operator";
 import type { AppState } from "../../../stores/app-state";
 
 export type PrivateDomainNavProps = {
@@ -19,6 +21,14 @@ export type PrivateDomainNavProps = {
   /** Product destinations and the PI Assistant shell. */
   onNavigate: (page: PrivateDomainPage | "chat") => void;
   onOpenSettings: () => void;
+  /**
+   * The operator on shift. Rendered as the rail's identity chip above the
+   * settings gear; null while the gate covers the shell, so the footer never
+   * shows an identity nobody verified.
+   */
+  operator?: WechatOperatorSession | null;
+  /** Reopen the gate for a shift switch (lock, then operator selection). */
+  onSwitchOperator?: () => void;
 };
 
 const items = [
@@ -32,8 +42,16 @@ export function PrivateDomainNav({
   page,
   onNavigate,
   onOpenSettings,
+  operator = null,
+  onSwitchOperator,
 }: PrivateDomainNavProps) {
   const { t } = useTranslation();
+  const operatorRole =
+    operator === null
+      ? ""
+      : operator.role === "admin"
+        ? t("settings.teamRoleAdmin")
+        : t("settings.teamRoleOperator");
   return (
     <nav className="private-domain-nav" aria-label={t("privateDomain.nav.label")}>
       {/* The brand is the return path to the PI Assistant shell. The
@@ -69,6 +87,20 @@ export function PrivateDomainNav({
         })}
       </div>
       <div className="private-domain-footer">
+        {/* The on-shift operator, above the gear: identity before settings. */}
+        {operator !== null && onSwitchOperator !== undefined ? (
+          <TooltipButton
+            type="button"
+            className="private-domain-operator"
+            tooltip={`${operator.name} · ${operatorRole}`}
+            data-nav="operator-shift"
+            onClick={onSwitchOperator}
+          >
+            <span className="operator-gate-initials" aria-hidden>
+              {operatorInitials(operator.name)}
+            </span>
+          </TooltipButton>
+        ) : null}
         <TooltipButton
           type="button"
           tooltip={t("nav.settings")}

@@ -236,6 +236,32 @@ export const fr = {
       },
     },
   },
+  /**
+   * Identité d'opérateur du pupitre d'équipe (Phase A) : le portail de
+   * démarrage/service et la pastille de service dans le rail.
+   */
+  "operators": {
+    "gateTitle": "Qui est de service ?",
+    "gateBody": "Le comptoir de service partage un seul poste. Choisissez un opérateur pour démarrer le service.",
+    "setupTitle": "Créer le premier administrateur",
+    "setupBody": "Ce compte gère la politique de réponse automatique et les opérateurs.",
+    "nameLabel": "Nom",
+    "pinLabel": "PIN",
+    "pinConfirm": "Confirmer le PIN",
+    "pinOptional": "Laissez vide pour ne pas définir de PIN",
+    "pinRequired": "Un PIN d'au moins 4 caractères est requis",
+    "verify": "Démarrer le service",
+    "switchOperator": "Changer d'opérateur",
+    "lockedTitle": "Poste verrouillé",
+    "lockedBody": "Le verrouillage d'inactivité a renvoyé ce poste à la sélection d'opérateur.",
+    "onShift": "De service",
+    "admin": "Administrateur",
+    "wrongPin": "Le PIN ne correspond pas",
+    "selectOperator": "Choisir un opérateur",
+    "errorAuthRequired": "Le service est terminé. Choisissez un opérateur pour continuer.",
+    "errorForbidden": "Cette action nécessite un administrateur.",
+    "errorUnknown": "Le poste n'a pas répondu. Réessayez."
+  },
   "app": {
     "shellName": "Private-Domain Assistant",
     "tagline": "Partenaire de codage IA local",
@@ -1218,6 +1244,25 @@ export const fr = {
   "settings": {
     "wechat": "WeChat",
     "wechatSubtitle": "Accès en lecture seule aux données WeChat de cet ordinateur Windows pour les outils WeChat de PI.",
+    "team": "Équipe et autorisations",
+    "teamSubtitle": "Opérateurs de ce poste, leurs rôles et le verrouillage d'inactivité.",
+    "teamOperators": "Opérateurs",
+    "teamAdd": "Ajouter un opérateur",
+    "teamRole": "Rôle",
+    "teamRoleAdmin": "Administrateur",
+    "teamRoleOperator": "Opérateur",
+    "teamIdleLock": "Verrouiller le poste après",
+    "teamIdleLockValue": "Opérateurs 10 minutes · administrateurs déverrouillés 5 minutes",
+    "teamPinRecovery": "Un PIN administrateur oublié ne peut être réinitialisé qu'avec un accès au système d'exploitation de cette machine.",
+    "teamPin": "PIN",
+    "teamDisable": "Désactiver",
+    "teamEnable": "Activer",
+    "teamDisabled": "Désactivé",
+    "teamUnlockTitle": "Les actions d'administrateur sont verrouillées",
+    "teamUnlockBody": "Saisissez le PIN de cet administrateur pour gérer les opérateurs.",
+    "teamUnlock": "Déverrouiller",
+    "teamPromoteTitle": "Faire de {{name}} un administrateur",
+    "teamPromoteConfirm": "Nommer administrateur",
     "startupGuide": "Guide de démarrage",
     "startupGuideDesc": "Revoir les conseils de configuration du modèle et du raccourci du lanceur de plugins.",
     "openStartupGuide": "Ouvrir le guide",
@@ -1430,7 +1475,8 @@ sklm: {
       "remoteHosts": "Hôtes distants",
       "info": "Informations",
       "voice": "Voix",
-      "wechat": "WeChat"
+      "wechat": "WeChat",
+      "team": "Équipe"
     },
     "configSync": {
       title: "Cloud sync",

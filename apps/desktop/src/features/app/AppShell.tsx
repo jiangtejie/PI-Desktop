@@ -31,6 +31,11 @@ import { isPrivateDomainPage } from "../../lib/private-domain-pages";
 import { workPanelLayout } from "../../lib/work-panel-resize";
 import { useAppStore } from "../../stores/app-store";
 import { LiveVoiceStatusHost } from "../voice/live/LiveVoiceStatusHost";
+import { OperatorGate } from "../operators/OperatorGate";
+import {
+  useWechatOperator,
+  useWechatOperatorRuntime,
+} from "../operators/use-wechat-operator";
 import { AppOverlayHost } from "../startup/AppOverlayHost";
 import { ConversationsSurface } from "../wechat/conversations/ConversationsSurface";
 import { CustomersSurface } from "../wechat/customers/CustomersSurface";
@@ -115,6 +120,11 @@ export function AppShell() {
   const settingsOpen = useAppStore((s) => s.settingsOpen);
   const setPage = useAppStore((s) => s.setPage);
   const openSettings = useAppStore((s) => s.openSettings);
+  // The workstation's on-shift operator: Main owns the session, idle window,
+  // and admin window; the runtime only forwards activity and presents the
+  // local lock. The gate overlays the shell without unmounting anything below.
+  const operator = useWechatOperatorRuntime({ ready });
+  const lockOperatorShift = useWechatOperator((s) => s.lock);
   const [toastAnchor, setToastAnchor] = useState<HTMLElement | null>(null);
   useCopyTex();
 
@@ -182,6 +192,8 @@ export function AppShell() {
               page={page}
               onNavigate={(target) => setPage(target)}
               onOpenSettings={openSettings}
+              operator={operator.session}
+              onSwitchOperator={() => void lockOperatorShift("switch")}
             />
           ) : null}
           {!productPage && (!sidebarCollapsed || sidebarExiting) ? (
@@ -419,6 +431,7 @@ export function AppShell() {
           )}
         </div>
         <AppOverlayHost active={!showSplash} />
+        {operator.status !== "active" ? <OperatorGate /> : null}
         <SearchDialog open={searchOpen} onClose={() => setSearchOpen(false)} />
         <ToastHost anchorElement={toastAnchor} />
         <LiveVoiceStatusHost />
