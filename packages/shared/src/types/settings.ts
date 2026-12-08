@@ -99,6 +99,12 @@ export type AppSettings = {
   wechatSendEnabled?: boolean;
   /** Emergency stop: blocks every outbound send while true. */
   wechatSendPaused?: boolean;
+  /** Guard limits; absent uses the spec defaults (200 / 3 / 20). */
+  wechatSendDailyLimit?: number;
+  wechatSendBurstMax?: number;
+  wechatSendDupMax?: number;
+  /** Epoch ms of the last breaker reset; older missing sends stop counting. */
+  wechatSendBreakerResetAt?: number;
   defaultMode: Mode;
   /**
    * Keep retryable provider/network failures retrying until the request succeeds.

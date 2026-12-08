@@ -7,7 +7,7 @@ import { SettingsCard, SettingsRow } from "../settings/primitives";
 import { WechatIssueSettings } from "../settings/wechat-issues/WechatIssueSettings";
 import { useWechatConnectionFlow } from "./use-wechat-connection-flow";
 import { WechatActionErrorNotice } from "./WechatActionErrorNotice";
-import { SettingsToggle } from "../../components/ui";
+import { Button, Input, SettingsToggle } from "../../components/ui";
 import { WechatConnectionCard } from "./WechatConnectionCard";
 import { WechatSettingsGateView } from "./WechatSettingsGate";
 import { useWechatOperator } from "../operators/use-wechat-operator";
@@ -143,6 +143,53 @@ function WechatSettingsContent({
             })
           }
         />
+      </SettingsRow>
+      <SettingsRow title={t("wechat.sendSettings.dailyLimit")}>
+        <Input
+          type="number"
+          min={1}
+          inputMode="numeric"
+          aria-label={t("wechat.sendSettings.dailyLimit")}
+          defaultValue={settings.wechatSendDailyLimit ?? 200}
+          onBlur={(event) => {
+            const value = Number(event.target.value);
+            void saveSettings({ wechatSendDailyLimit: Number.isFinite(value) && value > 0 ? Math.floor(value) : undefined });
+          }}
+        />
+      </SettingsRow>
+      <SettingsRow title={t("wechat.sendSettings.burstMax")}>
+        <Input
+          type="number"
+          min={1}
+          inputMode="numeric"
+          aria-label={t("wechat.sendSettings.burstMax")}
+          defaultValue={settings.wechatSendBurstMax ?? 3}
+          onBlur={(event) => {
+            const value = Number(event.target.value);
+            void saveSettings({ wechatSendBurstMax: Number.isFinite(value) && value > 0 ? Math.floor(value) : undefined });
+          }}
+        />
+      </SettingsRow>
+      <SettingsRow title={t("wechat.sendSettings.dupMax")}>
+        <Input
+          type="number"
+          min={1}
+          inputMode="numeric"
+          aria-label={t("wechat.sendSettings.dupMax")}
+          defaultValue={settings.wechatSendDupMax ?? 20}
+          onBlur={(event) => {
+            const value = Number(event.target.value);
+            void saveSettings({ wechatSendDupMax: Number.isFinite(value) && value > 0 ? Math.floor(value) : undefined });
+          }}
+        />
+      </SettingsRow>
+      <SettingsRow title={t("wechat.sendSettings.breakerReset")}>
+        <Button
+          variant="secondary"
+          onClick={() => void saveSettings({ wechatSendBreakerResetAt: Date.now() })}
+        >
+          {t("wechat.sendSettings.breakerResetAction")}
+        </Button>
       </SettingsRow>
     </SettingsCard>
   );
