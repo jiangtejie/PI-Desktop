@@ -13,6 +13,8 @@ import { installWechatConnectionController } from "../wechat-connection";
 import { createElectronWechatConnectionController } from "../wechat-connection-electron";
 import { registerWechatIpc } from "./wechat-ipc";
 import { registerWechatIssuesIpc } from "./wechat-issues-ipc";
+import { registerWechatOperatorsIpc } from "./wechat-operators-ipc";
+import { createWechatOperatorSession } from "../wechat-operator-session";
 import { registerDiagnosticsIpc } from "./diagnostics-ipc";
 import { registerStartupAnimationIpc } from "./startup-animation-ipc";
 import { registerMarketIpc } from "./market-ipc";
@@ -308,6 +310,16 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
     // The engine is created and started by the application bootstrap
     // (bootstrap/startup.ts); until then `analyze` fails closed.
     getEngine: getWechatIssueEngine,
+  });
+  // The operator session singleton sits next to the connection controller:
+  // it is the workstation's on-shift operator and idle/admin windows, owned
+  // by Main for the lifetime of these registrations.
+  const wechatOperatorSession = createWechatOperatorSession({ getHost });
+  registerWechatOperatorsIpc({
+    registrar,
+    getMainWindow,
+    getHost,
+    session: wechatOperatorSession,
   });
   registerStorageIpc({ registrar, getMainWindow, restart: dependencies.restartForStorage });
   registerNotificationIpc({

@@ -1,5 +1,5 @@
 export const PROTOCOL_VERSION = 11 as const;
-export const SCHEMA_VERSION = 37 as const;
+export const SCHEMA_VERSION = 38 as const;
 export const APP_ID = "net.aiuo.pi-desktop";
 export const APP_NAME = "PI-Desktop";
 /** User-facing product name; the installer, app ID and updater keep APP_NAME. */
@@ -134,6 +134,21 @@ export const IPC = {
     wechatIssuesWatchSet: "pi-desktop/wechat/issues.watch.set",
     wechatIssuesSetStatus: "pi-desktop/wechat/issues.status",
     wechatIssuesAnalyze: "pi-desktop/wechat/issues.analyze",
+    /**
+     * Phase A team console identity (all sender-asserted). The operator
+     * directory, the on-shift session, and the audit read surface. Main owns
+     * the session state, the idle and admin windows, and PIN verification;
+     * the renderer presents selection and collects PINs only, and every admin
+     * channel re-checks the role in Main.
+     */
+    wechatOperatorsList: "pi-desktop/wechat/operators.list",
+    wechatOperatorsVerify: "pi-desktop/wechat/operators.verify",
+    wechatOperatorsTouch: "pi-desktop/wechat/operators.touch",
+    wechatOperatorsLock: "pi-desktop/wechat/operators.lock",
+    wechatOperatorsCreate: "pi-desktop/wechat/operators.create",
+    wechatOperatorsUpdate: "pi-desktop/wechat/operators.update",
+    wechatOperatorsAdminUnlock: "pi-desktop/wechat/operators.adminUnlock",
+    wechatAuditList: "pi-desktop/wechat/audit.list",
     updatesGetState: "pi-desktop/updates/getState",
     updatesCheck: "pi-desktop/updates/check",
     updatesDownload: "pi-desktop/updates/download",

@@ -188,12 +188,25 @@ pub fn handle(st: &AppState, method: &str, params: Value) -> Result<Value, JsonR
             let id = required_str(&params, "id")?;
             let name = required_str(&params, "name")?;
             let role = required_str(&params, "role")?;
-            let pin_hash = required_str(&params, "pinHash")?;
-            let pin_salt = required_str(&params, "pinSalt")?;
-            validate_operator_fields(id, name, role, pin_hash, pin_salt)?;
+            // A PIN is optional at the directory level: the console requires
+            // one for administrators but lets operators sign in without one.
+            // The pair is stored together or not at all, so a half-written
+            // secret is refused instead of leaving an unusable login.
+            let pin_hash = optional_text(&params, "pinHash")?
+                .unwrap_or_default()
+                .trim()
+                .to_string();
+            let pin_salt = optional_text(&params, "pinSalt")?
+                .unwrap_or_default()
+                .trim()
+                .to_string();
+            if pin_hash.is_empty() != pin_salt.is_empty() {
+                return Err(invalid("pinHash and pinSalt must be set together"));
+            }
+            validate_operator_fields(id, name, role, &pin_hash, &pin_salt)?;
             let operator = st
                 .db
-                .wechat_operator_create(id, name, role, pin_hash, pin_salt)
+                .wechat_operator_create(id, name, role, &pin_hash, &pin_salt)
                 .map_err(internal)?;
             Ok(json!({ "operator": operator_row(&operator) }))
         }
@@ -345,6 +358,39 @@ mod tests {
         assert_eq!(row["name"], "Li");
         assert_eq!(row["hasPin"], true);
         assert!(row.get("pinHash").is_none() && row.get("pinSalt").is_none());
+    }
+
+    #[test]
+    fn a_pin_less_operator_is_created_and_lists_without_a_pin() {
+        let (_dir, st) = test_state();
+        let created = handle(
+            &st,
+            "wechat.operators.create",
+            json!({ "id": "op1", "name": "Zhao", "role": "operator" }),
+        )
+        .unwrap();
+        assert_eq!(created["operator"]["hasPin"], false);
+        assert!(created["operator"].get("pinHash").is_none());
+        assert!(created["operator"].get("pinSalt").is_none());
+
+        let listed = handle(&st, "wechat.operators.list", json!({})).unwrap();
+        assert_eq!(listed["operators"][0]["hasPin"], false);
+
+        // The secret of a PIN-less operator is the empty pair; Main skips the
+        // comparison entirely through `hasPin` and never treats it as a match.
+        let secret = handle(&st, "wechat.operators.secret", json!({ "id": "op1" })).unwrap();
+        assert_eq!(secret["pinHash"], "");
+        assert_eq!(secret["pinSalt"], "");
+
+        // A half-written secret pair is still refused.
+        let half = handle(
+            &st,
+            "wechat.operators.create",
+            json!({ "id": "op2", "name": "Li", "role": "admin", "pinHash": "aa" }),
+        )
+        .expect_err("half a secret");
+        assert_eq!(half.code, 1002);
+        assert_eq!(half.data, Some(json!({ "errorCode": "INVALID_PARAMS" })));
     }
 
     #[test]

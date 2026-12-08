@@ -257,6 +257,53 @@ export type WechatIssueSettings = {
   stalledDays?: number;
 };
 
+/**
+ * Phase A team console identity. Host-core owns the operator directory (schema
+ * v38); Main owns the on-shift session and every role decision. Hash material
+ * never crosses this surface: a summary says only whether a PIN is
+ * configured, and the session exposes `adminUnlocked` and `expiresAt` as its
+ * only renderer-visible truth.
+ */
+export type WechatOperatorRole = "admin" | "operator";
+
+export type WechatOperatorSummary = {
+  id: string;
+  name: string;
+  role: WechatOperatorRole;
+  disabled: boolean;
+  /** True when the operator has a PIN; the gate asks only when true. */
+  hasPin: boolean;
+};
+
+export type WechatOperatorSession = {
+  operatorId: string;
+  name: string;
+  role: WechatOperatorRole;
+  /** True inside the admin PIN window; Main re-checks it on every admin call. */
+  adminUnlocked: boolean;
+  /** Epoch ms when the idle lock returns the workstation to operator selection. */
+  expiresAt: number;
+};
+
+export type WechatOperatorList = {
+  operators: WechatOperatorSummary[];
+  /** Null while locked; the operator selection screen reads it. */
+  session: WechatOperatorSession | null;
+};
+
+/** One audit ledger row; the payload detail stays Main-side in Phase A. */
+export type WechatAuditRow = {
+  id: number;
+  kind: string;
+  operatorId: string | null;
+  conversationId: string | null;
+  messageId: string | null;
+  decisionId: string | null;
+  status: string;
+  reasonCode: string | null;
+  createdAt: number;
+};
+
 export function normalizeWechatIssueSettings(value: unknown): WechatIssueSettings {
   if (typeof value !== "object" || value === null) return { enabled: false };
   const raw = value as Record<string, unknown>;
