@@ -143,7 +143,17 @@ directory keep the behavior documented in
 [05](05-wechat-assistant-p1a-data-path.md) and the product changelog. Sending
 does not exist in the product yet.
 
-## 5. Controlled auto-reply [Planned — Phase B/C]
+## 5. Controlled auto-reply
+
+> **Send link and guards [Shipped — Phase B1/B2].** Manual sending is behind
+> the on-shift operator, the default-off `wechatSendEnabled` flag, and the
+> workstation-wide `wechatSendPaused` stop. Target uniqueness, pre-send
+> watermark, a single pre-paste retry, post-send verification, audit rows,
+> the daily cap (200), same-conversation burst (3/90s), duplicate content
+> (20/24h), and the two-consecutive-`missing` breaker are enforced in Main.
+> The composer and admin toggles are live; policy-value editing and the
+> breaker reset button remain **[Planned]**. Auto reply itself stays
+> **[Planned — Phase C]**.
 
 ### 5.1 Scope rules
 
@@ -251,7 +261,7 @@ require the unlocked admin window; an on-shift operator sees the forbidden
 notice, a locked administrator sees the shared unlock card. Export remains a
 placeholder and is gated with the rest when it ships.
 
-### Phase B — send link [Planned]
+### Phase B — send link [Shipped core; policy UI remaining]
 
 1. Guarded send + watermark verification + audit, behind a default-off flag;
    no retry beyond pre-paste failures.
