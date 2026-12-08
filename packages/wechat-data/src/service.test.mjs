@@ -3050,3 +3050,138 @@ test("caps message-search tool text at 64 KiB with deliveredCount", async () => 
   assert.equal(payload.messages[0].createdAt, 1_796_000_019_000);
   assert.ok(payload.messages.every((message) => message.text.length <= TOOL_SNIPPET_MAX));
 });
+
+/**
+ * Real-shaped adapter for `sessions.list` with last-direction reads: two
+ * private sessions whose latest message carries the direction, and an
+ * optional session whose thread read throws.
+ */
+async function connectedDirectionHandler({ failingSessionId = null } = {}) {
+  const calls = { listSessions: [], listMessages: [] };
+  const { instance } = fakeReal({
+    preflight: messagesPreflight,
+    async listSessions(limit) {
+      calls.listSessions.push(limit);
+      return [
+        sessionRow(0, { id: "direct-in" }),
+        sessionRow(1, { id: "direct-out" }),
+      ].slice(0, limit);
+    },
+    async listMessages(sessionId, limit) {
+      calls.listMessages.push([sessionId, limit]);
+      if (sessionId === failingSessionId) {
+        throw Object.assign(new Error("thread is unreadable"), {
+          code: "WECHAT_DB_BUSY",
+        });
+      }
+      return [
+        {
+          localId: 1,
+          serverId: "10",
+          sender: sessionId === "direct-out" ? "account" : "peer",
+          localType: 1,
+          content: "the latest word",
+          createTime: 1_796_000_000,
+          isSend: sessionId === "direct-out",
+        },
+      ].slice(0, limit);
+    },
+  });
+  const handler = createHandler({ realFactory: () => instance });
+  const connected = await handler.handle({
+    method: "connection.connect",
+    params: connectionPayload(),
+  });
+  assert.equal(connected.ok, true, JSON.stringify(connected));
+  return { handler, calls };
+}
+
+test("sessions.list fills the last message direction only when asked", async () => {
+  const { handler, calls } = await connectedDirectionHandler();
+
+  const plain = await handler.handle({ method: "sessions.list", params: { limit: 2 } });
+  assert.equal(plain.ok, true, JSON.stringify(plain));
+  assert.equal(
+    "lastMessageIsSend" in plain.data.sessions[0],
+    false,
+    "the default page carries no direction",
+  );
+  assert.equal("lastMessageKind" in plain.data.sessions[1], false);
+  assert.deepEqual(calls.listMessages, [], "a default read never opens a thread");
+
+  const directed = await handler.handle({
+    method: "sessions.list",
+    params: { limit: 2, includeLastDirection: true },
+  });
+  assert.equal(directed.ok, true, JSON.stringify(directed));
+  assert.deepEqual(
+    calls.listMessages,
+    [
+      ["direct-in", 1],
+      ["direct-out", 1],
+    ],
+    "one bounded latest-message read per returned row",
+  );
+  const [inbound, outbound] = directed.data.sessions;
+  assert.equal(inbound.lastMessageIsSend, false);
+  assert.equal(inbound.lastMessageKind, "text");
+  assert.equal(outbound.lastMessageIsSend, true);
+  assert.equal(outbound.lastMessageKind, "text");
+});
+
+test("a thread that cannot be read keeps its row without a direction", async () => {
+  const { handler } = await connectedDirectionHandler({ failingSessionId: "direct-in" });
+  const page = await handler.handle({
+    method: "sessions.list",
+    params: { limit: 2, includeLastDirection: true },
+  });
+  assert.equal(page.ok, true, JSON.stringify(page));
+  const [failed, intact] = page.data.sessions;
+  assert.equal(
+    "lastMessageIsSend" in failed,
+    false,
+    "the failed row keeps the field absent instead of guessing",
+  );
+  assert.equal("lastMessageKind" in failed, false);
+  assert.equal(intact.lastMessageIsSend, true, "the other row keeps its direction");
+});
+
+test("the direction fill only reads the returned page", async () => {
+  const { handler, calls } = await connectedDirectionHandler();
+  const page = await handler.handle({
+    method: "sessions.list",
+    params: { limit: 1, includeLastDirection: true },
+  });
+  assert.equal(page.ok, true, JSON.stringify(page));
+  assert.equal(page.data.sessions.length, 1);
+  assert.deepEqual(
+    calls.listMessages,
+    [["direct-in", 1]],
+    "rows beyond the page are never read",
+  );
+});
+
+test("fixture sessions derive the last direction from the store's latest row", async () => {
+  const handler = createHandler();
+  await handler.handle({ method: "connection.connect", params: { fixture: true } });
+
+  const plain = await handler.handle({ method: "sessions.list", params: {} });
+  assert.equal(plain.ok, true, JSON.stringify(plain));
+  for (const session of plain.data.sessions) {
+    assert.equal("lastMessageIsSend" in session, false, "no flag, no direction");
+    assert.equal("lastMessageKind" in session, false);
+  }
+
+  const directed = await handler.handle({
+    method: "sessions.list",
+    params: { limit: 10, includeLastDirection: true },
+  });
+  assert.equal(directed.ok, true, JSON.stringify(directed));
+  const byId = new Map(directed.data.sessions.map((session) => [session.id, session]));
+  // Every fixture thread ends with a customer message; "客服" would mark the
+  // account side.
+  for (const id of ["group-product", "direct-customer-a", "official-notice"]) {
+    assert.equal(byId.get(id).lastMessageIsSend, false, id);
+    assert.equal(byId.get(id).lastMessageKind, "text", id);
+  }
+});

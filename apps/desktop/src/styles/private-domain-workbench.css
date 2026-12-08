@@ -119,6 +119,21 @@
   min-width: 0;
 }
 
+/*
+  The All/Waiting filter rides the shared segmented pill; only the column
+  scale is local so the control stays narrow under the search field. Compound
+  selectors mirror projects.css: providers.css owns the base segment classes.
+*/
+.settings-segment.conversation-list-filter {
+  flex: none;
+  align-self: flex-start;
+}
+
+.settings-segment-item.conversation-filter-btn {
+  padding: 4px 10px;
+  font-size: var(--text-xs-plus);
+}
+
 .conversation-list-issues-toggle {
   position: relative;
   display: grid;

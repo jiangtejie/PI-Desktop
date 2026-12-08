@@ -287,7 +287,12 @@ export function createConversationsController(api: WechatDataApi): Conversations
         });
         return;
       }
-      const page = await api.sessions({ limit: SESSION_PAGE_LIMIT });
+      const page = await api.sessions({
+        limit: SESSION_PAGE_LIMIT,
+        // The list's waiting filter derives from the last message's direction
+        // (spec 06 §6.1); the service reads it for this bounded page only.
+        includeLastDirection: true,
+      });
       if (disposed || token !== generation) return;
       // A search started while the page was pending owns the list now: this
       // load must not publish its page or open a thread from it.
@@ -325,7 +330,14 @@ export function createConversationsController(api: WechatDataApi): Conversations
   };
   const searchSessions = async (query: string, token: number) => {
     try {
-      const page = await api.sessions({ query, limit: SESSION_PAGE_LIMIT });
+      // The search page replaces the list rows, so it carries the direction
+      // fields too; a query cleared back to "" must not blank the waiting
+      // state (only a full load re-reads it otherwise).
+      const page = await api.sessions({
+        query,
+        limit: SESSION_PAGE_LIMIT,
+        includeLastDirection: true,
+      });
       if (disposed || token !== listGeneration) return;
       publish({
         sessions: page.sessions,

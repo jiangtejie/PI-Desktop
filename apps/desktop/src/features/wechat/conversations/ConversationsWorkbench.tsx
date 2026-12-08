@@ -96,6 +96,7 @@ import type { IssuesScope } from "../issues/IssuesPanel";
 import { useWechatIssues } from "../issues/use-wechat-issues";
 import type { WechatIssuesState } from "../issues/use-wechat-issues";
 import { useAppStore } from "../../../stores/app-store";
+import type { ConversationListFilter } from "./conversation-waiting";
 import type { WechatDataApi } from "../wechat-data-api";
 
 /** How long typing settles before a query reaches the data service. */
@@ -202,6 +203,17 @@ export type ConversationsWorkbenchViewProps = {
   onSetWatch?: (sessionId: string, sessionTitle: string, watched: boolean) => void;
   /** Open smart issues of the open conversation; zero hides the badge. */
   threadIssueCount?: number;
+  /**
+   * The session column's row filter, owned by the container so a refresh or a
+   * thread selection never silently resets it. Defaults to All.
+   */
+  listFilter?: ConversationListFilter;
+  onListFilterChange?: (filter: ConversationListFilter) => void;
+  /**
+   * Watched session ids from the issue hook; the waiting rule lets a watched
+   * group wait on an inbound last message even when it is read.
+   */
+  watchedSessionIds?: ReadonlySet<string>;
   /** The side panel is open; its tab strip owns the destination switch. */
   sidePanelOpen?: boolean;
   /** Opens or closes the side panel (the last destination is remembered). */
@@ -227,6 +239,9 @@ export function ConversationsWorkbenchView({
   watched = false,
   onSetWatch,
   threadIssueCount = 0,
+  listFilter = "all",
+  onListFilterChange = () => undefined,
+  watchedSessionIds,
   sidePanelOpen = false,
   onToggleSidePanel,
   allIssuesAction,
@@ -265,6 +280,9 @@ export function ConversationsWorkbenchView({
           onSelectMessageHit={onSelectMessageHit}
           issueCounts={issueCounts}
           allIssuesAction={allIssuesAction}
+          listFilter={listFilter}
+          onListFilterChange={onListFilterChange}
+          watchedSessionIds={watchedSessionIds}
         />
         <ConversationThread
           session={active}
@@ -316,6 +334,10 @@ export function ConversationsWorkbench({
     loadOlder,
   } = useWechatConversations(api);
   const [query, setQuery] = useState("");
+  // The waiting filter is a reading mode beside the search text: it never
+  // reaches the controller (the list only re-orders and narrows the rows it
+  // already has), and it survives refreshes and selections.
+  const [listFilter, setListFilter] = useState<ConversationListFilter>("all");
   const lastRequested = useRef("");
   // The hook's mount load already asked for the empty query, so the effect
   // tracks the last query it requested instead of skipping the first frame: a
@@ -375,6 +397,13 @@ export function ConversationsWorkbench({
       (row) => row.sessionId === activeWechat.id && row.watched,
     );
   const issueCounts = deriveIssueCounts(issuesState.issues);
+  // Watch rows arrive per session; the list's waiting rule reads the watched
+  // ids as a set, so a watched group waits even when it is read.
+  const watchedSessionIds = new Set(
+    issuesState.sessions
+      .filter((row) => row.watched)
+      .map((row) => row.sessionId),
+  );
   // The badge counts only what the panel can present: a disabled engine shows
   // its settings explanation, never a stored count. The thread toggle waits
   // for the first watch answer, so it never offers to watch a conversation
@@ -445,6 +474,9 @@ export function ConversationsWorkbench({
       threadIssueCount={
         activeWechat === null ? 0 : issueCounts[activeWechat.id] ?? 0
       }
+      listFilter={listFilter}
+      onListFilterChange={setListFilter}
+      watchedSessionIds={watchedSessionIds}
       sidePanelOpen={sidePanelOpen}
       onToggleSidePanel={toggleSidePanel}
       allIssuesAction={

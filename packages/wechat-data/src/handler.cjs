@@ -118,6 +118,12 @@ function createFixtureStore() {
   const listMessages = db.prepare(
     "SELECT id, session_id AS sessionId, sender, kind, text, created_at AS createdAt FROM messages WHERE session_id = ? ORDER BY created_at ASC LIMIT ?",
   );
+  // The session row's direction field needs the thread's newest fixture row;
+  // the fixture rows are already summaries (`sender === "客服"` is the account
+  // side), unlike the real reader's raw rows.
+  const latestMessage = db.prepare(
+    "SELECT id, session_id AS sessionId, sender, kind, text, created_at AS createdAt FROM messages WHERE session_id = ? ORDER BY created_at DESC LIMIT 1",
+  );
   // The watermark row itself counts as seen, so "unseen" is strictly newer.
   const listMessagesSince = db.prepare(
     "SELECT id, session_id AS sessionId, sender, kind, text, created_at AS createdAt FROM messages WHERE session_id = ? AND created_at > ? ORDER BY created_at ASC LIMIT ?",
@@ -126,6 +132,7 @@ function createFixtureStore() {
   return {
     listSessions: (limit) => listSessions.all(limit),
     listMessages: (sessionId, limit) => listMessages.all(sessionId, limit),
+    latestMessage: (sessionId) => latestMessage.get(sessionId),
     listMessagesSince: (sessionId, sinceMs, limit) =>
       listMessagesSince.all(sessionId, sinceMs, limit),
     counts: {
@@ -508,12 +515,15 @@ function createHandler({
     // then applies the caller's limit; an empty query keeps the latest page.
     const query = String(params.query ?? "").trim().toLowerCase();
     const scanLimit = query ? SESSION_SEARCH_SCAN_MAX : limit;
+    const includeLastDirection = params.includeLastDirection === true;
     if (!real) {
-      const rows = ensureFixtureStore().listSessions(scanLimit);
+      const store = ensureFixtureStore();
+      const rows = store.listSessions(scanLimit);
       const sessions = (query ? rows.filter((row) => matchesSessionQuery(row, query)) : rows).slice(
         0,
         limit,
       );
+      if (includeLastDirection) fillFixtureLastDirections(store, sessions);
       return {
         ok: true,
         data: { sessions, nextCursor: null },
@@ -534,10 +544,46 @@ function createHandler({
     const sessions = (
       query ? mapped.filter((session) => matchesSessionQuery(session, query)) : mapped
     ).slice(0, limit);
+    // The direction of a thread can only be read when its message database
+    // is verified; without it the rows stay as they are, fields absent.
+    if (includeLastDirection && preflight.required.message) {
+      await fillLastDirections(sessions);
+    }
     return {
       ok: true,
       data: { sessions, coverage: preflight, nextCursor: null },
     };
+  }
+
+  /**
+   * Opt-in `lastMessageIsSend`/`lastMessageKind` for the returned session page
+   * (waiting-for-reply derivation, spec 06 §6.1). The reads are bounded to the
+   * page; one unreadable thread skips its own row's fields instead of failing
+   * the whole page, so the renderer never guesses a direction.
+   */
+  async function fillLastDirections(sessions) {
+    for (const session of sessions) {
+      try {
+        const rows = await real.listMessages(session.id, 1);
+        const mapped = rows.map((row, index) => mapMessage(session.id, row, index));
+        const last = mapped[mapped.length - 1];
+        if (!last) continue;
+        session.lastMessageIsSend = last.isSend === true;
+        session.lastMessageKind = last.kind;
+      } catch {
+        // Skipped fields are the deliberate degradation; the row stays.
+      }
+    }
+  }
+
+  /** Fixture counterpart: the store's newest row names the direction. */
+  function fillFixtureLastDirections(store, sessions) {
+    for (const session of sessions) {
+      const last = store.latestMessage(session.id);
+      if (!last) continue;
+      session.lastMessageIsSend = last.sender === "客服";
+      session.lastMessageKind = last.kind;
+    }
   }
 
   /**

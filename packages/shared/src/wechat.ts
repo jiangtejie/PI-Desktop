@@ -25,6 +25,14 @@ export type WechatSessionSummary = {
   lastMessagePreview?: string;
   /** Display name of the last message's sender, when the source reports it. */
   lastSender?: string;
+  /**
+   * Direction of the conversation's last message. Filled only when the caller
+   * asks for it (`sessions.list` with `includeLastDirection`); absent when the
+   * thread could not be read, so the renderer never guesses a direction.
+   */
+  lastMessageIsSend?: boolean;
+  /** Kind of the conversation's last message under the same opt-in. */
+  lastMessageKind?: WechatMessageKind;
 };
 
 export type WechatKeyLayer = "passphrase" | "db-keys" | "none";

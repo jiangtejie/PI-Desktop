@@ -71,6 +71,54 @@ const OUT_OF_RANGE_TIME = {
   lastMessageAt: 1e300,
 };
 
+// Waiting-rule rows: the direction fields only exist when the service read
+// them (`includeLastDirection`), so these stay separate from the plain rows.
+const WAITING_DIRECT = {
+  id: "direct-wait",
+  title: "Older wait chat",
+  kind: "direct",
+  unread: 0,
+  lastMessageAt: Date.UTC(2026, 11, 5, 9, 0),
+  lastMessageIsSend: false,
+  lastMessageKind: "text",
+};
+const WAITING_DIRECT_NEWER = {
+  id: "direct-wait-newer",
+  title: "Newer wait chat",
+  kind: "direct",
+  unread: 0,
+  lastMessageAt: Date.UTC(2026, 11, 5, 10, 0),
+  lastMessageIsSend: false,
+  lastMessageKind: "text",
+};
+const ANSWERED_DIRECT = {
+  id: "direct-answered",
+  title: "Answered chat",
+  kind: "direct",
+  unread: 1,
+  lastMessageAt: Date.UTC(2026, 11, 5, 11, 0),
+  lastMessageIsSend: true,
+  lastMessageKind: "text",
+};
+const INBOUND_OFFICIAL = {
+  id: "official-inbound",
+  title: "Inbound official",
+  kind: "official",
+  unread: 0,
+  lastMessageAt: Date.UTC(2026, 11, 5, 12, 0),
+  lastMessageIsSend: false,
+  lastMessageKind: "text",
+};
+const QUIET_GROUP = {
+  id: "group-quiet",
+  title: "Quiet group",
+  kind: "group",
+  unread: 0,
+  lastMessageAt: Date.UTC(2026, 11, 5, 8, 0),
+  lastMessageIsSend: false,
+  lastMessageKind: "text",
+};
+
 // Message-body hits from the FTS index: the session pair plus the matched
 // message's sender, bounded snippet, and moment.
 const HIT_GROUP = {
@@ -745,6 +793,127 @@ test("the error state reuses the shared notice with the stable code and Retry", 
   });
 });
 
+test("the filter offers All and Waiting with the waiting count", async () => {
+  await withListModules(({ render, ConversationList }) => {
+    const html = render(
+      ConversationList,
+      listProps({
+        sessions: [ANSWERED_DIRECT, INBOUND_OFFICIAL, QUIET_GROUP, WAITING_DIRECT],
+      }),
+    );
+    const group = html.match(
+      /<div class="settings-segment conversation-list-filter"([^>]*)>/,
+    );
+    assert.ok(group, "the shared segmented control renders above the rows");
+    assert.match(group[1], /role="radiogroup"/);
+    assert.match(group[1], /aria-label="Conversation filter"/);
+    assert.ok(
+      html.indexOf("conversation-list-filter") < html.indexOf("Answered chat"),
+      "the filter sits above the rows",
+    );
+    const filter =
+      html.match(
+        /<div class="settings-segment conversation-list-filter"[^>]*>([\s\S]*?)<\/div>/,
+      )?.[1] ?? "";
+    assert.match(filter, /role="radio" aria-checked="true"[^>]*>All</, "All is the default mode");
+    assert.match(
+      filter,
+      />Waiting \(1\)</,
+      "only the inbound direct row waits: not the answered, official, or idle group rows",
+    );
+    assert.doesNotMatch(html, /No conversations are waiting for a reply\./);
+  });
+});
+
+test("waiting mode lists only waiting sessions, longest wait first", async () => {
+  await withListModules(({ render, ConversationList }) => {
+    const html = render(
+      ConversationList,
+      listProps({
+        sessions: [
+          ANSWERED_DIRECT,
+          WAITING_DIRECT_NEWER,
+          INBOUND_OFFICIAL,
+          QUIET_GROUP,
+          WAITING_DIRECT,
+        ],
+        listFilter: "waiting",
+      }),
+    );
+    assert.match(html, /Older wait chat/);
+    assert.match(html, /Newer wait chat/);
+    assert.doesNotMatch(html, /Answered chat/, "our own last word is not waiting");
+    assert.doesNotMatch(html, /Inbound official/, "official accounts never wait");
+    assert.doesNotMatch(html, /Quiet group/, "a read, unwatched group is not waiting");
+    assert.ok(
+      html.indexOf("Older wait chat") < html.indexOf("Newer wait chat"),
+      "the longest wait comes first",
+    );
+    assert.equal((html.match(/<ul/g) ?? []).length, 1, "one list of waiting rows");
+    assert.match(
+      html,
+      /<button[^>]*class="conversation-row"/,
+      "waiting rows stay selectable buttons",
+    );
+    assert.match(html, /Waiting \(2\)/);
+    assert.match(
+      html,
+      /role="radio" aria-checked="true"[^>]*>Waiting \(2\)</,
+      "the waiting option is the selected mode",
+    );
+  });
+});
+
+test("a watched group waits even when read", async () => {
+  await withListModules(({ render, ConversationList }) => {
+    const bare = render(
+      ConversationList,
+      listProps({ sessions: [QUIET_GROUP], listFilter: "waiting" }),
+    );
+    assert.match(bare, /No conversations are waiting for a reply\./);
+    assert.doesNotMatch(bare, /Quiet group/);
+
+    const watched = render(
+      ConversationList,
+      listProps({
+        sessions: [QUIET_GROUP],
+        listFilter: "waiting",
+        watchedSessionIds: new Set(["group-quiet"]),
+      }),
+    );
+    assert.match(watched, /Quiet group/);
+    assert.doesNotMatch(watched, /No conversations are waiting for a reply\./);
+  });
+});
+
+test("an empty waiting filter explains itself instead of the account empty copy", async () => {
+  await withListModules(({ render, ConversationList }) => {
+    const html = render(
+      ConversationList,
+      listProps({
+        sessions: [ANSWERED_DIRECT, INBOUND_OFFICIAL],
+        listFilter: "waiting",
+      }),
+    );
+    assert.match(html, /No conversations are waiting for a reply\./);
+    assert.doesNotMatch(html, /No conversations yet/);
+    assert.doesNotMatch(html, /Answered chat/);
+    assert.match(html, /Waiting \(0\)/);
+  });
+});
+
+test("a query renders its own sections without the waiting filter", async () => {
+  await withListModules(({ render, ConversationList }) => {
+    const html = render(
+      ConversationList,
+      listProps({ sessions: [WAITING_DIRECT], query: "wait" }),
+    );
+    assert.doesNotMatch(html, /conversation-list-filter/, "search keeps its dedicated layout");
+    assert.match(html, /<h3[^>]*>Conversations<\/h3>/);
+    assert.match(html, /Older <mark class="conversation-search-mark">wait<\/mark> chat/);
+  });
+});
+
 test("the source wires row selection, typing, and the empty action to the caller's callbacks", async () => {
   // No DOM harness exists here, so this is a wiring-expression check, not a
   // simulated click or keystroke: SSR markup carries no handlers, and the
@@ -778,8 +947,13 @@ test("the source wires row selection, typing, and the empty action to the caller
   );
   assert.match(
     source,
-    /import \{ Badge, Button, Input, TooltipButton \} from "\.\.\/\.\.\/\.\.\/components\/ui"/,
-    "the field is the shared Input primitive",
+    /import \{ Badge, Button, Input, SegmentedControl, TooltipButton \} from "\.\.\/\.\.\/\.\.\/components\/ui"/,
+    "the field is the shared Input primitive and the filter the shared SegmentedControl",
+  );
+  assert.match(
+    source,
+    /import \{ isWaitingForReply, sortWaitingFirst \} from "\.\/conversation-waiting"/,
+    "the waiting rule stays a pure module, imported, never re-derived inline",
   );
   assert.match(source, /value=\{query\}/, "the search field stays controlled by the caller");
   assert.match(

@@ -30,7 +30,16 @@ import type {
 import { IPC } from "@pi-desktop/shared";
 import { invokeWechat, wechatApi } from "./wechat-api";
 
-export type WechatSessionsQuery = { query?: string; limit?: number };
+export type WechatSessionsQuery = {
+  query?: string;
+  limit?: number;
+  /**
+   * Ask the service to fill `lastMessageIsSend`/`lastMessageKind` for the
+   * returned page (bounded to the page; failures skip only that row). The
+   * conversation list's waiting filter derives from these fields.
+   */
+  includeLastDirection?: boolean;
+};
 export type WechatContactsQuery = { query?: string; limit?: number };
 export type WechatContactAvatarQuery = { username: string };
 export type WechatMessagesQuery = {
@@ -60,6 +69,7 @@ export const wechatDataApi: WechatDataApi = {
     invokeWechat<WechatSessionPage>(IPC.invoke.wechatSessionsList, {
       query: query.query ?? "",
       limit: query.limit ?? 50,
+      ...(query.includeLastDirection === true ? { includeLastDirection: true } : {}),
     }),
   contacts: (query = {}) =>
     invokeWechat<WechatContactPage>(IPC.invoke.wechatContactsList, {

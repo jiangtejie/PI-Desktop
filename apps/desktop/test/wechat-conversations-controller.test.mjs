@@ -156,7 +156,7 @@ test("load connects, lists sessions, then opens the first thread", async () => {
   await controller.load();
   assert.deepEqual(calls, [
     ["ensureConnected"],
-    ["sessions", { limit: 100 }],
+    ["sessions", { limit: 100, includeLastDirection: true }],
     ["messages", { sessionId: "a", limit: 100 }],
   ]);
   const state = controller.getState();
@@ -169,6 +169,32 @@ test("load connects, lists sessions, then opens the first thread", async () => {
   assert.deepEqual(state.coverage, COVERAGE);
   assert.equal(state.sessionsErrorCode, null);
   assert.equal(state.messagesErrorCode, null);
+});
+
+test("every session read asks for the last message direction", async () => {
+  // The waiting filter derives rows from `lastMessageIsSend`/`lastMessageKind`
+  // and nothing else, so the list read — the load and both search edges —
+  // must always opt in; a read without the flag would silently empty the
+  // waiting state until the next refresh.
+  const queries = [];
+  const api = {
+    ensureConnected: async () => CONNECTED,
+    sessions: async (query) => {
+      queries.push(query);
+      return { sessions: [SESSION_A], nextCursor: null };
+    },
+    messages: async () => ({ messages: [MESSAGE_A], nextCursor: null }),
+    searchMessages: async () => ({ messages: [], nextCursor: null }),
+  };
+  const controller = createConversationsController(api);
+  await controller.load();
+  await controller.search("wang");
+  await controller.search("");
+  assert.deepEqual(queries, [
+    { limit: 100, includeLastDirection: true },
+    { query: "wang", limit: 100, includeLastDirection: true },
+    { query: "", limit: 100, includeLastDirection: true },
+  ]);
 });
 
 test("a slow session A response never replaces the later session B thread", async () => {
@@ -639,7 +665,7 @@ test("search updates the session list and never moves the open thread", async ()
   assert.equal(state.messagesLoading, false);
   assert.deepEqual(
     calls.at(-1),
-    ["sessions", { query: "wang", limit: 100 }],
+    ["sessions", { query: "wang", limit: 100, includeLastDirection: true }],
     "the search reads the bounded page with the typed query",
   );
 });
@@ -1009,7 +1035,7 @@ test("search('') restores the empty-query list", async () => {
 
   await controller.search("");
   const state = controller.getState();
-  assert.deepEqual(calls.at(-1), { query: "", limit: 100 });
+  assert.deepEqual(calls.at(-1), { query: "", limit: 100, includeLastDirection: true });
   assert.deepEqual(state.sessions, [SESSION_A, SESSION_B]);
   assert.deepEqual(state.coverage, COVERAGE);
   assert.equal(state.query, "");
@@ -1100,7 +1126,7 @@ test("a non-empty search reads sessions and message hits in parallel and publish
   assert.equal(calls.length, 2, "both reads start before either one answers");
   assert.deepEqual(
     calls.find(([name]) => name === "sessions")[1],
-    { query: "wang", limit: 100 },
+    { query: "wang", limit: 100, includeLastDirection: true },
   );
   assert.deepEqual(
     calls.find(([name]) => name === "searchMessages")[1],
@@ -1218,7 +1244,7 @@ test("a whitespace-only query skips the message API and clears its fields", asyn
   assert.equal(state.query, "   ", "the typed query stays verbatim");
   assert.deepEqual(
     sessionQueries.at(-1),
-    { query: "   ", limit: 100 },
+    { query: "   ", limit: 100, includeLastDirection: true },
     "the session search still runs with the raw query",
   );
   assert.equal(state.sessionsLoading, false);

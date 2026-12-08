@@ -4,10 +4,12 @@ import type {
   WechatSessionKind,
   WechatSessionSummary,
 } from "@pi-desktop/shared";
-import { Badge, Button, Input, TooltipButton } from "../../../components/ui";
+import { Badge, Button, Input, SegmentedControl, TooltipButton } from "../../../components/ui";
 import { IconListChecks, IconRefresh } from "../../../components/icons";
 import { WechatActionErrorNotice } from "../WechatActionErrorNotice";
 import { wechatErrorCopyKey } from "../wechat-api";
+import { isWaitingForReply, sortWaitingFirst } from "./conversation-waiting";
+import type { ConversationListFilter } from "./conversation-waiting";
 import { HighlightedText } from "./conversation-highlight";
 import { ConversationAvatar } from "./conversation-avatar";
 import { wechatListTimeLabel, wechatTimeLabel } from "./wechat-time";
@@ -62,6 +64,15 @@ import { wechatListTimeLabel, wechatTimeLabel } from "./wechat-time";
  * the column. The count repeats the unread badge's assistive pattern — a
  * visually hidden label beside an `aria-hidden` number — because an
  * `aria-label` on a generic span is not reliably exposed by screen readers.
+ *
+ * The plain column also carries the waiting-for-reply filter: one shared
+ * `SegmentedControl` above the rows with All and Waiting (and the waiting
+ * count), driven by the caller's mode and the pure `conversation-waiting`
+ * rule. Waiting mode keeps the rows the rule names, longest wait first, and a
+ * wait list with nothing in it explains itself instead of reusing the account
+ * empty state. Rows stay the same selectable buttons in both modes, and a
+ * query keeps its dedicated sections — the filter is a view of the unqueried
+ * column, never a second search.
  */
 export type ConversationListProps = {
   sessions: WechatSessionSummary[];
@@ -75,6 +86,17 @@ export type ConversationListProps = {
   onQueryChange: (query: string) => void;
   onSelect: (sessionId: string) => void;
   onRetry: () => void;
+  /**
+   * The active row filter, owned by the caller so a refresh keeps the mode
+   * the operator chose. Defaults to All.
+   */
+  listFilter?: ConversationListFilter;
+  onListFilterChange?: (filter: ConversationListFilter) => void;
+  /**
+   * Watched session ids from the issue hook; a watched group waits on an
+   * inbound last message even when it is read. Absent means none watched.
+   */
+  watchedSessionIds?: ReadonlySet<string>;
   /** Message-body hits for the typed query; retained while a search loads. */
   messageHits: WechatMessageSearchHit[];
   messageSearchLoading: boolean;
@@ -110,6 +132,9 @@ const TITLE_ID = "wechat-conversation-list-title";
 const SESSIONS_SECTION_ID = "wechat-conversation-list-sessions-title";
 const MESSAGES_SECTION_ID = "wechat-conversation-list-messages-title";
 
+/** One shared empty set, so an unwatched list never allocates per render. */
+const NO_WATCHED: ReadonlySet<string> = new Set();
+
 export function ConversationList({
   sessions,
   sessionsCapped = false,
@@ -120,6 +145,9 @@ export function ConversationList({
   onQueryChange,
   onSelect,
   onRetry,
+  listFilter = "all",
+  onListFilterChange = () => undefined,
+  watchedSessionIds = NO_WATCHED,
   messageHits,
   messageSearchLoading,
   messageSearchErrorCode,
@@ -151,6 +179,16 @@ export function ConversationList({
     !showMessagesSection &&
     errorCode === null &&
     !loading;
+  // The waiting rule is pure; the list only chooses its rows and order.
+  const waitingSessions = sessions.filter((session) =>
+    isWaitingForReply(session, watchedSessionIds),
+  );
+  const waitingCount = waitingSessions.length;
+  // All keeps the service's last-activity order; Waiting is the reply queue,
+  // longest wait first. The filter row itself lives in the plain-column body
+  // below, so a query's dedicated sections never stack with it.
+  const visibleSessions =
+    listFilter === "waiting" ? sortWaitingFirst(waitingSessions) : sessions;
   // One row renderer for both bodies: the plain column and the searching
   // session section must never drift on markup, badges, or the time label.
   const renderSessionRow = (session: WechatSessionSummary) => {
@@ -384,13 +422,35 @@ export function ConversationList({
         </div>
       ) : searching ? null : sessions.length > 0 ? (
         <>
-          <ul
-            className="conversation-list-items"
-            aria-labelledby={TITLE_ID}
-            aria-busy={loading || undefined}
-          >
-            {sessions.map(renderSessionRow)}
-          </ul>
+          <SegmentedControl
+            className="conversation-list-filter"
+            itemClassName="conversation-filter-btn"
+            label={t("privateDomain.conversations.filterLabel")}
+            value={listFilter}
+            onChange={onListFilterChange}
+            options={[
+              { value: "all", label: t("privateDomain.conversations.filterAll") },
+              {
+                value: "waiting",
+                label: t("privateDomain.conversations.filterWaiting", {
+                  count: waitingCount,
+                }),
+              },
+            ]}
+          />
+          {listFilter === "waiting" && waitingCount === 0 ? (
+            <div className="conversation-list-empty">
+              <p>{t("privateDomain.conversations.waitingEmpty")}</p>
+            </div>
+          ) : (
+            <ul
+              className="conversation-list-items"
+              aria-labelledby={TITLE_ID}
+              aria-busy={loading || undefined}
+            >
+              {visibleSessions.map(renderSessionRow)}
+            </ul>
+          )}
           {sessionsCapped ? (
             <p className="conversation-list-note">
               {t("privateDomain.conversations.sessionsCapped", {
