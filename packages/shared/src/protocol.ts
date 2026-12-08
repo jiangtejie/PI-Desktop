@@ -149,6 +149,7 @@ export const IPC = {
     wechatOperatorsUpdate: "pi-desktop/wechat/operators.update",
     wechatOperatorsAdminUnlock: "pi-desktop/wechat/operators.adminUnlock",
     wechatAuditList: "pi-desktop/wechat/audit.list",
+    wechatSendMessage: "pi-desktop/wechat/send.message",
     updatesGetState: "pi-desktop/updates/getState",
     updatesCheck: "pi-desktop/updates/check",
     updatesDownload: "pi-desktop/updates/download",

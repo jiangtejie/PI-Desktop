@@ -1,5 +1,5 @@
 import { join } from "node:path";
-import { dialog, shell, type BrowserWindow, type IpcMain, type IpcMainInvokeEvent } from "electron";
+import { app, dialog, shell, type BrowserWindow, type IpcMain, type IpcMainInvokeEvent } from "electron";
 import { err, ErrorCodes, IPC, ok, type LifecycleDialogChoice, type ModelInfo, type Result } from "@pi-desktop/shared";
 import type { AgentHostBridge } from "../agent-host-bridge";
 import type { AgentSidecar } from "../agent-sidecar";
@@ -14,6 +14,10 @@ import { createElectronWechatConnectionController } from "../wechat-connection-e
 import { registerWechatIpc } from "./wechat-ipc";
 import { registerWechatIssuesIpc } from "./wechat-issues-ipc";
 import { registerWechatOperatorsIpc } from "./wechat-operators-ipc";
+import { registerWechatSendIpc } from "./wechat-send-ipc";
+import { createWechatSendService } from "../wechat-send-service";
+import { createWechatInjector } from "../wechat-injector";
+import { wechatMessagesList, wechatSessionsList } from "../wechat-service";
 import { createWechatOperatorSession } from "../wechat-operator-session";
 import { registerDiagnosticsIpc } from "./diagnostics-ipc";
 import { registerStartupAnimationIpc } from "./startup-animation-ipc";
@@ -322,6 +326,21 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
     getMainWindow,
     getHost,
     session: wechatOperatorSession,
+  });
+  const wechatSendScript = app.isPackaged
+    ? join(process.resourcesPath, "ps", "wechat-send.ps1")
+    : join(app.getAppPath(), "resources", "ps", "wechat-send.ps1");
+  const wechatSendService = createWechatSendService({
+    listSessions: (params) => wechatSessionsList(params),
+    listMessages: (params) => wechatMessagesList(params),
+    inject: createWechatInjector(wechatSendScript),
+  });
+  registerWechatSendIpc({
+    registrar,
+    getMainWindow,
+    getHost,
+    session: wechatOperatorSession,
+    send: (request) => wechatSendService.send(request),
   });
   registerStorageIpc({ registrar, getMainWindow, restart: dependencies.restartForStorage });
   registerNotificationIpc({

@@ -95,6 +95,8 @@ export type AppSettings = {
   computerUse?: import("../computer-use.js").ComputerUseSettings;
   /** Read-only smart-issue engine (L1); absent means off. */
   wechatIssues?: import("../wechat.js").WechatIssueSettings;
+  /** Guarded outbound WeChat sending (Phase B1); absent means disabled. */
+  wechatSendEnabled?: boolean;
   defaultMode: Mode;
   /**
    * Keep retryable provider/network failures retrying until the request succeeds.

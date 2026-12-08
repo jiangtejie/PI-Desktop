@@ -128,6 +128,7 @@
       "pt_BR"
     ],
     "extraResources": [
+        { "from": "resources/ps", "to": "ps" },
       {
         "from": "build/icon.png",
         "to": "tray-icon.png"
@@ -182,6 +183,7 @@
         ]
       },
       "extraResources": [
+        { "from": "resources/ps", "to": "ps" },
         {
           "from": "../../target/release/pi-desktop-host-core",
           "to": "bin/pi-desktop-host-core"
@@ -240,6 +242,7 @@
       ],
       "icon": "build/icon.ico",
       "extraResources": [
+        { "from": "resources/ps", "to": "ps" },
         {
           "from": "resources/app-update.yml",
           "to": "app-update.yml"
@@ -293,6 +296,7 @@
       "category": "Development",
       "icon": "build/icon.png",
       "extraResources": [
+        { "from": "resources/ps", "to": "ps" },
         {
           "from": "../../target/release/pi-desktop-host-core",
           "to": "bin/pi-desktop-host-core"
