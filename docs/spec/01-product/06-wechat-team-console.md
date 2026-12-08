@@ -1,17 +1,19 @@
-# 06. WeChat Team Console (Positioning & Rollout)
+# 06. WeChat Team Console — Product & Delivery Specification
 
-- Status: Draft for approval
+- Status: Current
 - Date: 2026-12-08
 - Product line: WeChat team console, delivered as a thin fork of PI-Desktop
-- Base: PI-Desktop `0.25.0-beta.2` (host protocol v11, storage schema v37)
-- Supersedes: the personal, read-only positioning goals and P0 non-goals of
-  [04](04-wechat-private-domain-assistant.md) for this product line. The data
-  path decisions in [05](05-wechat-assistant-p1a-data-path.md) remain in force.
-- Scope: product positioning, identity and permissions, the controlled
-  full-auto reply contract, phased small-step delivery, and regression gates.
-  This document does not implement production code.
+- Base: PI-Desktop `0.25.0-beta.2` (host protocol v11, storage schema v38)
+- Supersedes: the positioning, navigation, and sending/automation non-goals of
+  [04](04-wechat-private-domain-assistant.md) for this product line. 04 remains
+  the historical P0 record; [05](05-wechat-assistant-p1a-data-path.md) remains
+  the authority for the WeChat data path and security envelope.
+- Scope: the product definition, the identity/permissions model, the shipped
+  contracts and behaviors, and the phased delivery that remains. Items marked
+  **[Shipped]** match the current code; items marked **[Planned]** are not
+  implemented and must not be treated as present behavior.
 
-## 1. Positioning
+## 1. Product definition
 
 A local customer-service console for a 2–5 person team that shares **one
 Windows workstation** and rotates shifts on **one WeChat customer-service
@@ -20,296 +22,281 @@ account**.
 The product:
 
 - replies automatically to direct chats with common questions, under a
-  controlled envelope (default off, scoped, risk-gated);
+  controlled envelope (default off, scoped, risk-gated); **[Planned]**
 - routes low-confidence, high-risk, and failed sends to a human queue;
-- keeps every outbound send auditable, pausable, and replayable;
-- keeps the existing read-only issue ledger as the quality backstop.
-
-It remains a thin fork: one WeChat account per machine, local-first, no
-cloud, and the PI agent stack is the only AI runtime.
+  **[Planned]**
+- keeps every outbound send auditable, pausable, and replayable; **[Planned]**
+- keeps the read-only issue ledger as the quality backstop. **[Shipped]**
 
 The value metric is **automatic resolution rate × trustworthiness**, not the
-number of features.
+number of features. Until sending exists, the product delivers the team's
+identity, audit, and inbox clarity.
 
-## 2. Core loop
+## 2. Scope boundaries
 
-```
-new inbound message
-  → risk/intent classification
-  → reply generation (templates + watched issues + history)
-  → confidence and risk gate
-  → send guards (quota, burst, duplicate, breaker, pause)
-  → injection send
-  → post-send watermark verification
-  → audit record (decision + evidence, replayable)
-        ├─ low confidence / high risk → human queue → operator takeover
-        │     (auto reply pauses for that conversation) → reply → resume
-        └─ verification missing → human queue, never auto-retried
-```
+- One WeChat account per workstation; Windows-gated WeChat capabilities.
+- Local-first: no cloud backend, no multi-machine sync, no telemetry.
+- The PI agent stack is the only AI runtime.
+- Moments interactions (read-only query is Phase D), KPI dashboards, manager
+  reports, multi-account, three-level RBAC, and mobile clients are non-goals.
 
-The issue ledger (watchlist extraction, follow-up, settlement) stays as it
-is today: it catches conversations, complaints, and follow-ups that the
-auto-reply loop did not resolve.
+## 3. Identity and permissions [Shipped]
 
-## 3. Non-goals
-
-- Multi-machine sync, cloud backend, or shared data across workstations.
-- Multiple WeChat accounts on one machine; non-Windows WeChat.
-- Automatic replies in groups without an explicit whitelist.
-- Unconditional auto-send without confidence/risk gates.
-- Moments interactions, KPI dashboards, manager reports, or assignment.
-- Three-level RBAC, network login, or a server-side account system.
-- Mobile clients.
-
-## 4. Identity and permissions
-
-### 4.1 Roles
+### 3.1 Roles
 
 | Capability | Admin | On-shift operator |
 | --- | --- | --- |
-| Auto-reply enablement, scope, group whitelist, templates, limits, breaker reset | yes | no |
+| Auto-reply policy, group whitelist, templates, limits, breaker reset | yes **[Planned B/C]** | no |
 | Operator directory and roles | yes | no |
-| Export and full audit view | yes | own shift only |
-| WeChat connection, keys, data folder | yes | no |
-| Takeover, manual send, resolve issues, resume auto | yes | yes |
-| View auto decision records for conversations | yes | yes |
+| Full audit view | yes, cross-operator reads need the unlocked admin window | own rows only |
+| Export | yes **[Planned D; placeholder today]** | no |
+| WeChat connection, keys, data folder | yes **[Planned gating — today any on-shift operator can open these settings]** | no |
+| Takeover, manual send, resolve issues | yes **[Planned B]** | yes **[Planned B]** |
+| View conversation identity/audit surfaces | yes | yes |
 
-Enforcement is authoritative in Electron Main: every admin-only IPC channel
-checks the operator session role before calling host or service. Hiding
-controls in the renderer is presentation only.
+Enforcement is authoritative in Electron Main: each admin channel re-checks
+`requireAdmin()` before any host call. Renderer hiding is presentation only.
 
-### 4.2 Light login (PIN)
+### 3.2 Light login
 
-- The app boots into an operator selection screen; the last operator is
-  preselected. Selecting an operator with a PIN verifies it locally.
-- Admin actions (policy, whitelist, templates, limits, breaker reset,
-  operator management, export, connection settings) require the admin PIN
-  re-entry, not a full re-login.
-- Idle auto-lock returns to the operator selection screen. Defaults:
-  operator session 10 minutes, unlocked admin session 5 minutes. Both are
-  settings, not hard-coded.
-- The rail footer shows the on-shift operator; switching shifts goes through
-  the same selection screen.
-- PINs are stored in host-core as scrypt hashes (per-PIN salt, 32-byte
-  derived key, constant-time compare). PINs never enter logs, audits, or the
-  renderer after verification. Five failed attempts lock selection for 60
-  seconds (local only).
-- Recovery: a forgotten admin PIN can only be reset with OS-level access to
-  the machine. The product documents this rather than providing a bypass.
-- Security boundary: because the team shares one Windows account, local PIN
-  is accountability and misuse prevention, not a defense against someone
-  with disk or OS access. Real isolation requires Windows accounts, disk
-  encryption, or a server; those are out of scope.
+- The app boots into a full-screen operator gate. The gate cannot be closed
+  and global shortcuts/menu commands do not dispatch while it is up; the
+  covered shell is inert (`OperatorGateCover`).
+- **First run**: the operator directory is empty, so exactly one bootstrap
+  administrator may be created (name + PIN ≥ 4). Bootstrap is refused once any
+  operator exists, and it can only create an administrator.
+- **Selection**: operators verify with a PIN when the row has one; operators
+  may exist without a PIN. The last operator id is remembered; PINs are never
+  persisted.
+- **Admin window**: admin actions require the current administrator to
+  re-enter the PIN. Unlocking lasts 5 minutes; the operator shift lasts 10
+  minutes of inactivity, extended by activity at most once per 60 seconds.
+  Both windows are enforced on the next Main call; the renderer timer is
+  presentation only.
+- **Switch**: the rail footer shows the on-shift operator; switching goes
+  through the gate and closes the current shift.
+- **Storage**: PINs are scrypt hashes (N=16384, r=8, p=1, 32-byte key,
+  per-PIN 16-byte salt) stored in host-core; constant-time comparison happens
+  in Main. PINs never enter logs, audits, errors, or renderer state.
+- **Recovery**: a forgotten admin PIN is reset only with OS-level access to
+  the machine. This is documented in the Team settings page.
 
-### 4.3 Operator data
+### 3.3 Security boundary
 
-Host-core owns the operator directory (storage schema v38):
+Because the team shares one Windows account, the local PIN is accountability
+and misuse prevention, not a defense against someone with disk or OS access.
+Real isolation requires Windows accounts, disk encryption, or a server — out
+of scope.
 
-- `wechat_operators`: id, display name, role (`admin` | `operator`), pin
-  hash, pin salt, disabled flag, created/updated timestamps.
-- `wechat_shift_log`: operator id, started/ended timestamps, end reason
-  (switch, idle lock, quit). Shift log rows are audit metadata, not a
-  permission grant.
-- Every audit row (section 6.4) carries `operator_id`; rows written by the
-  auto-reply engine carry the on-shift operator id when one exists, else
-  null (system).
+### 3.4 Shift and audit semantics
 
-## 5. Controlled full-auto reply
+- One shift is open at a time. Starting a shift auto-closes a previously open
+  one with reason `switch`; an idle expiry closes it with reason `idle`.
+- There is no quit hook: after an app exit, the next shift start closes the
+  stale row.
+- Audit rows record operator create/update, shift start/end, failed logins,
+  and are written by Main only. Every row carries the acting operator id
+  (null for the bootstrap create). The Data page shows the newest 50 rows:
+  operators see their own rows; any cross-operator or unfiltered read requires
+  the unlocked admin window.
+
+## 4. Conversation surface [Shipped]
+
+### 4.1 Waiting for reply
+
+The conversations list filters between **All** and **Waiting**, derived
+deterministically (no model):
+
+- excluded: official accounts, system notices (`kind === "other"`), and any
+  session whose last message is not inbound (`lastMessageIsSend !== false`);
+- direct chats are eligible; groups only when watched or `unread > 0`;
+- waiting mode sorts by longest wait (ascending `lastMessageAt`).
+
+`sessions.list` gains optional `lastMessageIsSend` / `lastMessageKind`, filled
+only when the caller passes `includeLastDirection: true` and only for the
+returned page (≤100 rows); per-row read failures skip the fields instead of
+failing the page. The controller always requests the flag so the filter stays
+correct across search.
+
+### 4.2 Image quality tiers
+
+WeChat caches up to three copies of one image; the service now reports which
+copy it decoded:
+
+- file suffix → tier: `<md5>_h.dat` = `hd`, `<md5>_t.dat` = `thumb`, otherwise
+  `orig`;
+- candidates are tried `hd → orig → thumb` (byte size only breaks ties inside
+  one tier); a decode failure falls through to the next tier;
+- `media.get` results may carry `tier` and, only when a strictly better copy
+  existed but could not be decoded, `degradedReason`
+  (`ffmpeg-missing` | `hevc-decode-failed`);
+- the thumbnail shows a compact tier chip; the lightbox labels the copy and
+  shows an actionable hint (view the original in WeChat, or install ffmpeg).
+  Nine locales are complete. Payloads without a tier render exactly as before;
+  the model-facing tool payloads are unchanged.
+
+### 4.3 Existing surfaces
+
+Conversations, media (image/video/voice/file cards), search with focus jumps,
+the read-only issue ledger, the scoped assistant panel, and the Customers
+directory keep the behavior documented in
+[05](05-wechat-assistant-p1a-data-path.md) and the product changelog. Sending
+does not exist in the product yet.
+
+## 5. Controlled auto-reply [Planned — Phase B/C]
 
 ### 5.1 Scope rules
 
 - Default off. Enabling is an admin action and requires an on-shift operator.
 - Direct chats are eligible once enabled.
-- Groups are eligible only through the group whitelist; a whitelisted group
-  may additionally require an @-mention.
-- Official accounts, system notices, and messages sent by the account
-  itself are never auto-replied.
-- A conversation with no inbound message newer than its last outbound
-  message is not a reply target.
+- Groups only through the group whitelist; a whitelisted group may require an
+  @-mention (textual; when undetermined, no auto reply and no queue entry).
+- Official accounts, system notices, and the account's own messages are never
+  auto-replied.
 
 ### 5.2 Decision pipeline
 
-For each eligible inbound message:
+```
+new inbound → intent/risk classification → reply generation (templates +
+watched issues + history) → confidence/risk gate → send guards (quota,
+burst, duplicate, breaker, pause) → injection send → post-send watermark
+verification → audit record
+      ├─ low confidence / high risk → human queue → operator takeover
+      │     (auto reply pauses for the conversation) → reply → resume
+      └─ verification missing → human queue, never auto-retried
+```
 
-1. intent and risk classification (deterministic rules + model);
-2. context composition (recent messages, watched issues, templates);
-3. reply generation with confidence;
-4. gate: confidence threshold, high-risk categories, scope, conversation
-   pause state, on-shift presence, limits;
-5. send through the guarded injector;
-6. post-send verification;
-7. audit write.
-
-High-risk categories (refunds, complaints, pricing commitments, personal
-data requests, legal threats) always go to the human queue regardless of
+High-risk categories (refunds, complaints, pricing commitments, personal-data
+requests, legal threats) always go to the human queue regardless of
 confidence.
 
-Mention detection for @-only groups is textual; when it cannot be
-determined, the message is not auto-replied and no queue entry is created
-(conservative default).
-
-### 5.3 Hard rules (product promises)
+### 5.3 Hard rules
 
 1. Default off; enabling is scoped and audited.
 2. Low confidence and high-risk categories never auto-send.
 3. Daily quota, same-conversation burst limit, duplicate-content limit, a
    persistent breaker (survives restart), and a one-click global pause.
 4. Post-send verification uses a pre-send watermark (max sort sequence plus
-   the identity set at that sequence). Only strictly-after-watermark
-   messages count. Only `missing` increments the breaker; verification
-   failures are never retried automatically and go to the human queue.
-5. Every auto send stores its decision basis: intent, confidence, template/
-   knowledge references, risk flags, gate results. Records are replayable.
+   the identity set at that sequence); only strictly-after-watermark messages
+   count. Only `missing` increments the breaker; verification failures are
+   never retried automatically and go to the human queue.
+5. Every auto send stores its decision basis (intent, confidence, template/
+   knowledge refs, risk flags, gate results) and is replayable.
 6. Operator takeover pauses auto reply for that conversation (default 30
    minutes, resumable). With no operator on shift, the engine degrades to
    draft-only; it never sends.
 
-Defaults (all configurable): daily cap 200, same-conversation 3 per 90
-seconds, duplicate content to 20 conversations per 24 hours, breaker after
-2 consecutive `missing`, takeover pause 30 minutes.
+Defaults (configurable): daily cap 200, same-conversation 3 per 90 seconds,
+duplicate content to 20 conversations per 24 hours, breaker after 2
+consecutive `missing`, takeover pause 30 minutes.
 
-## 6. Contracts and data (additive)
+## 6. Data model and contracts
 
-### 6.1 Read-side additions
+### 6.1 Host-core storage [Shipped]
 
-- `sessions.list` rows gain `lastMessageIsSend` (boolean) and
-  `lastMessageKind` so the renderer can derive the waiting state without
-  inference.
-- Waiting state is deterministic: last message inbound, not a system
-  notice, not an official account. Groups require whitelist or unread > 0
-  to appear in the waiting filter.
+- Schema v38 adds `wechat_operators`, `wechat_shift_log`, and `wechat_audit`
+  as one additive batch; fresh init and the v37→v38 migration execute the
+  same DDL, take a pre-migration backup, and stamp `user_version` in the same
+  transaction.
+- The last enabled administrator cannot be demoted or disabled; an
+  administrator row always carries a non-empty PIN hash (enforced in the RPC
+  and the store).
+- Schema v37 issue tables are unchanged.
 
-### 6.2 Host RPC (indicative names)
+### 6.2 Host RPC [Shipped]
 
-- `wechat.operators.list/create/update/verify`
-- `wechat.shift.start/end/current`
-- `wechat.auto.policy.get/set`
-- `wechat.auto.decision.list` (read-only decision records)
-- `wechat.audit.list` (role-filtered)
+`wechat.operators.list/create/update/secret`, `wechat.shift.start/end/current`,
+`wechat.audit.append/list`. `secret` is Main-only and returns the hash/salt;
+`list` never does. Auto-reply RPC and policy storage are **[Planned]**.
 
-### 6.3 Renderer IPC
+### 6.3 Renderer IPC [Shipped]
 
-New sender-asserted channels follow the existing `pi-desktop/wechat/*`
-pattern. Admin-only channels re-check the operator role in Main; renderer
-never supplies an operator id or role.
+Sender-asserted channels: `operators.list/verify/touch/lock/create/update/
+adminUnlock` and `audit.list`. Each channel forwards one fixed method literal
+(no generic host passthrough); admin channels re-check the role in Main; an
+operator audit read is forced to the session operator.
 
-### 6.4 Audit record
+## 7. Information architecture [Shipped]
 
-One audit row per send attempt, policy change, takeover/pause/resume, breaker
-reset, export, and shift boundary:
+- Boot: full-screen translucent operator gate (setup/select/locked), no close
+  path, covered shell inert.
+- Rail: on-shift operator chip above the settings gear; the rail keeps only
+  the four product destinations and the gear.
+- Conversations: All/Waiting filter with a waiting count; thread unchanged.
+- Monitor: issue ledger unchanged (auto-reply run section is **[Planned]**).
+- Customers: directory unchanged (auto policy is **[Planned]**).
+- Data: operator audit list; export remains a not-ready placeholder.
+- Settings: Team & permissions tab (operators, roles, read-only 10/5 lock
+  values, recovery note); auto-reply settings are **[Planned]**.
 
-```
-id, operator_id, kind, conversation_id?, message_id?, decision_id?,
-status, reason_code, payload (bounded), created_at
-```
+## 8. Delivery status and remaining phases
 
-Auto decision records additionally store intent, confidence, model/provider,
-template refs, risk flags, gate results, and the verification outcome
-(`verified | unverified | missing | unverifiable`).
+Every step is a separate commit series on the integrated branch, default-off
+where user-visible, additive contracts only, with its own tests and
+regression gates.
 
-## 7. IA changes
+### Phase A — identity and read-only foundation [Shipped]
 
-- Boot: operator selection overlay (last operator preselected; PIN when
-  configured).
-- Conversations: list filter `All / Waiting / Auto`; thread head shows the
-  auto state and on-shift operator; the right panel keeps its issues and
-  assistant tabs. The assistant becomes the human-assist/draft view.
-- Monitor: existing issue list plus an "Auto-reply run" section: human
-  queue, why auto declined, verification failures.
-- Customers: profile aggregation plus per-customer/group auto policy
-  (whitelist, pause, quiet).
-- Data: audit view and export (auto-reply log, resolution metrics, session
-  export).
-- Settings: "Team & permissions" (operators, roles, idle lock) and
-  "Auto-reply" (scope, whitelist, templates, limits, breaker).
+Operator directory v38 and audit ledger; Main sessions with scrypt PINs, role
+enforcement, idle/admin windows; full-screen gate, rail identity, Team
+settings, Data audit page; deterministic waiting fields and filter.
 
-## 8. Phased delivery with small steps and regression gates
+### Phase B — send link [Planned]
 
-Every step is a separate branch/worktree, default-off where behavior is
-user-visible, additive contracts only, and lands with its own tests and
-regression evidence. No unrelated refactors ride along.
+0. Admin-gate the settings destinations the permission matrix marks
+   admin-only (WeChat connection/keys/data folder; export when it ships).
+1. Guarded send + watermark verification + audit, behind a default-off flag;
+   no retry beyond pre-paste failures.
+2. Quota, burst, duplicate limits, persistent breaker, global pause.
+3. Data audit detail and export of audit rows.
 
-### Phase A — identity and read-only foundation
+### Phase C — controlled auto reply [Planned]
 
-1. **A1 host-core v38**: operators and shift-log tables, migration, store
-   tests, store-level permission checks. Gate: `cargo fmt`, `cargo test -p
-   host-core --locked`, clippy baseline unchanged.
-2. **A2 Main operator session**: verify/list operators, on-shift session,
-   idle lock timers, role-checked IPC, scrypt hashing; contract and IPC
-   tests. Gate: desktop typecheck, host-core and Main suites.
-3. **A3 renderer**: boot selection overlay, rail footer, Team & permissions
-   settings, switching and idle-lock behavior; component and interaction
-   tests.
-4. **A4 audit skeleton**: audit table, write path, role-filtered read, Data
-   view shell; audit contract tests.
-5. **A5 waiting fields**: `lastMessageIsSend`/`lastMessageKind`, waiting
-   filter, deterministic rules; service and controller tests.
+1. Shadow mode: full decision pipeline writes records, never sends.
+2. Direct-chat auto reply with confidence/risk gates, human queue, takeover.
+3. Group whitelist with optional @-only and the conservative mention fallback.
 
-### Phase B — send link
+### Phase D — extensions [Planned]
 
-1. **B1 guarded send + verification + audit** behind a default-off flag;
-   watermark identity-set verification; no retry beyond pre-paste failures.
-2. **B2 limits and breaker**: quota, burst, duplicate, persistent breaker,
-   global pause; unit tests plus service gates.
-3. **B3 Data audit detail**: replay of decision and verification records;
-   export of audit rows.
+Templates/knowledge, customer profile with read-only Moments, session export
+formats, daily summary.
 
-### Phase C — controlled auto reply
+## 9. Metrics and guardrails
 
-1. **C1 shadow mode**: full decision pipeline writes decision records, never
-   sends; Monitor's auto-run section shows what would happen.
-2. **C2 direct-chat auto reply**: enablement, confidence/risk gates, human
-   queue, takeover pause.
-3. **C3 group whitelist**: whitelist, optional @-only, conservative mention
-   fallback.
+- Now: shift coverage (every send/update carries an operator), audit
+  completeness, waiting-queue latency.
+- Target (Phase C): automatic resolution rate, first-response latency,
+  human-queue rate and reasons; zero duplicate sends, zero auto sends without
+  an on-shift operator, zero verification-missing sends without a queue entry.
 
-### Phase D — extensions
+## 10. Known gaps and deferred items
 
-Templates and knowledge base, customer profile and read-only Moments,
-session export formats, daily summary.
+These are accepted Phase A deferrals and must not be read as implemented:
 
-### Per-step regression policy
+- Five-attempt/60 s selection lockout and push-based admin expiry (expiry is
+  enforced on the next Main call).
+- Idle-lock values are fixed at 10/5 minutes; editing lands with Phase B
+  policy settings.
+- No quit hook for the shift row; next start closes it as `switch`.
+- The waiting direction read is page-bounded N+1 (≤100 single-row reads per
+  page/search); batching is a Phase B service follow-up.
+- Multi-shard sessions may take the last row of the last shard as "newest";
+  this mirrors the pre-existing thread read and is deferred with it.
+- `DataPlaceholder` and two placeholder catalog keys remain unreferenced until
+  Monitor/export work retires them.
+- Real-account Electron E2E for login/idle lock and the HEVC-degraded image
+  path has not run; synthetic coverage exists.
+- Settings destinations are not yet role-gated: any on-shift operator can
+  currently open the WeChat connection, key, and data-folder pages. Role
+  gating is Phase B step 0, before any send capability ships.
 
-- Identify affected surfaces before coding; list the observable behaviors
-  preserved or changed.
-- Run the narrowest authoritative gates: typecheck, lint, style tokens, the
-  affected package suites, host-core tests for schema changes, and contract
-  tests for new channels.
-- Electron E2E only for real cross-process behavior (login/idle lock,
-  injection + verification, role-checked IPC); record task-candidate and
-  PR-integration evidence separately.
-- Keep the known environment baselines documented; never report a skipped
-  command as passing.
-- Each step states its rollback: feature flag off for behavior, additive
-  schema forward-only (no destructive migration), and no dependency on
-  uncommitted work.
+## 11. Related documents
 
-## 9. Success and guardrail metrics
-
-- Automatic resolution rate; first-response latency; human-queue rate and
-  reasons; takeover count; issue ledger close rate.
-- Guardrails: zero duplicate sends, zero auto sends without an on-shift
-  operator, zero sends failing verification without a queue entry, verified
-  ratio of auto sends, audit coverage (every send has a record).
-
-## 10. Risks
-
-- **UIA injection stability** across WeChat builds: guarded send, watermark
-  verification, no blind retries, breaker, manual fallback.
-- **Wrong-recipient sends** in groups: whitelist plus @-only plus burst
-  limits.
-- **Platform/compliance**: auto-reply is user-enabled on the user's own
-  account; defaults are conservative and the app documents the risk.
-- **Local PIN misuse**: accountability only; documented OS boundary.
-- **Read races** during decryption/monitoring: keep the existing read-only
-  service contract; verification reads must tolerate `unverifiable`.
-
-## 11. Defaults (settings, changeable)
-
-- Idle lock: operator session 10 minutes; unlocked admin session 5
-  minutes.
-- Audit retention: 90 days, pruned beyond; export remains available.
-- Knowledge sources: reply templates plus watched issues. A document
-  knowledge base is Phase D.
-- Session export formats: TXT, HTML, and JSON with attachment references
-  only (no embedded media), matching the Data page contract.
+- [04](04-wechat-private-domain-assistant.md): historical P0 positioning and
+  data-path baseline.
+- [05](05-wechat-assistant-p1a-data-path.md): host-owned data path, media,
+  search, and issue-ledger contracts.
+- ADR [0350](../adr/0350-wechat-host-owned-video-streaming.md) and
+  [0351](../adr/0351-wechat-issue-engine-read-only.md).
+- Implementation plan for Phase A:
+  `docs/superpowers/plans/2026-12-08-wechat-team-console-phase-a.md`.
