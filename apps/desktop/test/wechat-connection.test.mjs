@@ -1461,6 +1461,9 @@ test("every connection channel asserts the main-window sender before work", asyn
     registrar,
     getMainWindow: () => mainWindow,
     controller,
+    // This suite exercises the channel plumbing; the operator gate itself is
+    // covered by the dedicated operator/admin tests.
+    requireAdmin: async () => undefined,
   });
 
   for (const [channel, method] of channels) {

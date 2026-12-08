@@ -44,6 +44,7 @@ import {
   useWechatOperator,
 } from "../../operators/use-wechat-operator";
 import { SettingsCard, SettingsRow } from "../primitives";
+import { AdminUnlockCard } from "./AdminUnlockCard";
 
 export { pinReady };
 
@@ -89,49 +90,6 @@ function TeamError({ error }: { error: string | null }) {
     <p className="team-settings-error" role="alert">
       {t(key)}
     </p>
-  );
-}
-
-function AdminUnlockCard({
-  busy,
-  error,
-  onAdminUnlock,
-}: {
-  busy: boolean;
-  error: string | null;
-  onAdminUnlock: (pin: string) => void;
-}) {
-  const { t } = useTranslation();
-  const [pin, setPin] = useState("");
-  return (
-    <SettingsCard
-      title={t("settings.teamUnlockTitle")}
-      caption={t("settings.teamUnlockBody")}
-    >
-      <form
-        className="team-settings-unlock"
-        onSubmit={(event) => {
-          event.preventDefault();
-          if (!pinReady(pin) || busy) return;
-          onAdminUnlock(pin);
-          setPin("");
-        }}
-      >
-        <Field label={t("operators.pinLabel")}>
-          <Input
-            type="password"
-            value={pin}
-            autoComplete="current-password"
-            aria-label={t("operators.pinLabel")}
-            onChange={(event) => setPin(event.target.value)}
-          />
-        </Field>
-        <Button type="submit" variant="primary" disabled={!pinReady(pin) || busy}>
-          {t("settings.teamUnlock")}
-        </Button>
-      </form>
-      <TeamError error={error} />
-    </SettingsCard>
   );
 }
 
@@ -350,7 +308,13 @@ export function TeamSettingsView({
     <div className="settings-stack team-settings">
       {!unlocked ? (
         isAdmin ? (
-          <AdminUnlockCard busy={busy} error={error} onAdminUnlock={onAdminUnlock} />
+          <AdminUnlockCard
+            title={t("settings.teamUnlockTitle")}
+            caption={t("settings.teamUnlockBody")}
+            busy={busy}
+            error={error}
+            onAdminUnlock={onAdminUnlock}
+          />
         ) : (
           <p className="team-settings-notice">{t("operators.errorForbidden")}</p>
         )

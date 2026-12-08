@@ -1296,6 +1296,8 @@ export const ptBR = {
     teamDisabled: "Desativado",
     teamUnlockTitle: "As ações de administrador estão bloqueadas",
     teamUnlockBody: "Informe o PIN deste administrador para gerenciar operadores.",
+    wechatLockTitle: "As configurações de administrador estão bloqueadas",
+    wechatLockBody: "Digite o PIN deste administrador para gerenciar a conexão do WeChat, as chaves e a pasta de dados.",
     teamUnlock: "Desbloquear",
     teamPromoteTitle: "Tornar {{name}} administrador",
     teamPromoteConfirm: "Tornar administrador",

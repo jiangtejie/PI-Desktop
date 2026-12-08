@@ -718,7 +718,7 @@ function loadWechatIpc(overrides) {
   return module.exports;
 }
 
-function registerIpc(module, controller) {
+function registerIpc(module, controller, requireAdmin = async () => undefined) {
   const handlers = new Map();
   const order = [];
   const registrar = {
@@ -735,6 +735,7 @@ function registerIpc(module, controller) {
     registrar,
     getMainWindow: () => ({ isDestroyed: () => false }),
     controller,
+    requireAdmin,
   });
   return { handlers, order };
 }
@@ -1027,3 +1028,58 @@ test("connect and disconnect clear every outstanding token even on failure", asy
   await handlers.get(IPC.invoke.wechatConnectionDisconnect)({ sender: { id: 1 } });
   assert.equal(cleared, 2, "disconnect invalidates every URL");
 });
+
+test("connection and key channels require an unlocked administrator", async () => {
+  const calls = [];
+  const gate = async () => {
+    throw Object.assign(new Error("administrator locked"), {
+      errorCode: "WECHAT_AUTH_REQUIRED",
+    });
+  };
+  const controller = {
+    get: async () => {
+      calls.push("get");
+      return { state: "disconnected" };
+    },
+    status: async () => {
+      calls.push("status");
+      return { state: "disconnected" };
+    },
+    listRoots: async () => {
+      calls.push("listRoots");
+      return { roots: [] };
+    },
+    connect: async () => {
+      calls.push("connect");
+      return {};
+    },
+  };
+  const module = loadWechatIpc({
+    wechatMediaVideo: async () => ({}),
+    validateWechatVideoDescriptor: () => ({ filePath: "x.mp4", size: 1, mtimeMs: 1 }),
+    mint: () => ({ url: `${WECHAT_MEDIA_SCHEME}://${"a".repeat(32)}`, expiresAt: 1 }),
+    generation: 1,
+    clearWechatMediaTokens: () => {},
+  });
+  const { handlers } = registerIpc(module, controller, gate);
+  const event = { sender: { id: 1 } };
+
+  for (const channel of [
+    IPC.invoke.wechatConnectionListRoots,
+    IPC.invoke.wechatConnectionConnect,
+  ]) {
+    await assert.rejects(
+      handlers.get(channel)(event),
+      (error) => error.errorCode === "WECHAT_AUTH_REQUIRED",
+    );
+  }
+  assert.equal(calls.includes("listRoots"), false);
+  assert.equal(calls.includes("connect"), false, "the controller never runs behind a locked gate");
+
+  // Read-only status and the data channels stay available to the operator.
+  const status = await handlers.get(IPC.invoke.wechatConnectionStatus)(event);
+  assert.deepEqual(status, { state: "disconnected" });
+  const messages = await handlers.get(IPC.invoke.wechatMessagesList)(event, {});
+  assert.deepEqual(messages, {});
+});
+

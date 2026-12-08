@@ -1304,6 +1304,8 @@ export const tr = {
     teamDisabled: "Devre dışı",
     teamUnlockTitle: "Yönetici işlemleri kilitli",
     teamUnlockBody: "Operatörleri yönetmek için bu yöneticinin PIN'ini girin.",
+    wechatLockTitle: "Yönetici ayarları kilitli",
+    wechatLockBody: "WeChat bağlantısını, anahtarları ve veri klasörünü yönetmek için bu yöneticinin PIN'ini girin.",
     teamUnlock: "Kilidi aç",
     teamPromoteTitle: "{{name}} kullanıcısını yönetici yap",
     teamPromoteConfirm: "Yönetici yap",

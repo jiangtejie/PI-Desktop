@@ -297,10 +297,16 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
     getLocale: getUpdaterLocale,
   });
   installWechatConnectionController(wechatConnectionController);
+  // The operator session singleton sits next to the connection controller:
+  // it is the workstation's on-shift operator and idle/admin windows, owned
+  // by Main for the lifetime of these registrations. The connection/key
+  // channels consult it so only an unlocked administrator can change them.
+  const wechatOperatorSession = createWechatOperatorSession({ getHost });
   registerWechatIpc({
     registrar,
     getMainWindow,
     controller: wechatConnectionController,
+    requireAdmin: () => wechatOperatorSession.requireAdmin(),
   });
   registerWechatIssuesIpc({
     registrar,
@@ -311,10 +317,6 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
     // (bootstrap/startup.ts); until then `analyze` fails closed.
     getEngine: getWechatIssueEngine,
   });
-  // The operator session singleton sits next to the connection controller:
-  // it is the workstation's on-shift operator and idle/admin windows, owned
-  // by Main for the lifetime of these registrations.
-  const wechatOperatorSession = createWechatOperatorSession({ getHost });
   registerWechatOperatorsIpc({
     registrar,
     getMainWindow,

@@ -1300,6 +1300,8 @@ export const ko = {
     teamDisabled: "비활성화됨",
     teamUnlockTitle: "관리자 작업이 잠겨 있습니다",
     teamUnlockBody: "운영자를 관리하려면 이 관리자의 PIN을 입력하세요.",
+    wechatLockTitle: "관리자 설정이 잠겨 있습니다",
+    wechatLockBody: "WeChat 연결, 키 및 데이터 폴더를 관리하려면 이 관리자의 PIN을 입력하세요.",
     teamUnlock: "잠금 해제",
     teamPromoteTitle: "{{name}} 님을 관리자로 지정",
     teamPromoteConfirm: "관리자로 지정",

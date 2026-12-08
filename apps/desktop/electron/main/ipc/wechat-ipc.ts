@@ -26,10 +26,18 @@ export function registerWechatIpc({
   registrar,
   getMainWindow,
   controller,
+  requireAdmin,
 }: {
   registrar: IpcRegistrar;
   getMainWindow: () => BrowserWindow | null;
   controller: WechatConnectionController;
+  /**
+   * The admin gate for connection and key management. Main's operator session
+   * enforces the unlocked admin window; a renderer-supplied role is never
+   * trusted. Read-only status channels stay available to the on-shift
+   * operator so the page can explain what is locked.
+   */
+  requireAdmin: () => Promise<unknown>;
 }) {
   /**
    * Every WeChat channel is pinned to the trusted main window. Renderer
@@ -46,9 +54,14 @@ export function registerWechatIpc({
       });
     }
   };
-  const handleConnection = (channel: string, run: () => Promise<unknown>): void => {
+  const handleConnection = (
+    channel: string,
+    run: () => Promise<unknown>,
+    options: { admin?: boolean } = {},
+  ): void => {
     registrar.handleWithEvent(channel, async (event) => {
       assertTrustedSender(event);
+      if (options.admin) await requireAdmin();
       return run();
     });
   };
@@ -59,6 +72,7 @@ export function registerWechatIpc({
   const handleRootSelection = (channel: string): void => {
     registrar.handleWithEvent(channel, async (event, params) => {
       assertTrustedSender(event);
+      await requireAdmin();
       const rootId =
         params && typeof params === "object"
           ? (params as { rootId?: unknown }).rootId
@@ -86,36 +100,54 @@ export function registerWechatIpc({
   };
 
   handleConnection(IPC.invoke.wechatConnectionGet, () => controller.get());
-  handleConnection(IPC.invoke.wechatConnectionListRoots, () => controller.listRoots());
+  handleConnection(IPC.invoke.wechatConnectionListRoots, () => controller.listRoots(), {
+    admin: true,
+  });
   handleRootSelection(IPC.invoke.wechatConnectionSelectRoot);
-  handleConnection(IPC.invoke.wechatConnectionChooseRoot, () => controller.chooseRoot());
-  handleConnection(IPC.invoke.wechatConnectionImportKeyRing, () =>
-    controller.importKeyRing(),
+  handleConnection(IPC.invoke.wechatConnectionChooseRoot, () => controller.chooseRoot(), {
+    admin: true,
+  });
+  handleConnection(
+    IPC.invoke.wechatConnectionImportKeyRing,
+    () => controller.importKeyRing(),
+    { admin: true },
   );
-  handleConnection(IPC.invoke.wechatConnectionImportImageKeys, () =>
-    controller.importImageKeys(),
+  handleConnection(
+    IPC.invoke.wechatConnectionImportImageKeys,
+    () => controller.importImageKeys(),
+    { admin: true },
   );
   handleConnection(IPC.invoke.wechatConnectionAcquireKeys, () =>
     controller.acquireKeys(),
-  );
+  { admin: true });
   // A connect or disconnect replaces the account the service reads from, so
   // every URL minted for the previous connection must stop resolving — also
   // when the attempt itself fails.
-  handleConnection(IPC.invoke.wechatConnectionConnect, async () => {
-    try {
-      return await controller.connect();
-    } finally {
-      clearWechatMediaTokens();
-    }
+  handleConnection(
+    IPC.invoke.wechatConnectionConnect,
+    async () => {
+      try {
+        return await controller.connect();
+      } finally {
+        clearWechatMediaTokens();
+      }
+    },
+    { admin: true },
+  );
+  handleConnection(IPC.invoke.wechatConnectionCancel, () => controller.cancel(), {
+    admin: true,
   });
-  handleConnection(IPC.invoke.wechatConnectionCancel, () => controller.cancel());
-  handleConnection(IPC.invoke.wechatConnectionDisconnect, async () => {
-    try {
-      return await controller.disconnect();
-    } finally {
-      clearWechatMediaTokens();
-    }
-  });
+  handleConnection(
+    IPC.invoke.wechatConnectionDisconnect,
+    async () => {
+      try {
+        return await controller.disconnect();
+      } finally {
+        clearWechatMediaTokens();
+      }
+    },
+    { admin: true },
+  );
   handleConnection(IPC.invoke.wechatConnectionStatus, () => controller.status());
 
   /**

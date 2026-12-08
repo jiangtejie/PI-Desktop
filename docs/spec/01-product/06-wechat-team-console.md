@@ -50,7 +50,7 @@ identity, audit, and inbox clarity.
 | Operator directory and roles | yes | no |
 | Full audit view | yes, cross-operator reads need the unlocked admin window | own rows only |
 | Export | yes **[Planned D; placeholder today]** | no |
-| WeChat connection, keys, data folder | yes **[Planned gating — today any on-shift operator can open these settings]** | no |
+| WeChat connection, keys, data folder | yes **[Shipped gate — the WeChat settings page and its IPC channels require the unlocked admin window]** | no |
 | Takeover, manual send, resolve issues | yes **[Planned B]** | yes **[Planned B]** |
 | View conversation identity/audit surfaces | yes | yes |
 
@@ -227,7 +227,10 @@ operator audit read is forced to the session operator.
 - Customers: directory unchanged (auto policy is **[Planned]**).
 - Data: operator audit list; export remains a not-ready placeholder.
 - Settings: Team & permissions tab (operators, roles, read-only 10/5 lock
-  values, recovery note); auto-reply settings are **[Planned]**.
+  values, recovery note); the WeChat settings page (connection, keys, data
+  folder, issue-model setup) renders only behind the unlocked admin window,
+  with Main re-checking every connection/key channel; auto-reply settings are
+  **[Planned]**.
 
 ## 8. Delivery status and remaining phases
 
@@ -241,10 +244,15 @@ Operator directory v38 and audit ledger; Main sessions with scrypt PINs, role
 enforcement, idle/admin windows; full-screen gate, rail identity, Team
 settings, Data audit page; deterministic waiting fields and filter.
 
+### Phase B0 — admin settings gating [Shipped]
+
+The WeChat settings page and its connection/key/data-folder IPC channels
+require the unlocked admin window; an on-shift operator sees the forbidden
+notice, a locked administrator sees the shared unlock card. Export remains a
+placeholder and is gated with the rest when it ships.
+
 ### Phase B — send link [Planned]
 
-0. Admin-gate the settings destinations the permission matrix marks
-   admin-only (WeChat connection/keys/data folder; export when it ships).
 1. Guarded send + watermark verification + audit, behind a default-off flag;
    no retry beyond pre-paste failures.
 2. Quota, burst, duplicate limits, persistent breaker, global pause.
@@ -286,9 +294,8 @@ These are accepted Phase A deferrals and must not be read as implemented:
   Monitor/export work retires them.
 - Real-account Electron E2E for login/idle lock and the HEVC-degraded image
   path has not run; synthetic coverage exists.
-- Settings destinations are not yet role-gated: any on-shift operator can
-  currently open the WeChat connection, key, and data-folder pages. Role
-  gating is Phase B step 0, before any send capability ships.
+- Export is still a placeholder; it must join the admin-gated settings
+  surfaces when it ships.
 
 ## 11. Related documents
 

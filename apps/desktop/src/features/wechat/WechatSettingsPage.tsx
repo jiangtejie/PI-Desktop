@@ -8,6 +8,8 @@ import { WechatIssueSettings } from "../settings/wechat-issues/WechatIssueSettin
 import { useWechatConnectionFlow } from "./use-wechat-connection-flow";
 import { WechatActionErrorNotice } from "./WechatActionErrorNotice";
 import { WechatConnectionCard } from "./WechatConnectionCard";
+import { WechatSettingsGateView } from "./WechatSettingsGate";
+import { useWechatOperator } from "../operators/use-wechat-operator";
 import { useWechatRoots } from "./use-wechat-roots";
 
 /**
@@ -26,6 +28,32 @@ import { useWechatRoots } from "./use-wechat-roots";
  * provider never offers itself for analysis.
  */
 export function WechatSettingsPage({
+  settings,
+  saveSettings,
+}: {
+  settings: AppSettings;
+  saveSettings: (patch: Partial<AppSettings>) => Promise<void>;
+}) {
+  const { t } = useTranslation();
+  const session = useWechatOperator((store) => store.session);
+  const busy = useWechatOperator((store) => store.busy);
+  const error = useWechatOperator((store) => store.error);
+  const adminUnlock = useWechatOperator((store) => store.adminUnlock);
+  const adminUnlocked = session?.role === "admin" && session.adminUnlocked === true;
+  if (!adminUnlocked) {
+    return (
+      <WechatSettingsGateView
+        isAdmin={session?.role === "admin"}
+        busy={busy}
+        error={error}
+        onUnlock={(pin) => void adminUnlock(pin)}
+      />
+    );
+  }
+  return <WechatSettingsContent settings={settings} saveSettings={saveSettings} />;
+}
+
+function WechatSettingsContent({
   settings,
   saveSettings,
 }: {

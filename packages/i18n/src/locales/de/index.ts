@@ -1297,6 +1297,8 @@ export const de = {
     "teamDisabled": "Deaktiviert",
     "teamUnlockTitle": "Administratoraktionen sind gesperrt",
     "teamUnlockBody": "Geben Sie den PIN dieses Administrators ein, um Bediener zu verwalten.",
+    wechatLockTitle: "Administrator-Einstellungen sind gesperrt",
+    wechatLockBody: "Geben Sie die PIN dieses Administrators ein, um WeChat-Verbindung, Schlüssel und Datenordner zu verwalten.",
     "teamUnlock": "Entsperren",
     "teamPromoteTitle": "{{name}} zum Administrator machen",
     "teamPromoteConfirm": "Zum Administrator machen",
