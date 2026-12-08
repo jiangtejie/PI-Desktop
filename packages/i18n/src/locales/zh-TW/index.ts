@@ -81,6 +81,16 @@ export const zhTW = {
     },
   },
   privateDomain: {
+    send: {
+      placeholder: "輸入回覆…",
+      send: "傳送",
+      sending: "傳送中…",
+      verified: "已傳送並校驗通過",
+      unverified: "已傳送，但本機回查內容不一致",
+      missing: "傳送後在微信中未找到該訊息",
+      failed: "傳送失敗",
+      rejected: "傳送未開始",
+    },
     nav: {
       label: "私域導覽",
       conversations: "對話",
@@ -3644,6 +3654,11 @@ sklm: {
       chooseModel: "使用預設聊天模型。",
       catalogError: "模型清單載入失敗。",
       catalogRetry: "重試",
+    },
+    sendSettings: {
+      title: "對外傳送",
+      enable: "啟用人工傳送",
+      enableHint: "會話底部顯示受控傳送列；每次傳送都會與本機訊息庫做閉環校驗並寫入稽核。",
     },
     error: {
       title: "微信連接需要處理",

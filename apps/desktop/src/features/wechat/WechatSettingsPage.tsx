@@ -3,10 +3,11 @@ import { useTranslation } from "react-i18next";
 import type { AppSettings, ProviderPublic } from "@pi-desktop/shared";
 import { IconRefresh } from "../../components/icons";
 import { api } from "../../lib/api";
-import { SettingsCard } from "../settings/primitives";
+import { SettingsCard, SettingsRow } from "../settings/primitives";
 import { WechatIssueSettings } from "../settings/wechat-issues/WechatIssueSettings";
 import { useWechatConnectionFlow } from "./use-wechat-connection-flow";
 import { WechatActionErrorNotice } from "./WechatActionErrorNotice";
+import { SettingsToggle } from "../../components/ui";
 import { WechatConnectionCard } from "./WechatConnectionCard";
 import { WechatSettingsGateView } from "./WechatSettingsGate";
 import { useWechatOperator } from "../operators/use-wechat-operator";
@@ -113,14 +114,36 @@ function WechatSettingsContent({
       />
     );
 
+  const sendSettings = (
+    <SettingsCard title={t("wechat.sendSettings.title")}>
+      <SettingsRow
+        title={t("wechat.sendSettings.enable")}
+        description={t("wechat.sendSettings.enableHint")}
+      >
+        <SettingsToggle
+          checked={settings.wechatSendEnabled === true}
+          label={t("wechat.sendSettings.enable")}
+          onChange={() =>
+            void saveSettings({
+              wechatSendEnabled: settings.wechatSendEnabled !== true,
+            })
+          }
+        />
+      </SettingsRow>
+    </SettingsCard>
+  );
+
   const issueSettings = (
-    <WechatIssueSettings
+    <>
+      {sendSettings}
+      <WechatIssueSettings
       settings={settings}
       modelOptions={modelOptions}
       saveSettings={saveSettings}
       catalogError={catalogError}
-      onRetryCatalog={retryCatalog}
-    />
+        onRetryCatalog={retryCatalog}
+      />
+    </>
   );
 
   if (state.status === null) {

@@ -220,6 +220,8 @@ export type ConversationsWorkbenchViewProps = {
   onToggleSidePanel?: () => void;
   /** The all-scope issues entry, shown only while no conversation is open. */
   allIssuesAction?: { count: number; pressed: boolean; onToggle: () => void };
+  /** A verified guarded send landed; the container refreshes the workbench. */
+  onMessageSent?: () => void;
 };
 
 export function ConversationsWorkbenchView({
@@ -245,6 +247,7 @@ export function ConversationsWorkbenchView({
   sidePanelOpen = false,
   onToggleSidePanel,
   allIssuesAction,
+  onMessageSent,
 }: ConversationsWorkbenchViewProps) {
   // The list can be filtered to rows that no longer contain the open session
   // (search changes only the list), so the thread follows the state's summary,
@@ -302,6 +305,7 @@ export function ConversationsWorkbenchView({
           issueCount={threadIssueCount}
           sidePanelOpen={sidePanelOpen}
           onToggleSidePanel={onToggleSidePanel}
+          onMessageSent={onMessageSent}
         />
         {assistant}
       </div>
@@ -479,6 +483,7 @@ export function ConversationsWorkbench({
       watchedSessionIds={watchedSessionIds}
       sidePanelOpen={sidePanelOpen}
       onToggleSidePanel={toggleSidePanel}
+      onMessageSent={() => void refresh()}
       allIssuesAction={
         activeWechat === null
           ? {

@@ -79,6 +79,16 @@ export const en = {
     },
   },
   privateDomain: {
+    send: {
+      placeholder: "Type a reply…",
+      send: "Send",
+      sending: "Sending…",
+      verified: "Sent and verified",
+      unverified: "Sent, but the local check did not match",
+      missing: "Not found in WeChat after sending",
+      failed: "Send failed",
+      rejected: "Send was not started",
+    },
     nav: {
       label: "Private-domain navigation",
       conversations: "Conversations",
@@ -3778,6 +3788,11 @@ importConfirm: "Imported extensions run inside the agent process with the same a
       chooseModel: "Use default chat model",
       catalogError: "The model list could not be loaded.",
       catalogRetry: "Retry",
+    },
+    sendSettings: {
+      title: "Outbound sending",
+      enable: "Enable manual sending",
+      enableHint: "Shows a guarded send row in conversations. Every send is verified against the local message store and audited.",
     },
     error: {
       title: "WeChat connection needs attention",

@@ -81,6 +81,16 @@ export const zhCN = {
     },
   },
   privateDomain: {
+    send: {
+      placeholder: "输入回复…",
+      send: "发送",
+      sending: "发送中…",
+      verified: "已发送并校验通过",
+      unverified: "已发送，但本地回查内容不一致",
+      missing: "发送后在微信中未找到该消息",
+      failed: "发送失败",
+      rejected: "发送未开始",
+    },
     nav: {
       label: "私域导航",
       conversations: "对话",
@@ -3694,6 +3704,11 @@ sklm: {
       chooseModel: "使用默认聊天模型。",
       catalogError: "模型列表加载失败。",
       catalogRetry: "重试",
+    },
+    sendSettings: {
+      title: "对外发送",
+      enable: "启用人工发送",
+      enableHint: "会话底部显示受控发送条；每次发送都会与本地消息库做闭环校验并写入审计。",
     },
     error: {
       title: "微信连接需要处理",

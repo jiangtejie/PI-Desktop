@@ -81,6 +81,16 @@ export const fr = {
     },
   },
   privateDomain: {
+    send: {
+      placeholder: "Type a reply…",
+      send: "Send",
+      sending: "Sending…",
+      verified: "Sent and verified",
+      unverified: "Sent, but the local check did not match",
+      missing: "Not found in WeChat after sending",
+      failed: "Send failed",
+      rejected: "Send was not started",
+    },
     nav: {
       label: "Navigation du domaine privé",
       conversations: "Conversations",
@@ -3629,6 +3639,11 @@ sklm: {
       chooseModel: "Utiliser le modèle de chat par défaut",
       catalogError: "La liste des modèles n'a pas pu être chargée.",
       catalogRetry: "Réessayer",
+    },
+    sendSettings: {
+      title: "Outbound sending",
+      enable: "Enable manual sending",
+      enableHint: "Shows a guarded send row in conversations. Every send is verified against the local message store and audited.",
     },
     error: {
       title: "La connexion WeChat nécessite votre attention",

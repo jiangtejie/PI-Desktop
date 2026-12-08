@@ -81,6 +81,16 @@ export const tr = {
     },
   },
   privateDomain: {
+    send: {
+      placeholder: "Type a reply…",
+      send: "Send",
+      sending: "Sending…",
+      verified: "Sent and verified",
+      unverified: "Sent, but the local check did not match",
+      missing: "Not found in WeChat after sending",
+      failed: "Send failed",
+      rejected: "Send was not started",
+    },
     nav: {
       label: "Özel alan gezinmesi",
       conversations: "Sohbetler",
@@ -3658,6 +3668,11 @@ importConfirm: "İçe aktarılan uzantılar ajan sürecinde, ajanın kendi araç
       chooseModel: "Varsayılan sohbet modelini kullan",
       catalogError: "Model listesi yüklenemedi.",
       catalogRetry: "Yeniden dene",
+    },
+    sendSettings: {
+      title: "Outbound sending",
+      enable: "Enable manual sending",
+      enableHint: "Shows a guarded send row in conversations. Every send is verified against the local message store and audited.",
     },
     error: {
       title: "WeChat bağlantısı ilgi gerektiriyor",

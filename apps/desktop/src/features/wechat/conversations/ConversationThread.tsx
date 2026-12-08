@@ -17,6 +17,7 @@ import {
 } from "../../../components/icons";
 import { wechatErrorCopyKey } from "../wechat-api";
 import { WechatActionErrorNotice } from "../WechatActionErrorNotice";
+import { ThreadSendComposer } from "./ThreadSendComposer";
 import { WechatMessage } from "./WechatMessage";
 import { ConversationAvatar } from "./conversation-avatar";
 import { groupWechatMessages } from "./wechat-message-groups";
@@ -124,6 +125,8 @@ export type ConversationThreadProps = {
   sidePanelOpen?: boolean;
   /** Opens or closes the side panel (the last destination is remembered). */
   onToggleSidePanel?: () => void;
+  /** A verified guarded send landed; the workbench refreshes the thread. */
+  onMessageSent?: () => void;
 };
 
 const TITLE_ID = "wechat-conversation-thread-title";
@@ -146,6 +149,7 @@ export function ConversationThread({
   issueCount = 0,
   sidePanelOpen = false,
   onToggleSidePanel,
+  onMessageSent,
 }: ConversationThreadProps) {
   const { t, i18n } = useTranslation();
   const locale = i18n.resolvedLanguage ?? i18n.language;
@@ -440,6 +444,11 @@ export function ConversationThread({
           <p>{t("privateDomain.conversations.messagesEmptyBody")}</p>
         </div>
       ) : null}
+      <ThreadSendComposer
+        sessionId={session.id}
+        sessionTitle={session.title}
+        onSent={onMessageSent}
+      />
     </section>
   );
 }

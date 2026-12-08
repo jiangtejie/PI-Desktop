@@ -81,6 +81,16 @@ export const ko = {
     },
   },
   privateDomain: {
+    send: {
+      placeholder: "Type a reply…",
+      send: "Send",
+      sending: "Sending…",
+      verified: "Sent and verified",
+      unverified: "Sent, but the local check did not match",
+      missing: "Not found in WeChat after sending",
+      failed: "Send failed",
+      rejected: "Send was not started",
+    },
     nav: {
       label: "프라이빗 도메인 탐색",
       conversations: "대화",
@@ -3661,6 +3671,11 @@ importConfirm: "가져온 확장은 에이전트 프로세스 안에서 에이�
       chooseModel: "기본 채팅 모델 사용",
       catalogError: "모델 목록을 불러오지 못했습니다.",
       catalogRetry: "다시 시도",
+    },
+    sendSettings: {
+      title: "Outbound sending",
+      enable: "Enable manual sending",
+      enableHint: "Shows a guarded send row in conversations. Every send is verified against the local message store and audited.",
     },
     error: {
       title: "WeChat 연결을 확인해야 합니다",
