@@ -3630,6 +3630,8 @@ sklm: {
       title: "Tâches intelligentes",
       enable: "Analyser les conversations suivies",
       enableHint: "Les nouveaux messages des conversations suivies sont résumés en tâches. Rien n'est envoyé automatiquement.",
+      pause: "Suspendre tous les envois",
+      pauseHint: "Bloque tout envoi sortant jusqu'à la désactivation.",
       model: "Modèle d'analyse",
       modelHint: "Utilise le modèle de chat par défaut.",
       modelMissing: "Aucun modèle d’analyse n’est configuré. Choisissez-en un ici ou définissez un modèle de chat par défaut.",

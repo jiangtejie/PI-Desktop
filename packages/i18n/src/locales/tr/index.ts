@@ -3659,6 +3659,8 @@ importConfirm: "İçe aktarılan uzantılar ajan sürecinde, ajanın kendi araç
       title: "Akıllı görevler",
       enable: "İzlenen sohbetleri analiz et",
       enableHint: "İzlenen sohbetlerdeki yeni mesajlar görevlere özetlenir. Hiçbir şey otomatik olarak gönderilmez.",
+      pause: "Tüm gönderimleri duraklat",
+      pauseHint: "Duraklatma kapatılana kadar tüm giden gönderimleri engeller.",
       model: "Analiz modeli",
       modelHint: "Varsayılan olarak sohbet modelini kullanır.",
       modelMissing: "Analiz modeli yapılandırılmadı. Buradan birini seçin veya varsayılan sohbet modeli belirleyin.",

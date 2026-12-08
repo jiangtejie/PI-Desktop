@@ -97,6 +97,8 @@ export type AppSettings = {
   wechatIssues?: import("../wechat.js").WechatIssueSettings;
   /** Guarded outbound WeChat sending (Phase B1); absent means disabled. */
   wechatSendEnabled?: boolean;
+  /** Emergency stop: blocks every outbound send while true. */
+  wechatSendPaused?: boolean;
   defaultMode: Mode;
   /**
    * Keep retryable provider/network failures retrying until the request succeeds.

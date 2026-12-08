@@ -130,6 +130,20 @@ function WechatSettingsContent({
           }
         />
       </SettingsRow>
+      <SettingsRow
+        title={t("wechat.sendSettings.pause")}
+        description={t("wechat.sendSettings.pauseHint")}
+      >
+        <SettingsToggle
+          checked={settings.wechatSendPaused === true}
+          label={t("wechat.sendSettings.pause")}
+          onChange={() =>
+            void saveSettings({
+              wechatSendPaused: settings.wechatSendPaused !== true,
+            })
+          }
+        />
+      </SettingsRow>
     </SettingsCard>
   );
 

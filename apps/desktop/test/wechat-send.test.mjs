@@ -102,9 +102,10 @@ test("the IPC channel enforces the flag, the shift, and the audit binding", asyn
   const audits = [];
   let sendCalls = 0;
   let enabled = false;
+  let paused = false;
   const host = {
     call: async (method, params) => {
-      if (method === "settings.get") return { wechatSendEnabled: enabled };
+      if (method === "settings.get") return { wechatSendEnabled: enabled, wechatSendPaused: paused };
       if (method === "wechat.audit.append") { audits.push(params); return { id: 1 }; }
       throw new Error(`unexpected host call ${method}`);
     },
@@ -131,6 +132,9 @@ test("the IPC channel enforces the flag, the shift, and the audit binding", asyn
   assert.equal(sendCalls, 0);
 
   enabled = true;
+  paused = true;
+  await assert.rejects(handler(event, payload), (error) => error.errorCode === "WECHAT_SEND_PAUSED");
+  paused = false;
   const result = await handler(event, payload);
   assert.equal(result.status, "verified");
   assert.equal(sendCalls, 1);

@@ -3779,6 +3779,8 @@ importConfirm: "Imported extensions run inside the agent process with the same a
       title: "Smart issues",
       enable: "Analyse watched conversations",
       enableHint: "New messages in watched conversations are summarised into issues. Nothing is sent automatically.",
+      pause: "Pause all sending",
+      pauseHint: "Blocks every outbound send until turned off.",
       model: "Analysis model",
       modelHint: "Defaults to the chat model.",
       modelMissing: "No analysis model is configured. Choose one here or set a default chat model.",

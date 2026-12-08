@@ -3631,6 +3631,8 @@ sklm: {
       title: "Intelligente Aufgaben",
       enable: "Beobachtete Gespräche analysieren",
       enableHint: "Neue Nachrichten in beobachteten Gesprächen werden zu Aufgaben zusammengefasst. Es wird nichts automatisch gesendet.",
+      pause: "Alle Sendungen pausieren",
+      pauseHint: "Blockiert jede ausgehende Sendung, bis die Pause deaktiviert wird.",
       model: "Analysemodell",
       modelHint: "Verwendet standardmäßig das Chat-Modell.",
       modelMissing: "Kein Analysemodell konfiguriert. Wählen Sie hier eines oder legen Sie ein Standard-Chatmodell fest.",

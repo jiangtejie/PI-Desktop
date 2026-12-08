@@ -87,9 +87,15 @@ export function registerWechatSendIpc(options: {
     const acting = await session.requireSession();
     const host = getHost();
     if (!host) throw sendError("WECHAT_RESTARTING", "host unavailable");
-    const settings = await host.call<{ wechatSendEnabled?: unknown }>("settings.get");
+    const settings = await host.call<{
+      wechatSendEnabled?: unknown;
+      wechatSendPaused?: unknown;
+    }>("settings.get");
     if (settings?.wechatSendEnabled !== true) {
       throw sendError("WECHAT_SEND_DISABLED", "outbound sending is disabled");
+    }
+    if (settings?.wechatSendPaused === true) {
+      throw sendError("WECHAT_SEND_PAUSED", "sending is paused workstation-wide");
     }
 
     const result = await send({ sessionId, sessionTitle, text });

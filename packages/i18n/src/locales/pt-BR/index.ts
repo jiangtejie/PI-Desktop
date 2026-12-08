@@ -3599,6 +3599,8 @@ export const ptBR = {
       title: "Tarefas inteligentes",
       enable: "Analisar conversas acompanhadas",
       enableHint: "As novas mensagens de conversas acompanhadas são resumidas em tarefas. Nada é enviado automaticamente.",
+      pause: "Pausar todos os envios",
+      pauseHint: "Bloqueia todos os envios até a pausa ser desativada.",
       model: "Modelo de análise",
       modelHint: "Usa o modelo de chat padrão.",
       modelMissing: "Nenhum modelo de análise configurado. Escolha um aqui ou defina um modelo de chat padrão.",

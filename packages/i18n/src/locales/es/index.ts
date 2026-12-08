@@ -3629,6 +3629,8 @@ sklm: {
       title: "Tareas inteligentes",
       enable: "Analizar conversaciones vigiladas",
       enableHint: "Los mensajes nuevos de las conversaciones vigiladas se resumen en tareas. No se envía nada automáticamente.",
+      pause: "Pausar todos los envíos",
+      pauseHint: "Bloquea todos los envíos salientes hasta desactivar la pausa.",
       model: "Modelo de análisis",
       modelHint: "Usa el modelo de chat por defecto.",
       modelMissing: "No hay un modelo de análisis configurado. Elige uno aquí o define un modelo de chat predeterminado.",
