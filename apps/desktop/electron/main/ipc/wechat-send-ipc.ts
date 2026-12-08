@@ -1,4 +1,6 @@
+import { createHash } from "node:crypto";
 import { IPC } from "@pi-desktop/shared";
+import { evaluateSendPolicy } from "../wechat-send-policy";
 import type { BrowserWindow, IpcMainInvokeEvent } from "electron";
 import type { WechatSendRequest, WechatSendResult } from "../wechat-send-service";
 import type { IpcRegistrar } from "./types";
@@ -98,6 +100,59 @@ export function registerWechatSendIpc(options: {
       throw sendError("WECHAT_SEND_PAUSED", "sending is paused workstation-wide");
     }
 
+    const textHash = createHash("sha256").update(text).digest("hex").slice(0, 16);
+    const settingsPolicy = settings as {
+      wechatSendDailyLimit?: number;
+      wechatSendBurstMax?: number;
+      wechatSendDupMax?: number;
+      wechatSendBreakerResetAt?: number;
+    };
+    const history = await host.call<{ rows?: unknown[] }>("wechat.audit.list", {
+      limit: 500,
+    });
+    const verdict = evaluateSendPolicy({
+      now: Date.now(),
+      settings: {
+        dailyLimit: settingsPolicy.wechatSendDailyLimit,
+        burstMax: settingsPolicy.wechatSendBurstMax,
+        duplicateMax: settingsPolicy.wechatSendDupMax,
+        breakerResetAt: settingsPolicy.wechatSendBreakerResetAt,
+      },
+      rows: (Array.isArray(history?.rows) ? history.rows : []).map((row) => {
+        const record = (row ?? {}) as Record<string, unknown>;
+        let textHash: string | undefined;
+        if (typeof record.payload === "string") {
+          try {
+            const parsed = JSON.parse(record.payload) as { textHash?: unknown };
+            if (typeof parsed.textHash === "string") textHash = parsed.textHash;
+          } catch {
+            // A malformed historical payload simply carries no hash.
+          }
+        }
+        return {
+          kind: String(record.kind ?? ""),
+          status: String(record.status ?? ""),
+          conversationId:
+            typeof record.conversationId === "string" ? record.conversationId : undefined,
+          createdAt: Number(record.createdAt ?? 0),
+          textHash,
+        };
+      }),
+      sessionId,
+      textHash,
+    });
+    if (!verdict.ok) {
+      throw sendError(
+        verdict.reason === "daily_limit"
+          ? "WECHAT_SEND_LIMIT"
+          : verdict.reason === "burst"
+            ? "WECHAT_SEND_BURST"
+            : verdict.reason === "duplicate"
+              ? "WECHAT_SEND_DUPLICATE"
+              : "WECHAT_SEND_HALTED",
+        `sending blocked by policy: ${verdict.reason}`,
+      );
+    }
     const result = await send({ sessionId, sessionTitle, text });
     const status = result.status;
     const reasonCode =
@@ -115,7 +170,10 @@ export function registerWechatSendIpc(options: {
         messageId: undefined,
         status,
         reasonCode,
-        payload: JSON.stringify({ phase: "phase" in result ? result.phase : undefined }),
+        payload: JSON.stringify({
+          phase: "phase" in result ? result.phase : undefined,
+          textHash,
+        }),
         at: Date.now(),
       });
     } catch {

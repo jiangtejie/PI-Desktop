@@ -7,6 +7,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { register } from "node:module";
 import fs from "node:fs";
+import { createHash } from "node:crypto";
 import { IPC } from "@pi-desktop/shared";
 import ts from "typescript";
 
@@ -18,6 +19,9 @@ const { verifySendOutcome, messageIdSet } = await import(
 );
 const { createWechatSendService } = await import(
   "../electron/main/wechat-send-service.ts"
+);
+const { evaluateSendPolicy } = await import(
+  "../electron/main/wechat-send-policy.ts"
 );
 
 const session = (id, title) => ({ id, title, kind: "direct", unread: 0, lastMessageAt: 1 });
@@ -93,6 +97,8 @@ test("the IPC channel enforces the flag, the shift, and the audit binding", asyn
   new Function("require", "exports", "module", outputText)(
     (id) => {
       if (id === "@pi-desktop/shared") return { IPC };
+      if (id === "node:crypto") return { createHash };
+      if (id === "../wechat-send-policy") return { evaluateSendPolicy };
       throw new Error(`unexpected dependency: ${id}`);
     },
     module.exports,
@@ -107,6 +113,7 @@ test("the IPC channel enforces the flag, the shift, and the audit binding", asyn
     call: async (method, params) => {
       if (method === "settings.get") return { wechatSendEnabled: enabled, wechatSendPaused: paused };
       if (method === "wechat.audit.append") { audits.push(params); return { id: 1 }; }
+      if (method === "wechat.audit.list") return { rows: [] };
       throw new Error(`unexpected host call ${method}`);
     },
   };
