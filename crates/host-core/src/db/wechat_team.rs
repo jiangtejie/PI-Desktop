@@ -158,6 +158,12 @@ impl Database {
         pin_hash: &str,
         pin_salt: &str,
     ) -> Result<OperatorRecord> {
+        // An administrator row must always carry hash material: without it no
+        // admin window could ever be unlocked, so the state is unrepresentable
+        // no matter which caller asks.
+        if role == "admin" && pin_hash.trim().is_empty() {
+            return Err(anyhow!("an administrator needs a PIN hash"));
+        }
         let now = now_ms();
         self.conn.execute(
             "INSERT INTO wechat_operators
@@ -168,21 +174,38 @@ impl Database {
         load_operator(&self.conn, id)?.ok_or_else(|| anyhow!("operator row vanished after create"))
     }
 
-    /// Update the mutable fields of one operator. The last enabled admin
-    /// cannot be demoted or disabled: the console must always keep a way back
-    /// into admin actions, so the guard counts the other enabled admins in the
-    /// same transaction that writes the row.
+    /// One operator row by id; `None` when the id is unknown.
+    pub(crate) fn wechat_operator_get(&self, id: &str) -> Result<Option<OperatorRecord>> {
+        load_operator(&self.conn, id)
+    }
+
+    /// Update the mutable fields of one operator. `secret` replaces the stored
+    /// PIN material when present; `None` keeps the existing hash and salt. The
+    /// last enabled admin cannot be demoted or disabled: the console must
+    /// always keep a way back into admin actions, so the guard counts the
+    /// other enabled admins in the same transaction that writes the row. An
+    /// administrator row must also always end with a non-empty hash, so an
+    /// update that would promote or leave a PIN-less row as admin is refused
+    /// before anything is written.
     pub(crate) fn wechat_operator_update(
         &self,
         id: &str,
         name: Option<&str>,
         role: Option<&str>,
         disabled: Option<bool>,
+        secret: Option<(&str, &str)>,
     ) -> Result<OperatorRecord> {
         let tx = self.conn.unchecked_transaction()?;
         let current = load_operator(&tx, id)?.ok_or_else(|| anyhow!("operator {id} not found"))?;
         let next_role = role.unwrap_or(&current.role);
         let next_disabled = disabled.unwrap_or(current.disabled);
+        let (next_hash, next_salt) = match secret {
+            Some((hash, salt)) => (hash, salt),
+            None => (current.pin_hash.as_str(), current.pin_salt.as_str()),
+        };
+        if next_role == "admin" && next_hash.trim().is_empty() {
+            return Err(anyhow!("an administrator needs a PIN hash"));
+        }
         let leaves_admin_set =
             current.role == "admin" && !current.disabled && (next_role != "admin" || next_disabled);
         if leaves_admin_set {
@@ -199,13 +222,17 @@ impl Database {
             }
         }
         tx.execute(
-            "UPDATE wechat_operators SET name = ?2, role = ?3, disabled = ?4, updated_at = ?5
+            "UPDATE wechat_operators
+             SET name = ?2, role = ?3, disabled = ?4, pin_hash = ?5, pin_salt = ?6,
+                 updated_at = ?7
              WHERE id = ?1",
             params![
                 id,
                 name.unwrap_or(&current.name),
                 next_role,
                 next_disabled as i64,
+                next_hash,
+                next_salt,
                 now_ms()
             ],
         )?;
@@ -436,15 +463,59 @@ mod tests {
         db.wechat_operator_create("op1", "Li", "admin", "aa", "bb")
             .unwrap();
         assert!(db
-            .wechat_operator_update("op1", None, Some("operator"), None)
+            .wechat_operator_update("op1", None, Some("operator"), None, None)
             .is_err());
         assert!(db
-            .wechat_operator_update("op1", None, None, Some(true))
+            .wechat_operator_update("op1", None, None, Some(true), None)
             .is_err());
         db.wechat_operator_create("op2", "Zhao", "admin", "cc", "dd")
             .unwrap();
-        db.wechat_operator_update("op1", None, Some("operator"), None)
+        db.wechat_operator_update("op1", None, Some("operator"), None, None)
             .unwrap();
+    }
+
+    #[test]
+    fn an_admin_row_always_carries_a_pin_hash() {
+        let db = db("admin-pin");
+        // Neither create nor update may leave an administrator without hash
+        // material, whoever the caller is.
+        assert!(db
+            .wechat_operator_create("op1", "Li", "admin", "", "")
+            .is_err());
+        db.wechat_operator_create("op1", "Li", "admin", "aa", "bb")
+            .unwrap();
+        db.wechat_operator_create("op2", "Zhao", "operator", "", "")
+            .unwrap();
+        assert!(db
+            .wechat_operator_update("op2", None, Some("admin"), None, None)
+            .is_err());
+        assert_eq!(
+            db.wechat_operator_get("op2").unwrap().unwrap().role,
+            "operator",
+            "the refused promotion writes nothing"
+        );
+
+        // A new pair satisfies the invariant; renaming keeps the stored one.
+        db.wechat_operator_update("op2", None, Some("admin"), None, Some(("cc", "dd")))
+            .unwrap();
+        assert_eq!(
+            db.wechat_operator_secret("op2").unwrap(),
+            Some(("cc".into(), "dd".into()))
+        );
+        db.wechat_operator_update("op2", Some("Zhao Wei"), None, None, None)
+            .unwrap();
+        assert_eq!(
+            db.wechat_operator_secret("op2").unwrap(),
+            Some(("cc".into(), "dd".into()))
+        );
+
+        // Demoting no longer needs a hash; the stored one is kept.
+        db.wechat_operator_update("op2", None, Some("operator"), None, None)
+            .unwrap();
+        assert_eq!(
+            db.wechat_operator_secret("op2").unwrap(),
+            Some(("cc".into(), "dd".into()))
+        );
     }
 
     #[test]
@@ -454,7 +525,7 @@ mod tests {
             .unwrap();
         db.wechat_operator_create("op2", "Zhao", "operator", "cc", "dd")
             .unwrap();
-        db.wechat_operator_update("op2", None, None, Some(true))
+        db.wechat_operator_update("op2", None, None, Some(true), None)
             .unwrap();
         assert!(db.wechat_operator_secret("op2").unwrap().is_none());
     }
@@ -502,7 +573,7 @@ mod tests {
     fn unknown_operators_and_missing_shifts_are_reported() {
         let db = db("unknown");
         assert!(db
-            .wechat_operator_update("missing", None, None, Some(false))
+            .wechat_operator_update("missing", None, None, Some(false), None)
             .is_err());
         assert!(db.wechat_operator_secret("missing").unwrap().is_none());
         assert!(db.wechat_shift_open("missing", 100).is_err());
@@ -516,7 +587,7 @@ mod tests {
             .unwrap();
         db.wechat_operator_create("op2", "Zhao", "operator", "cc", "dd")
             .unwrap();
-        db.wechat_operator_update("op2", None, None, Some(true))
+        db.wechat_operator_update("op2", None, None, Some(true), None)
             .unwrap();
         assert!(db.wechat_shift_open("op2", 100).is_err());
         assert!(db.wechat_shift_current().unwrap().is_none());

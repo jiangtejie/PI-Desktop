@@ -203,6 +203,9 @@ pub fn handle(st: &AppState, method: &str, params: Value) -> Result<Value, JsonR
             if pin_hash.is_empty() != pin_salt.is_empty() {
                 return Err(invalid("pinHash and pinSalt must be set together"));
             }
+            if role == "admin" && pin_hash.is_empty() {
+                return Err(invalid("administrators need a PIN hash"));
+            }
             validate_operator_fields(id, name, role, &pin_hash, &pin_salt)?;
             let operator = st
                 .db
@@ -227,9 +230,44 @@ pub fn handle(st: &AppState, method: &str, params: Value) -> Result<Value, JsonR
             };
             let role = optional_enum(&params, "role", &ROLES)?;
             let disabled = optional_bool(&params, "disabled")?;
+            // PIN material is replaced as a pair; an absent pair keeps the
+            // stored hash and salt. Main only sends a pair when it promotes a
+            // PIN-less operator, so a one-sided pair is a caller bug.
+            let pin_hash = optional_text(&params, "pinHash")?
+                .unwrap_or_default()
+                .trim()
+                .to_string();
+            let pin_salt = optional_text(&params, "pinSalt")?
+                .unwrap_or_default()
+                .trim()
+                .to_string();
+            if pin_hash.is_empty() != pin_salt.is_empty() {
+                return Err(invalid("pinHash and pinSalt must be set together"));
+            }
+            if pin_hash.len() > MAX_SECRET_LEN || pin_salt.len() > MAX_SECRET_LEN {
+                return Err(invalid("operator secret out of bounds"));
+            }
+            // Decide the admin-has-PIN invariant here so a violation is the
+            // stable INVALID_PARAMS answer; the store repeats the check as the
+            // final guard inside the write transaction.
+            let current = st
+                .db
+                .wechat_operator_get(id)
+                .map_err(internal)?
+                .ok_or_else(|| internal(anyhow::anyhow!("operator {id} not found")))?;
+            let next_role = role.unwrap_or(current.role.as_str());
+            let keeps_hash = !pin_hash.is_empty() || !current.pin_hash.trim().is_empty();
+            if next_role == "admin" && !keeps_hash {
+                return Err(invalid("administrators need a PIN hash"));
+            }
+            let secret = if pin_hash.is_empty() {
+                None
+            } else {
+                Some((pin_hash.as_str(), pin_salt.as_str()))
+            };
             let operator = st
                 .db
-                .wechat_operator_update(id, name, role, disabled)
+                .wechat_operator_update(id, name, role, disabled, secret)
                 .map_err(internal)?;
             Ok(json!({ "operator": operator_row(&operator) }))
         }
@@ -487,6 +525,82 @@ mod tests {
     }
 
     #[test]
+    fn promoting_a_pin_less_operator_to_admin_requires_a_hash() {
+        let (_dir, st) = test_state();
+        handle(
+            &st,
+            "wechat.operators.create",
+            create_params("op1", "Li", "admin"),
+        )
+        .unwrap();
+        handle(
+            &st,
+            "wechat.operators.create",
+            json!({ "id": "op2", "name": "Zhao", "role": "operator" }),
+        )
+        .unwrap();
+
+        // A direct RPC update may not grant admin without stored hash
+        // material: no Main path can satisfy the invariant otherwise.
+        let refused = handle(
+            &st,
+            "wechat.operators.update",
+            json!({ "id": "op2", "role": "admin" }),
+        )
+        .expect_err("admin without a hash");
+        assert_eq!(refused.code, 1002);
+        assert_eq!(refused.data, Some(json!({ "errorCode": "INVALID_PARAMS" })));
+        let listed = handle(&st, "wechat.operators.list", json!({})).unwrap();
+        assert_eq!(
+            listed["operators"][1]["role"], "operator",
+            "a refused promotion writes nothing"
+        );
+
+        // A one-sided secret pair is still invalid.
+        let half = handle(
+            &st,
+            "wechat.operators.update",
+            json!({ "id": "op2", "role": "admin", "pinHash": "cc" }),
+        )
+        .expect_err("half a secret");
+        assert_eq!(half.code, 1002);
+
+        // With a hash pair the promotion succeeds and the secret is stored.
+        let promoted = handle(
+            &st,
+            "wechat.operators.update",
+            json!({ "id": "op2", "role": "admin", "pinHash": "cc", "pinSalt": "dd" }),
+        )
+        .unwrap();
+        assert_eq!(promoted["operator"]["role"], "admin");
+        assert_eq!(promoted["operator"]["hasPin"], true);
+        assert!(promoted["operator"].get("pinHash").is_none());
+        let secret = handle(&st, "wechat.operators.secret", json!({ "id": "op2" })).unwrap();
+        assert_eq!(secret["pinHash"], "cc");
+        assert_eq!(secret["pinSalt"], "dd");
+
+        // Renaming an administrator keeps the stored hash untouched.
+        handle(
+            &st,
+            "wechat.operators.update",
+            json!({ "id": "op2", "name": "Zhao Wei" }),
+        )
+        .unwrap();
+        let kept = handle(&st, "wechat.operators.secret", json!({ "id": "op2" })).unwrap();
+        assert_eq!(kept["pinHash"], "cc");
+
+        // Demoting needs no hash and is unaffected by the invariant.
+        let demoted = handle(
+            &st,
+            "wechat.operators.update",
+            json!({ "id": "op2", "role": "operator" }),
+        )
+        .unwrap();
+        assert_eq!(demoted["operator"]["role"], "operator");
+        assert_eq!(demoted["operator"]["hasPin"], true);
+    }
+
+    #[test]
     fn updates_are_sanitized_and_the_last_admin_is_protected() {
         let (_dir, st) = test_state();
         handle(
@@ -679,6 +793,11 @@ mod tests {
                 "missing pin hash",
                 "wechat.operators.create",
                 json!({ "id": "op2", "name": "Zhao", "role": "admin", "pinSalt": "bb" }),
+            ),
+            (
+                "pin-less admin create",
+                "wechat.operators.create",
+                json!({ "id": "op2", "name": "Zhao", "role": "admin" }),
             ),
             (
                 "unknown update role",

@@ -25,15 +25,19 @@ import type { IpcRegistrar } from "./types";
  * - PINs are bounded, hashed here with a fresh salt, and dropped. Neither the
  *   plaintext nor the hash ever reaches a log, an audit row, or a renderer
  *   answer.
+ * - An administrator row always keeps a stored PIN hash: `create` requires a
+ *   PIN for the admin role and `update` requires one when it promotes a
+ *   PIN-less operator (a target that already has one keeps its hash). The
+ *   host refuses the admin-without-hash state on every path.
  * - The audit read forces an operator's own filter; only an unlocked admin
- *   may name another operator.
+ *   may name another operator or read the unfiltered ledger.
  */
 
 const VERIFY_FIELDS = ["operatorId", "pin"] as const;
 const TOUCH_FIELDS = [] as const;
 const LOCK_FIELDS = ["reason"] as const;
 const CREATE_FIELDS = ["name", "role", "pin"] as const;
-const UPDATE_FIELDS = ["id", "name", "role", "disabled"] as const;
+const UPDATE_FIELDS = ["id", "name", "role", "disabled", "pin"] as const;
 const ADMIN_UNLOCK_FIELDS = ["pin"] as const;
 const AUDIT_LIST_FIELDS = ["operatorId", "limit"] as const;
 
@@ -197,6 +201,7 @@ export function registerWechatOperatorsIpc(options: WechatOperatorsIpcOptions): 
     const fields = readFields(params, UPDATE_FIELDS);
     const acting = await session.requireAdmin();
     const id = requireBoundedId(fields, "id");
+    const pin = readOptionalPin(fields);
     const updates: Record<string, unknown> = { id };
     if (fields.name !== undefined) {
       const name = requireText(fields, "name");
@@ -210,6 +215,32 @@ export function registerWechatOperatorsIpc(options: WechatOperatorsIpcOptions): 
     }
     if (Object.keys(updates).length === 1) {
       throw invalidParams("one of name, role or disabled is required");
+    }
+    // An administrator row always ends with a stored PIN hash. Granting the
+    // role to a PIN-less operator therefore needs a PIN, hashed here with a
+    // fresh salt; a target that already has one keeps the stored hash, so any
+    // PIN sent instead of a promotion is a renderer contract violation rather
+    // than a silent PIN reset.
+    if (updates.role === "admin") {
+      const directory = await session.list();
+      const target = directory.operators.find((row) => row.id === id);
+      if (target === undefined) {
+        if (pin !== undefined) throw invalidParams("unknown operator");
+      } else if (target.hasPin) {
+        if (pin !== undefined) {
+          throw invalidParams("pin is only accepted when promoting an operator without one");
+        }
+      } else {
+        if (pin === undefined) {
+          throw invalidParams("promoting a PIN-less operator needs a PIN of at least 4 characters");
+        }
+        if (pin.length < MIN_PIN_LENGTH) throw invalidParams("pin must be at least 4 characters");
+        const secret = createPinSecret(pin);
+        updates.pinHash = secret.pinHash;
+        updates.pinSalt = secret.pinSalt;
+      }
+    } else if (pin !== undefined) {
+      throw invalidParams("pin is only accepted when granting the admin role");
     }
     const host = requireHost();
     const result = await host.call<{ operator?: unknown }>("wechat.operators.update", updates);
@@ -228,17 +259,25 @@ export function registerWechatOperatorsIpc(options: WechatOperatorsIpcOptions): 
     assertSender(event);
     const fields = readFields(params, AUDIT_LIST_FIELDS);
     const acting = await session.requireSession();
-    const query: Record<string, unknown> = {};
+    let scopedOperatorId: string | undefined;
     if (acting.role === "admin") {
       if (fields.operatorId !== undefined) {
         const operatorId = requireText(fields, "operatorId");
         if (operatorId.length > 200) throw invalidParams("operatorId out of bounds");
-        query.operatorId = operatorId;
+        scopedOperatorId = operatorId;
+      }
+      // Reading another operator's ledger, or the whole one, is an admin
+      // capability rather than a role label: the five-minute window must be
+      // open. The admin's own rows stay readable like any operator's.
+      if (scopedOperatorId !== acting.operatorId) {
+        await session.requireAdmin();
       }
     } else {
       // The renderer never selects whose ledger an operator can read.
-      query.operatorId = acting.operatorId;
+      scopedOperatorId = acting.operatorId;
     }
+    const query: Record<string, unknown> = {};
+    if (scopedOperatorId !== undefined) query.operatorId = scopedOperatorId;
     if (fields.limit !== undefined) {
       const limit = fields.limit;
       if (typeof limit !== "number" || !Number.isFinite(limit)) {

@@ -57,6 +57,11 @@ function createFakeHost() {
           if (operators.has(params.id)) {
             throw Object.assign(new Error(`operator ${params.id} already exists`), { errorCode: "INTERNAL" });
           }
+          // The host keeps its own invariant: an administrator row always
+          // carries hash material, whoever the caller is.
+          if (params.role === "admin" && !params.pinHash) {
+            throw Object.assign(new Error("administrators need a PIN hash"), { errorCode: "INVALID_PARAMS" });
+          }
           const row = {
             id: params.id,
             name: params.name,
@@ -71,10 +76,24 @@ function createFakeHost() {
         case "wechat.operators.update": {
           const row = operators.get(params.id);
           if (!row) throw Object.assign(new Error("operator not found"), { errorCode: "INTERNAL" });
-          if (params.name !== undefined) row.name = params.name;
-          if (params.role !== undefined) row.role = params.role;
-          if (params.disabled !== undefined) row.disabled = params.disabled;
-          return { operator: summary(row) };
+          // Trial the update first, like the host's transaction: a refused
+          // update must leave the row untouched.
+          const next = { ...row };
+          if (params.name !== undefined) next.name = params.name;
+          if (params.role !== undefined) next.role = params.role;
+          if (params.disabled !== undefined) next.disabled = params.disabled;
+          if (params.pinHash !== undefined || params.pinSalt !== undefined) {
+            if (!params.pinHash || !params.pinSalt) {
+              throw Object.assign(new Error("pinHash and pinSalt must be set together"), { errorCode: "INVALID_PARAMS" });
+            }
+            next.pinHash = params.pinHash;
+            next.pinSalt = params.pinSalt;
+          }
+          if (next.role === "admin" && !next.pinHash) {
+            throw Object.assign(new Error("administrators need a PIN hash"), { errorCode: "INVALID_PARAMS" });
+          }
+          operators.set(row.id, next);
+          return { operator: summary(next) };
         }
         case "wechat.operators.secret": {
           const row = operators.get(params.id);
@@ -536,6 +555,109 @@ test("update requires admin and forwards only allowlisted fields", async () => {
   });
 });
 
+test("promoting a PIN-less operator needs a PIN, and the new admin can unlock", async () => {
+  await withRegistered({}, async ({ handlers, state, trustedEvent }) => {
+    await handlers.get(IPC.invoke.wechatOperatorsVerify)(trustedEvent, { operatorId: "op1", pin: "1234" });
+    await handlers.get(IPC.invoke.wechatOperatorsAdminUnlock)(trustedEvent, { pin: "1234" });
+    const update = handlers.get(IPC.invoke.wechatOperatorsUpdate);
+    const updateCalls = () => state.calls.filter((call) => call.method === "wechat.operators.update");
+
+    // An update granting admin may never leave the row without a PIN hash:
+    // the PIN-less promotion is refused in Main before the host is asked.
+    await rejectsCode(update(trustedEvent, { id: "op2", role: "admin" }), "INVALID_PARAMS");
+    assert.equal(updateCalls().length, 0, "the host never sees an admin update without a hash");
+    assert.equal(state.operators.get("op2").role, "operator");
+
+    // The fresh PIN must satisfy the same 4-character floor as create.
+    await rejectsCode(update(trustedEvent, { id: "op2", role: "admin", pin: "12" }), "INVALID_PARAMS");
+    assert.equal(updateCalls().length, 0);
+
+    // Promoting with a PIN hashes it in Main and forwards only the pair.
+    const promoted = await update(trustedEvent, { id: "op2", role: "admin", pin: "5678" });
+    assert.equal(promoted.operator.role, "admin");
+    assert.equal(promoted.operator.hasPin, true);
+    const call = updateCalls().at(-1);
+    assert.deepEqual(Object.keys(call.params).sort(), ["id", "pinHash", "pinSalt", "role"]);
+    assert.ok(!JSON.stringify(call.params).includes("5678"), "the plaintext PIN never leaves Main");
+    assert.match(call.params.pinHash, /^[0-9a-f]{64}$/);
+    assert.match(call.params.pinSalt, /^[0-9a-f]{32}$/);
+    assert.equal(call.params.pinHash, hash("5678", call.params.pinSalt));
+
+    // The promoted administrator verifies and unlocks with the new PIN.
+    await handlers.get(IPC.invoke.wechatOperatorsLock)(trustedEvent);
+    const session = await handlers.get(IPC.invoke.wechatOperatorsVerify)(trustedEvent, {
+      operatorId: "op2",
+      pin: "5678",
+    });
+    assert.equal(session.role, "admin");
+    assert.equal(session.adminUnlocked, false);
+    assert.equal(
+      (await handlers.get(IPC.invoke.wechatOperatorsAdminUnlock)(trustedEvent, { pin: "5678" })).adminUnlocked,
+      true,
+    );
+  });
+});
+
+test("renames and demotions need no PIN; a stray PIN is refused", async () => {
+  await withRegistered({}, async ({ handlers, state, trustedEvent }) => {
+    await handlers.get(IPC.invoke.wechatOperatorsVerify)(trustedEvent, { operatorId: "op1", pin: "1234" });
+    await handlers.get(IPC.invoke.wechatOperatorsAdminUnlock)(trustedEvent, { pin: "1234" });
+    const update = handlers.get(IPC.invoke.wechatOperatorsUpdate);
+
+    // Renaming a PIN-less operator never asks for nor forwards a PIN.
+    const renamed = await update(trustedEvent, { id: "op2", name: "Zhao Wei", disabled: false });
+    assert.equal(renamed.operator.name, "Zhao Wei");
+    const renameCall = state.calls.filter((call) => call.method === "wechat.operators.update").at(-1);
+    assert.deepEqual(renameCall.params, { id: "op2", name: "Zhao Wei", disabled: false });
+
+    // A PIN that no promotion consumes is a renderer contract violation, not
+    // a silent PIN reset or a dropped secret.
+    await rejectsCode(update(trustedEvent, { id: "op2", name: "Zhao", pin: "5678" }), "INVALID_PARAMS");
+    await rejectsCode(update(trustedEvent, { id: "op2", role: "operator", pin: "5678" }), "INVALID_PARAMS");
+    await rejectsCode(update(trustedEvent, { id: "op1", role: "admin", pin: "1234" }), "INVALID_PARAMS");
+    assert.equal(
+      state.calls.filter((call) => call.method === "wechat.operators.update").length,
+      1,
+      "refused PIN updates never reach the host",
+    );
+
+    // Promotion keeps the hash on file; demoting back needs no PIN either.
+    await update(trustedEvent, { id: "op2", role: "admin", pin: "5678" });
+    const demoted = await update(trustedEvent, { id: "op2", role: "operator" });
+    assert.equal(demoted.operator.role, "operator");
+    assert.equal(demoted.operator.hasPin, true, "demotion keeps the stored hash");
+  });
+});
+
+test("cross-operator audit reads require an unlocked admin window", async () => {
+  await withRegistered({}, async ({ handlers, state, trustedEvent }) => {
+    const auditList = handlers.get(IPC.invoke.wechatAuditList);
+    // An administrator whose window is locked is not an admin for reads that
+    // span operators: another operator's ledger and the full ledger are both
+    // refused before the host is asked.
+    await handlers.get(IPC.invoke.wechatOperatorsVerify)(trustedEvent, { operatorId: "op1", pin: "1234" });
+    await rejectsCode(auditList(trustedEvent, { operatorId: "op2", limit: 10 }), "WECHAT_AUTH_REQUIRED");
+    await rejectsCode(auditList(trustedEvent, {}), "WECHAT_AUTH_REQUIRED");
+    assert.equal(state.calls.filter((call) => call.method === "wechat.audit.list").length, 0);
+
+    // The admin's own rows are readable without the admin window, exactly
+    // like an operator's.
+    const own = await auditList(trustedEvent, { operatorId: "op1", limit: 10 });
+    const ownCall = state.calls.filter((call) => call.method === "wechat.audit.list").at(-1);
+    assert.deepEqual(ownCall.params, { operatorId: "op1", limit: 10 });
+    assert.ok(own.rows.every((row) => row.operatorId === "op1"));
+
+    // Unlocking opens the cross-operator ledger and the unfiltered one.
+    await handlers.get(IPC.invoke.wechatOperatorsAdminUnlock)(trustedEvent, { pin: "1234" });
+    await auditList(trustedEvent, { operatorId: "op2", limit: 10 });
+    const crossCall = state.calls.filter((call) => call.method === "wechat.audit.list").at(-1);
+    assert.deepEqual(crossCall.params, { operatorId: "op2", limit: 10 });
+    await auditList(trustedEvent, {});
+    const allCall = state.calls.filter((call) => call.method === "wechat.audit.list").at(-1);
+    assert.deepEqual(allCall.params, {}, "an unfiltered read forwards no operator filter");
+  });
+});
+
 test("touch and lock are session-guarded; lock validates its reason", async () => {
   await withRegistered({}, async ({ handlers, state, trustedEvent, advance }) => {
     await rejectsCode(handlers.get(IPC.invoke.wechatOperatorsTouch)(trustedEvent), "WECHAT_AUTH_REQUIRED");
@@ -565,6 +687,10 @@ test("an operator reads only their own audit rows; an admin may filter", async (
 
     await handlers.get(IPC.invoke.wechatOperatorsLock)(trustedEvent);
     await handlers.get(IPC.invoke.wechatOperatorsVerify)(trustedEvent, { operatorId: "op1", pin: "1234" });
+    await rejectsCode(
+      handlers.get(IPC.invoke.wechatAuditList)(trustedEvent, { operatorId: "op2", limit: 10 }),
+      "WECHAT_AUTH_REQUIRED",
+    );
     await handlers.get(IPC.invoke.wechatOperatorsAdminUnlock)(trustedEvent, { pin: "1234" });
     await handlers.get(IPC.invoke.wechatAuditList)(trustedEvent, { operatorId: "op2", limit: 10 });
     const adminCall = state.calls.filter((entry) => entry.method === "wechat.audit.list").at(-1);
