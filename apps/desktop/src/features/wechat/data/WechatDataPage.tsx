@@ -14,8 +14,9 @@
  * cross-operator read with a lapsed admin window answers WECHAT_AUTH_REQUIRED.
  * That answer renders as the administrator unlock prompt — never as an empty
  * ledger — because the rows exist and the operator simply may not read them.
- * A shift switch resets the view: the previous operator's rows must not stay
- * on screen once the gate lifts for the next one.
+ * A shift switch resets the view and revokes the reads it interrupts (see
+ * `audit-read-gate`): the previous operator's rows must neither stay on
+ * screen nor arrive late once the gate lifts for the next one.
  *
  * `WechatDataView` is the SSR seam; `WechatDataPage` binds it to the operator
  * store. PINs live in the unlock form's local state for one request.
@@ -37,6 +38,12 @@ import {
 } from "../../operators/use-wechat-operator";
 import { wechatTimeLabel } from "../conversations/wechat-time";
 import { invokeWechat, readWechatErrorCode, wechatErrorCopyKey } from "../wechat-api";
+import {
+  auditReadIsCurrent,
+  beginAuditRead,
+  invalidateAuditReads,
+  newAuditReadGate,
+} from "./audit-read-gate";
 
 /** The page's read window; the host's own ledger cap stays 500. */
 export const AUDIT_PAGE_LIMIT = 50;
@@ -356,11 +363,13 @@ export function WechatDataPage() {
   const adminUnlock = useWechatOperator((state) => state.adminUnlock);
   const [state, setState] = useState<WechatDataState>(INITIAL_DATA_STATE);
   // One read owns the body: a slow answer for an older scope or shift must
-  // never overwrite what the current read painted.
-  const generation = useRef(0);
+  // never overwrite what the current read painted. Every reset revokes the
+  // claims it interrupts, so a departing read cannot commit after the rows
+  // it would have painted were dropped.
+  const gate = useRef(newAuditReadGate());
 
   const load = useCallback(async (next: WechatDataScope) => {
-    const readId = ++generation.current;
+    const readId = beginAuditRead(gate.current);
     setState((current) =>
       sameScope(current.scope, next)
         ? { ...current, loading: true, errorCode: null }
@@ -374,11 +383,11 @@ export function WechatDataPage() {
         IPC.invoke.wechatAuditList,
         params,
       );
-      if (readId !== generation.current) return;
+      if (!auditReadIsCurrent(gate.current, readId)) return;
       const rows = Array.isArray(result?.rows) ? result.rows : [];
       setState({ scope: next, rows, loading: false, loadedOnce: true, errorCode: null });
     } catch (error) {
-      if (readId !== generation.current) return;
+      if (!auditReadIsCurrent(gate.current, readId)) return;
       const code = readWechatErrorCode(error) ?? "WECHAT_RESTARTING";
       setState((current) => ({ ...current, loading: false, loadedOnce: true, errorCode: code }));
     }
@@ -389,16 +398,19 @@ export function WechatDataPage() {
   useEffect(() => {
     const switched = previousOperatorId.current !== sessionOperatorId;
     previousOperatorId.current = sessionOperatorId;
-    if (sessionOperatorId === null) {
-      // The gate covers the page; the previous operator's rows are dropped so
-      // a later unlock never repaints another operator's ledger.
-      if (switched) setState(INITIAL_DATA_STATE);
-      return;
+    if (switched) {
+      // The gate covers the page and a new shift owns a fresh ledger view:
+      // whatever the departing shift has in flight loses its claim here, so a
+      // later answer never repaints another operator's rows.
+      invalidateAuditReads(gate.current);
+      setState(INITIAL_DATA_STATE);
     }
-    // A new shift owns a fresh ledger view and its own 50-row read.
-    if (switched) setState(INITIAL_DATA_STATE);
+    if (sessionOperatorId === null) return;
     void load({ kind: "all" });
   }, [sessionOperatorId, load]);
+
+  // A page torn down mid-read leaves no claim behind to commit into.
+  useEffect(() => () => invalidateAuditReads(gate.current), []);
 
   const unlock = async (pin: string) => {
     // The admin window is Main-side truth: only a successful unlock re-reads

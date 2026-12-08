@@ -117,6 +117,9 @@ async function withDataModules(run) {
     const data = await server.ssrLoadModule(
       "/src/features/wechat/data/WechatDataPage.tsx",
     );
+    const gate = await server.ssrLoadModule(
+      "/src/features/wechat/data/audit-read-gate.ts",
+    );
     const i18n = createInstance();
     await i18n.init({
       lng: "en",
@@ -141,7 +144,7 @@ async function withDataModules(run) {
           }),
         ),
       );
-    return await run({ data, renderView });
+    return await run({ data, gate, renderView });
   } finally {
     await server.close();
   }
@@ -345,6 +348,32 @@ test("read params and cell helpers encode the role rules as pure functions", asy
   });
 });
 
+test("a shift reset invalidates the audit read it interrupts", async () => {
+  await withDataModules(({ gate }) => {
+    const { newAuditReadGate, beginAuditRead, invalidateAuditReads, auditReadIsCurrent } =
+      gate;
+    const counter = newAuditReadGate();
+    const departing = beginAuditRead(counter);
+
+    // The shift locks or switches while the departing read is in flight.
+    invalidateAuditReads(counter);
+    const committed = [];
+    if (auditReadIsCurrent(counter, departing)) committed.push("departing rows");
+    assert.deepEqual(committed, [], "an interrupted read commits nothing after the reset");
+
+    // The incoming shift's read owns the body; the old answer stays buried.
+    const incoming = beginAuditRead(counter);
+    assert.notEqual(incoming, departing);
+    assert.equal(auditReadIsCurrent(counter, incoming), true);
+    assert.equal(auditReadIsCurrent(counter, departing), false);
+
+    // Between two reads without a reset, only the newest one may commit.
+    const newer = beginAuditRead(counter);
+    assert.equal(auditReadIsCurrent(counter, incoming), false);
+    assert.equal(auditReadIsCurrent(counter, newer), true);
+  });
+});
+
 test("the page reads the 50-row ledger on mount and resets on an operator change", async () => {
   const source = await readFile(
     new URL("../src/features/wechat/data/WechatDataPage.tsx", import.meta.url),
@@ -360,6 +389,23 @@ test("the page reads the 50-row ledger on mount and resets on an operator change
   // A shift switch must not leave the previous operator's rows on screen.
   assert.match(source, /sessionOperatorId/);
   assert.match(source, /rows: \[\], loading: true, loadedOnce: false/, "a new shift starts empty");
+  // Every reset also invalidates the reads it interrupts, before the rows go.
+  assert.match(source, /beginAuditRead\(gate\.current\)/, "each read takes a fresh claim");
+  assert.match(
+    source,
+    /invalidateAuditReads\(gate\.current\);\s*setState\(INITIAL_DATA_STATE\)/,
+    "a shift lock or switch invalidates in-flight reads before dropping the rows",
+  );
+  assert.match(
+    source,
+    /auditReadIsCurrent\(gate\.current, readId\)/,
+    "an answer commits only while its claim is current",
+  );
+  assert.match(
+    source,
+    /useEffect\(\(\) => \(\) => invalidateAuditReads\(gate\.current\), \[\]\)/,
+    "unmount invalidates in-flight reads",
+  );
   assert.doesNotMatch(source, /console\./, "the page never logs");
   assert.doesNotMatch(source, /localStorage|sessionStorage/, "nothing is persisted");
 });
