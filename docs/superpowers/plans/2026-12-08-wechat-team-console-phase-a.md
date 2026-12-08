@@ -56,7 +56,7 @@ Modified:
 
 ---
 
-### Task A1: host-core v38 team identity store and RPC
+### Task 1: A1 — host-core v38 team identity store and RPC
 
 **Files:**
 - Create: `crates/host-core/src/db/wechat_team.rs`
@@ -326,7 +326,7 @@ git commit -m "feat(host-core): add the v38 team identity and audit store"
 
 ---
 
-### Task A2: Main operator session, scrypt, and role-checked IPC
+### Task 2: A2 — Main operator session, scrypt, and role-checked IPC
 
 **Files:**
 - Create: `apps/desktop/electron/main/wechat-operator-session.ts`
@@ -465,7 +465,7 @@ git commit -m "feat(wechat): enforce operator sessions and roles in Main"
 
 ---
 
-### Task A3: Operator gate, rail identity, and Team settings
+### Task 3: A3 — Operator gate, rail identity, and Team settings
 
 **Files:**
 - Create: `apps/desktop/src/features/operators/use-wechat-operator.ts`
@@ -571,7 +571,7 @@ git commit -m "feat(wechat): gate the console on the on-shift operator"
 
 ---
 
-### Task A4: Audit read surface
+### Task 4: A4 — Audit read surface
 
 **Files:**
 - Create: `apps/desktop/src/features/wechat/data/WechatDataPage.tsx`
@@ -620,7 +620,7 @@ git commit -m "feat(wechat): show the operator audit trail on the Data page"
 
 ---
 
-### Task A5: Waiting-for-reply fields and conversation filter
+### Task 5: A5 — Waiting-for-reply fields and conversation filter
 
 **Files:**
 - Modify: `packages/shared/src/wechat.ts`
