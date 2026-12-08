@@ -326,11 +326,14 @@ export function OperatorGateView(props: OperatorGateViewProps) {
           aria-modal="true"
           aria-label={title}
         >
-          <div className="operator-gate-head">
-            <h2 className="operator-gate-title">{title}</h2>
-            <p className="operator-gate-body">{copy}</p>
+          <div className="operator-gate-content">
+            <p className="operator-gate-kicker">{t("app.shellName")}</p>
+            <div className="operator-gate-head">
+              <h2 className="operator-gate-title">{title}</h2>
+              <p className="operator-gate-body">{copy}</p>
+            </div>
+            {body}
           </div>
-          {body}
         </div>
       </OverlayBackdrop>
     </ModalLayer>,

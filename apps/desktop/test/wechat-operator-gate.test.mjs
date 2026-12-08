@@ -336,6 +336,19 @@ test("the gate can never be dismissed: no close control, backdrop click or Escap
       "utf8",
     );
     assert.match(css, /\.operator-gate-overlay \{\s*z-index: 42;/);
+    // Full-screen translucent sheet: the modal fills the viewport and the
+    // covered shell stays visible through a blurred veil.
+    assert.match(
+      css,
+      /\.operator-gate \{[^}]*width: 100%;[^}]*height: 100%;[^}]*place-items: center;/s,
+    );
+    assert.match(css, /\.operator-gate-overlay \{[^}]*backdrop-filter: blur\(/s);
+    assert.match(
+      html,
+      /class="operator-gate-content"/,
+      "the identity column is the full-screen sheet's content",
+    );
+    assert.match(html, /operator-gate-kicker/);
   });
 });
 
