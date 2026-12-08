@@ -200,6 +200,13 @@ export const de = {
       mediaVoiceLabel: "Sprachnachricht von {{sender}}",
       mediaVideoLabel: "Video von {{sender}}",
       mediaVideoPlay: "Video von {{sender}} abspielen",
+      mediaTierHd: "Original (hochauflösend)",
+      mediaTierOriginal: "Standardbild",
+      mediaTierThumbnail: "Vorschaubild",
+      mediaTierHintHd: "Dies ist das lokal gespeicherte hochauflösende Original.",
+      mediaTierHintUpgrade: "Öffne das Bild in WeChat und wähle „Original anzeigen“, dann öffne es hier erneut, um die schärfere Kopie zu laden.",
+      mediaDegradedFfmpeg: "Das Standardbild ist HEVC und es ist kein nutzbares ffmpeg verfügbar; daher wird nur die Vorschau angezeigt.",
+      mediaDegradedHevc: "Der HEVC-Stream ergab kein Bild; daher wird nur die Vorschau angezeigt.",
       mediaRetry: "Erneut versuchen",
     },
     assistant: {

@@ -14,7 +14,36 @@ import { portalToBody } from "../../../lib/portal-visibility";
  * dismiss it, and focus returns to the thumbnail. Clicking the dark area
  * around the image also closes it. No message field is ever HTML.
  */
-export function WechatImage({ src, sender }: { src: string; sender: string }) {
+export type WechatImageTierValue = "hd" | "orig" | "thumb";
+export type WechatImageDegradedValue = "ffmpeg-missing" | "hevc-decode-failed";
+
+const TIER_LABEL_KEYS: Record<WechatImageTierValue, string> = {
+  hd: "privateDomain.conversations.mediaTierHd",
+  orig: "privateDomain.conversations.mediaTierOriginal",
+  thumb: "privateDomain.conversations.mediaTierThumbnail",
+};
+
+/**
+ * One ready image message: a bounded thumbnail that opens a full-view
+ * lightbox, with the delivered quality tier labelled on both.
+ *
+ * The service reports which cached copy it decoded (`hd`, `orig`, `thumb`);
+ * the label makes a downgraded image honest instead of looking broken, and
+ * the preview explains the actionable next step (view the original inside
+ * WeChat, or install ffmpeg for HEVC copies). A payload without a tier (older
+ * service or a voice row) renders exactly as before.
+ */
+export function WechatImage({
+  src,
+  sender,
+  tier,
+  degradedReason,
+}: {
+  src: string;
+  sender: string;
+  tier?: WechatImageTierValue;
+  degradedReason?: WechatImageDegradedValue;
+}) {
   const { t } = useTranslation();
   const alt = t("privateDomain.conversations.mediaImageAlt", { sender });
   const [open, setOpen] = useState(false);
@@ -33,11 +62,18 @@ export function WechatImage({ src, sender }: { src: string; sender: string }) {
           loading="lazy"
           decoding="async"
         />
+        {tier ? (
+          <span className={`wechat-media-tier is-${tier}`}>
+            {t(TIER_LABEL_KEYS[tier])}
+          </span>
+        ) : null}
       </button>
       {open ? (
         <WechatImagePreview
           src={src}
           alt={alt}
+          tier={tier}
+          degradedReason={degradedReason}
           onClose={() => setOpen(false)}
         />
       ) : null}
@@ -48,13 +84,27 @@ export function WechatImage({ src, sender }: { src: string; sender: string }) {
 export function WechatImagePreview({
   src,
   alt,
+  tier,
+  degradedReason,
   onClose,
 }: {
   src: string;
   alt: string;
+  tier?: WechatImageTierValue;
+  degradedReason?: WechatImageDegradedValue;
   onClose: () => void;
 }) {
   const { t } = useTranslation();
+  const hintKey =
+    degradedReason === "ffmpeg-missing"
+      ? "privateDomain.conversations.mediaDegradedFfmpeg"
+      : degradedReason === "hevc-decode-failed"
+        ? "privateDomain.conversations.mediaDegradedHevc"
+        : tier === "hd"
+          ? "privateDomain.conversations.mediaTierHintHd"
+          : tier
+            ? "privateDomain.conversations.mediaTierHintUpgrade"
+            : null;
   const dialogRef = useRef<HTMLDialogElement>(null);
   const restoreFocusRef = useRef<HTMLElement | null>(null);
   useBlockingOverlay();
@@ -84,6 +134,18 @@ export function WechatImagePreview({
       }}
     >
       <header className="wechat-image-preview-head">
+        {tier || hintKey ? (
+          <div className="wechat-image-preview-meta">
+            {tier ? (
+              <span className={`wechat-tier-badge is-${tier}`}>
+                {t(TIER_LABEL_KEYS[tier])}
+              </span>
+            ) : null}
+            {hintKey ? (
+              <p className="wechat-image-preview-hint">{t(hintKey)}</p>
+            ) : null}
+          </div>
+        ) : null}
         <button
           type="button"
           className="wechat-image-preview-close"

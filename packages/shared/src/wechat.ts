@@ -157,6 +157,9 @@ export type WechatMessageSummary = {
   videoDurationSec?: number;
 };
 
+export type WechatImageTier = "hd" | "orig" | "thumb";
+export type WechatImageDegradedReason = "ffmpeg-missing" | "hevc-decode-failed";
+
 export type WechatMediaResult = {
   kind: "image" | "voice" | "video";
   mime: string;
@@ -164,6 +167,10 @@ export type WechatMediaResult = {
   version?: number;
   tierCount?: number;
   sourceBytes?: number;
+  /** Which cached copy this payload came from; absent for non-image results. */
+  tier?: WechatImageTier;
+  /** Present when a better cached copy existed but could not be decoded. */
+  degradedReason?: WechatImageDegradedReason;
   dataUrl: string;
 };
 

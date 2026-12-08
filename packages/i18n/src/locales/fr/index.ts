@@ -201,6 +201,13 @@ export const fr = {
       mediaVoiceLabel: "Message vocal de {{sender}}",
       mediaVideoLabel: "Vidéo de {{sender}}",
       mediaVideoPlay: "Lire la vidéo de {{sender}}",
+      mediaTierHd: "Original haute résolution",
+      mediaTierOriginal: "Image par défaut",
+      mediaTierThumbnail: "Vignette",
+      mediaTierHintHd: "Il s’agit de l’original haute résolution mis en cache localement.",
+      mediaTierHintUpgrade: "Ouvrez l’image dans WeChat et choisissez « Voir l’original », puis rouvrez-la ici pour charger la version plus nette.",
+      mediaDegradedFfmpeg: "L’image par défaut est en HEVC et aucun ffmpeg utilisable n’est disponible ; seule la vignette peut être affichée.",
+      mediaDegradedHevc: "Le flux HEVC n’a pas produit d’image ; seule la vignette peut être affichée.",
       mediaRetry: "Réessayer",
     },
     assistant: {

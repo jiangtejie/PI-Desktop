@@ -198,6 +198,13 @@ export const zhTW = {
       mediaVoiceLabel: "來自 {{sender}} 的語音訊息",
       mediaVideoLabel: "來自 {{sender}} 的影片",
       mediaVideoPlay: "播放 {{sender}} 的影片",
+      mediaTierHd: "高清原圖",
+      mediaTierOriginal: "預設圖",
+      mediaTierThumbnail: "縮圖",
+      mediaTierHintHd: "本地已快取的是高清原圖。",
+      mediaTierHintUpgrade: "在微信中點開這張圖並選擇「查看原圖」，再回到這裡重新開啟，即可載入更清晰的版本。",
+      mediaDegradedFfmpeg: "預設圖是 HEVC 編碼且本機沒有可用的 ffmpeg，只能顯示縮圖。",
+      mediaDegradedHevc: "該圖的 HEVC串流解不出畫面，只能顯示縮圖。",
       mediaRetry: "重試",
     },
     assistant: {

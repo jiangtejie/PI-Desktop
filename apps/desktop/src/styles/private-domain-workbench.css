@@ -1083,6 +1083,7 @@
 }
 
 .wechat-media-image-button {
+  position: relative;
   display: block;
   max-width: min(100%, 320px);
   border-radius: var(--radius-md);
@@ -1090,6 +1091,31 @@
   border: 0;
   background: transparent;
   cursor: zoom-in;
+}
+
+/* The delivered quality tier stays visible on the thumbnail; a downgraded
+   copy must look honest, not broken. */
+.wechat-media-tier {
+  position: absolute;
+  right: 6px;
+  bottom: 6px;
+  padding: 1px 6px;
+  border-radius: var(--radius-full);
+  background: color-mix(in oklab, var(--ds-bg-elevated-opaque) 88%, transparent);
+  color: var(--ds-text-primary);
+  font-size: var(--text-2xs);
+  line-height: var(--leading-body);
+  pointer-events: none;
+}
+
+.wechat-tier-badge {
+  display: inline-flex;
+  width: fit-content;
+  padding: 1px 7px;
+  border-radius: var(--radius-full);
+  background: color-mix(in oklab, var(--ds-accent) 16%, transparent);
+  color: var(--ds-text-primary);
+  font-size: var(--text-2xs);
 }
 
 .wechat-media-image-button:focus-visible {
@@ -1132,7 +1158,27 @@
 .wechat-image-preview-head {
   display: flex;
   flex: 0 0 auto;
-  justify-content: flex-end;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.wechat-image-preview-meta {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 10px;
+  border-radius: var(--radius-md);
+  background: color-mix(in oklab, var(--ds-bg-elevated-opaque) 92%, transparent);
+  color: var(--ds-text-primary);
+}
+
+.wechat-image-preview-hint {
+  margin: 0;
+  color: var(--ds-text-secondary);
+  font-size: var(--text-xs);
+  line-height: var(--leading-body);
 }
 
 .wechat-image-preview-close {

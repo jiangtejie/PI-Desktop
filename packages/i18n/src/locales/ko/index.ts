@@ -198,6 +198,13 @@ export const ko = {
       mediaVoiceLabel: "{{sender}}의 음성 메시지",
       mediaVideoLabel: "{{sender}}의 동영상",
       mediaVideoPlay: "{{sender}}님의 동영상 재생",
+      mediaTierHd: "고해상도 원본",
+      mediaTierOriginal: "기본 이미지",
+      mediaTierThumbnail: "썸네일",
+      mediaTierHintHd: "로컬에 저장된 고해상도 원본입니다.",
+      mediaTierHintUpgrade: "WeChat에서 이미지를 열고 '원본 보기'를 선택한 뒤 여기서 다시 열면 더 선명한 복사본을 불러옵니다.",
+      mediaDegradedFfmpeg: "기본 이미지가 HEVC이며 사용 가능한 ffmpeg가 없어 썸네일만 표시됩니다.",
+      mediaDegradedHevc: "HEVC 스트림이 이미지를 만들지 못해 썸네일만 표시됩니다.",
       mediaRetry: "다시 시도",
     },
     assistant: {

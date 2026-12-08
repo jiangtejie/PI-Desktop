@@ -201,6 +201,13 @@ export const es = {
       mediaVoiceLabel: "Mensaje de voz de {{sender}}",
       mediaVideoLabel: "Vídeo de {{sender}}",
       mediaVideoPlay: "Reproducir el vídeo de {{sender}}",
+      mediaTierHd: "Original en alta resolución",
+      mediaTierOriginal: "Imagen predeterminada",
+      mediaTierThumbnail: "Miniatura",
+      mediaTierHintHd: "Esta es la copia original en alta resolución guardada localmente.",
+      mediaTierHintUpgrade: "Abre la imagen en WeChat y elige «Ver original»; después vuelve a abrirla aquí para cargar la versión más nítida.",
+      mediaDegradedFfmpeg: "La imagen predeterminada es HEVC y no hay ffmpeg disponible, así que solo se muestra la miniatura.",
+      mediaDegradedHevc: "El flujo HEVC no produjo una imagen, así que solo se muestra la miniatura.",
       mediaRetry: "Reintentar",
     },
     assistant: {

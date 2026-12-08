@@ -196,6 +196,13 @@ export const en = {
       mediaVoiceLabel: "Voice message from {{sender}}",
       mediaVideoLabel: "Video from {{sender}}",
       mediaVideoPlay: "Play video from {{sender}}",
+      mediaTierHd: "High-res original",
+      mediaTierOriginal: "Default image",
+      mediaTierThumbnail: "Thumbnail",
+      mediaTierHintHd: "This is the high-resolution original cached locally.",
+      mediaTierHintUpgrade: "Open this image in WeChat and choose “View original”, then reopen it here to load the sharper copy.",
+      mediaDegradedFfmpeg: "The default image is HEVC and no usable ffmpeg is available, so only the thumbnail can be shown.",
+      mediaDegradedHevc: "The HEVC stream did not decode to a picture, so only the thumbnail can be shown.",
       mediaRetry: "Retry",
     },
     assistant: {

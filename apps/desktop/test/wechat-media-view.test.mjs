@@ -45,6 +45,17 @@ const READY_IMAGE = {
   result: IMAGE_RESULT,
   errorCode: null,
 };
+const THUMB_IMAGE_RESULT = {
+  ...IMAGE_RESULT,
+  tier: "thumb",
+  degradedReason: "ffmpeg-missing",
+};
+const READY_THUMB_IMAGE = { phase: "ready", result: THUMB_IMAGE_RESULT, errorCode: null };
+const READY_HD_IMAGE = {
+  phase: "ready",
+  result: { ...IMAGE_RESULT, tier: "hd" },
+  errorCode: null,
+};
 const READY_VOICE = {
   phase: "ready",
   result: VOICE_RESULT,
@@ -150,6 +161,43 @@ test("a ready image renders a lazy thumbnail button with a sender alt", async ()
     assert.doesNotMatch(html, /wechat-media-loading/);
     assert.doesNotMatch(html, /wechat-media-error/);
     assert.doesNotMatch(html, /<audio/);
+  });
+});
+
+test("a downgraded image labels its delivered tier and explains why", async () => {
+  await withViewModules(({ render, renderPreview }) => {
+    const html = render({ kind: "image", sender: SENDER, state: READY_THUMB_IMAGE });
+    assert.match(
+      html,
+      /class="wechat-media-tier is-thumb">Thumbnail</,
+      "the thumbnail states which cached copy it shows",
+    );
+    const preview = renderPreview({
+      src: IMAGE_DATA_URL,
+      alt: "Image from Li Wei",
+      tier: "thumb",
+      degradedReason: "ffmpeg-missing",
+      onClose: () => undefined,
+    });
+    assert.match(preview, /class="wechat-tier-badge is-thumb">Thumbnail</);
+    assert.match(preview, /no usable ffmpeg/);
+    assert.doesNotMatch(preview, /View original/);
+  });
+});
+
+test("an original image labels the high-res copy and offers no upgrade", async () => {
+  await withViewModules(({ render, renderPreview }) => {
+    const html = render({ kind: "image", sender: SENDER, state: READY_HD_IMAGE });
+    assert.match(html, /class="wechat-media-tier is-hd">High-res original</);
+    const preview = renderPreview({
+      src: IMAGE_DATA_URL,
+      alt: "Image from Li Wei",
+      tier: "hd",
+      onClose: () => undefined,
+    });
+    assert.match(preview, /class="wechat-tier-badge is-hd">High-res original</);
+    assert.match(preview, /high-resolution original cached locally/);
+    assert.doesNotMatch(preview, /View original/);
   });
 });
 

@@ -15,6 +15,12 @@ const dbSession = require(path.join(vendorDist, "dbSession.js"));
 const sqlcipher = require(path.join(vendorDist, "sqlcipher.js"));
 const dbExplorer = require(path.join(vendorDist, "dbExplorer.js"));
 const mediaIndex = require(path.join(vendorDist, "mediaIndex.js"));
+const {
+  tierForFile,
+  tierRank,
+  orderImageCandidates,
+  degradedReasonFor,
+} = require("./image-tier.cjs");
 const dat = require(path.join(vendorDist, "dat.js"));
 
 let cachedOptions = null;
@@ -407,13 +413,37 @@ function mediaImage(descriptor, deliveryOptions) {
     return mediaImageThumbnail(keys, candidates);
   }
 
-  const source = candidates[0];
-  const decoded = decodeImageCandidate(source, keys);
+  // Best-available first (hd -> original -> thumbnail), then fall back on a
+  // decode failure; byte size alone never decides the tier.
+  const ordered = orderImageCandidates(candidates);
+  let source = null;
+  let decoded = null;
+  for (const candidate of ordered) {
+    try {
+      decoded = decodeImageCandidate(candidate, keys);
+      source = candidate;
+      break;
+    } catch {
+      // A corrupt or HEVC-only tier must not hide the tiers after it.
+    }
+  }
+  if (!decoded || !source) {
+    throw realError("WECHAT_MEDIA_UNAVAILABLE", "image could not be decoded");
+  }
   const bytes = decoded.data.length;
   if (bytes > FULL_IMAGE_MAX_BYTES) {
     throw realError("WECHAT_MEDIA_UNAVAILABLE", "image exceeds the delivery limit");
   }
   const mime = imageMimeFor(decoded.data);
+  const tier = tierForFile(source.file);
+  const betterTierExisted = ordered.some(
+    (candidate) => tierRank(tierForFile(candidate.file)) < tierRank(tier),
+  );
+  const degradedReason = degradedReasonFor({
+    deliveredTier: tier,
+    betterTierExisted,
+    ffmpegAvailable: dat.ffmpegAvailable(),
+  });
   return {
     kind: "image",
     mime,
@@ -421,6 +451,8 @@ function mediaImage(descriptor, deliveryOptions) {
     version: dat.getDatVersion(decoded.raw),
     tierCount: candidates.length,
     sourceBytes: source.size,
+    tier,
+    ...(degradedReason ? { degradedReason } : {}),
     dataUrl: `data:${mime};base64,${Buffer.from(decoded.data).toString("base64")}`,
   };
 }

@@ -198,6 +198,13 @@ export const zhCN = {
       mediaVoiceLabel: "来自 {{sender}} 的语音消息",
       mediaVideoLabel: "来自 {{sender}} 的视频",
       mediaVideoPlay: "播放 {{sender}} 的视频",
+      mediaTierHd: "高清原图",
+      mediaTierOriginal: "默认图",
+      mediaTierThumbnail: "缩略图",
+      mediaTierHintHd: "本地已缓存的是高清原图。",
+      mediaTierHintUpgrade: "在微信中点开这张图并选择「查看原图」，再回到这里重新打开，即可加载更清晰的版本。",
+      mediaDegradedFfmpeg: "默认图是 HEVC 编码且本机没有可用的 ffmpeg，只能显示缩略图。",
+      mediaDegradedHevc: "该图的 HEVC 流解不出画面，只能显示缩略图。",
       mediaRetry: "重试",
     },
     assistant: {

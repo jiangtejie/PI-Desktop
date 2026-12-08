@@ -201,6 +201,13 @@ export const ptBR = {
       mediaVoiceLabel: "Mensagem de voz de {{sender}}",
       mediaVideoLabel: "Vídeo de {{sender}}",
       mediaVideoPlay: "Reproduzir vídeo de {{sender}}",
+      mediaTierHd: "Original em alta resolução",
+      mediaTierOriginal: "Imagem padrão",
+      mediaTierThumbnail: "Miniatura",
+      mediaTierHintHd: "Esta é a cópia original em alta resolução armazenada localmente.",
+      mediaTierHintUpgrade: "Abra a imagem no WeChat e escolha “Ver original”; depois reabra aqui para carregar a versão mais nítida.",
+      mediaDegradedFfmpeg: "A imagem padrão é HEVC e não há ffmpeg utilizável, então apenas a miniatura é exibida.",
+      mediaDegradedHevc: "O fluxo HEVC não gerou uma imagem, então apenas a miniatura é exibida.",
       mediaRetry: "Tentar novamente",
     },
     assistant: {

@@ -200,6 +200,13 @@ export const tr = {
       mediaVoiceLabel: "{{sender}} tarafından gönderilen sesli mesaj",
       mediaVideoLabel: "{{sender}} tarafından gönderilen video",
       mediaVideoPlay: "{{sender}} videosunu oynat",
+      mediaTierHd: "Yüksek çözünürlüklü orijinal",
+      mediaTierOriginal: "Varsayılan görsel",
+      mediaTierThumbnail: "Küçük resim",
+      mediaTierHintHd: "Bu, yerelde önbelleğe alınmış yüksek çözünürlüklü orijinaldir.",
+      mediaTierHintUpgrade: "Görseli WeChat'te açıp “Orijinali görüntüle”yi seçin, ardından daha net kopyayı yüklemek için burada yeniden açın.",
+      mediaDegradedFfmpeg: "Varsayılan görsel HEVC ve kullanılabilir ffmpeg yok; bu yüzden yalnızca küçük resim gösteriliyor.",
+      mediaDegradedHevc: "HEVC akışı görüntü üretmedi; bu yüzden yalnızca küçük resim gösteriliyor.",
       mediaRetry: "Yeniden dene",
     },
     assistant: {

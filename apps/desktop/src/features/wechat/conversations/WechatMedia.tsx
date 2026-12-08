@@ -93,7 +93,25 @@ export function WechatMediaView({
       return <MediaErrorFrame code="WECHAT_MEDIA_UNSUPPORTED" onRetry={onRetry} />;
     }
     if (kind === "image") {
-      return <WechatImage src={state.result.dataUrl} sender={sender} />;
+      const tier =
+        state.result.tier === "hd" ||
+        state.result.tier === "orig" ||
+        state.result.tier === "thumb"
+          ? state.result.tier
+          : undefined;
+      const degradedReason =
+        state.result.degradedReason === "ffmpeg-missing" ||
+        state.result.degradedReason === "hevc-decode-failed"
+          ? state.result.degradedReason
+          : undefined;
+      return (
+        <WechatImage
+          src={state.result.dataUrl}
+          sender={sender}
+          tier={tier}
+          degradedReason={degradedReason}
+        />
+      );
     }
     return (
       <WechatVoice
