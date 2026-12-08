@@ -75,6 +75,9 @@ async function withOperatorModules(run) {
   });
   try {
     const gate = await server.ssrLoadModule("/src/features/operators/OperatorGate.tsx");
+    const cover = await server.ssrLoadModule(
+      "/src/features/operators/OperatorGateCover.tsx",
+    );
     const storeModule = await server.ssrLoadModule(
       "/src/features/operators/use-wechat-operator.ts",
     );
@@ -102,7 +105,15 @@ async function withOperatorModules(run) {
           }),
         ),
       );
-    return await run({ gate, storeModule, renderGate });
+    const renderCover = (props = {}) =>
+      renderToStaticMarkup(
+        createElement(
+          cover.OperatorGateCover,
+          { status: "locked", className: "app-chat-shell", ...props },
+          createElement("button", { type: "button", "data-covered": "composer" }, "Send"),
+        ),
+      );
+    return await run({ gate, cover, storeModule, renderGate, renderCover });
   } finally {
     await server.close();
   }
@@ -325,6 +336,100 @@ test("the gate can never be dismissed: no close control, backdrop click or Escap
       "utf8",
     );
     assert.match(css, /\.operator-gate-overlay \{\s*z-index: 42;/);
+  });
+});
+
+test("global shortcuts and menu commands refuse to dispatch while the gate is up", async () => {
+  await withOperatorModules(async ({ storeModule }) => {
+    const { operatorGateUp } = storeModule;
+    // One predicate decides coverage: every state but an on-shift operator
+    // demands re-entry, including the boot read and both lock reasons.
+    assert.equal(operatorGateUp("loading"), true);
+    assert.equal(operatorGateUp("setup"), true);
+    assert.equal(operatorGateUp("locked"), true);
+    assert.equal(operatorGateUp("active"), false, "only an on-shift operator drives the shell");
+
+    const runtime = await readFile(
+      new URL("../src/features/app/useAppShellRuntime.tsx", import.meta.url),
+      "utf8",
+    );
+    // The keyboard dispatcher reads the live store at key time — a lock that
+    // lands after mount still wins, and no captured copy can go stale.
+    const keyHandler = runtime.slice(
+      runtime.indexOf("const onKey ="),
+      runtime.indexOf('window.addEventListener("keydown", onKey)'),
+    );
+    assert.ok(keyHandler.length > 0, "the keydown dispatcher exists");
+    const guard = keyHandler.indexOf(
+      "operatorGateUp(useWechatOperator.getState().status)",
+    );
+    assert.ok(guard !== -1, "the dispatcher consults the operator store");
+    assert.ok(
+      guard < keyHandler.indexOf("KEYBOARD_SHORTCUTS.find"),
+      "the refusal runs before any shortcut is looked up, prevented, or run",
+    );
+    // Menu accelerators (Settings, search, new task) reach the same covered
+    // surfaces without a renderer keydown, so that path fails closed too.
+    const menuDispatch = runtime.slice(
+      runtime.indexOf("api.onMenuCommand"),
+      runtime.indexOf("}, [runMenuCommand])"),
+    );
+    assert.match(
+      menuDispatch,
+      /operatorGateUp\(useWechatOperator\.getState\(\)\.status\)/,
+      "menu commands are refused while the gate is up",
+    );
+  });
+});
+
+test("the covered shell is inert while the gate is up and live once a shift starts", async () => {
+  await withOperatorModules(async ({ renderCover }) => {
+    for (const status of ["loading", "setup", "locked"]) {
+      const html = renderCover({ status });
+      assert.match(
+        html,
+        /^<div class="app-chat-shell" inert="">/,
+        `${status} keeps the covered shell out of focus and the accessibility tree`,
+      );
+      assert.match(
+        html,
+        /data-covered="composer"/,
+        "the shell body keeps rendering underneath the gate",
+      );
+    }
+
+    const active = renderCover({ status: "active" });
+    assert.match(active, /^<div class="app-chat-shell">/, "an on-shift operator uses a live shell");
+    assert.doesNotMatch(active, /inert/, "the cover clears as soon as the shift starts");
+    assert.match(active, /data-covered="composer"/);
+
+    // AppShell mounts the shell inside the cover and keeps the gate outside
+    // it; the search spotlight is the one in-tree floating surface, so it is
+    // covered through its own attribute instead of the container.
+    const appShell = await readFile(
+      new URL("../src/features/app/AppShell.tsx", import.meta.url),
+      "utf8",
+    );
+    assert.match(appShell, /<OperatorGateCover\s+status=\{operator\.status\}/);
+    const coverClose = appShell.indexOf("</OperatorGateCover>");
+    const gateRender = appShell.indexOf("{gateUp ? <OperatorGate /> : null}");
+    assert.ok(coverClose !== -1, "the shell body is wrapped in the cover");
+    assert.ok(
+      gateRender > coverClose,
+      "the gate renders outside the inert container it demands re-entry for",
+    );
+    assert.match(appShell, /<SearchDialog\s+open=\{searchOpen\}\s+inert=\{gateUp\}/);
+
+    const searchDialog = await readFile(
+      new URL("../src/components/SearchDialog.tsx", import.meta.url),
+      "utf8",
+    );
+    assert.match(searchDialog, /inert: covered/, "the spotlight accepts the covered flag");
+    assert.match(
+      searchDialog,
+      /className="search-overlay"[\s\S]{0,80}?inert=\{covered \? true : undefined\}/,
+      "the covered spotlight stays mounted but cannot take focus",
+    );
   });
 });
 
@@ -609,12 +714,17 @@ test("AppShell renders the gate over the shell and the store owns activity and e
   assert.match(appShell, /import \{ OperatorGate \} from "\.\.\/operators\/OperatorGate"/);
   assert.match(
     appShell,
-    /\{operator\.status !== "active" \? <OperatorGate \/> : null\}/,
+    /const gateUp = operatorGateUp\(operator\.status\);/,
+    "one predicate decides whether the workstation is covered",
+  );
+  assert.match(
+    appShell,
+    /\{gateUp \? <OperatorGate \/> : null\}/,
     "the gate overlays the shell while no operator is on shift",
   );
   assert.match(
     appShell,
-    /<AppOverlayHost active=\{!showSplash\} \/>\s*\{operator\.status !== "active"/,
+    /<\/OperatorGateCover>[\s\S]{0,200}?\{gateUp \? <OperatorGate \/> : null\}/,
     "the gate sits above the shell with the overlay host; startup keeps running below",
   );
 

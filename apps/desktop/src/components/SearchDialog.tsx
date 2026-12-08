@@ -70,7 +70,21 @@ function highlightMatch(text: string, query: string) {
   return <SearchHighlight text={text} query={query} />;
 }
 
-export function SearchDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
+export function SearchDialog({
+  open,
+  onClose,
+  inert: covered,
+}: {
+  open: boolean;
+  onClose: () => void;
+  /**
+   * True while the operator gate covers the shell. The spotlight stays mounted
+   * (its query survives the re-entry) but the browser withdraws it from focus
+   * and the accessibility tree: it shows session titles and must not be
+   * readable or operable until an operator starts the shift again.
+   */
+  inert?: boolean;
+}) {
   const { t } = useTranslation();
   const sessions = useAppStore((s) => s.sessions);
   const sessionMeta = useAppStore((s) => s.sessionMeta);
@@ -323,7 +337,11 @@ export function SearchDialog({ open, onClose }: { open: boolean; onClose: () => 
   };
 
   return (
-    <OverlayBackdrop className="search-overlay" onClick={onClose}>
+    <OverlayBackdrop
+      className="search-overlay"
+      inert={covered ? true : undefined}
+      onClick={onClose}
+    >
       <div
         className="search-dialog"
         role="dialog"

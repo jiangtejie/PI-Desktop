@@ -174,6 +174,16 @@ export function sessionExpired(
 }
 
 /**
+ * True while the workstation gate covers the shell. Every status but `active`
+ * — the boot read, first-admin setup, and both lock reasons — demands
+ * re-entry, so global shortcuts, menu commands, and the covered shell body
+ * all fail closed on this one predicate.
+ */
+export function operatorGateUp(status: WechatOperatorStatus): boolean {
+  return status !== "active";
+}
+
+/**
  * Two initials for the rail chip and the operator cards: the first glyph of
  * the first two words, or the first two glyphs of a single-word name (CJK
  * names are one word and read correctly this way).

@@ -12,7 +12,8 @@ test("Settings opens as a dialog over the mounted chat shell", async () => {
     loadStyles(),
   ]);
   assert.doesNotMatch(appShell, /PortalVisibilityProvider|settings-mode/);
-  assert.match(appShell, /<div className="app-chat-shell">/);
+  assert.match(appShell, /<OperatorGateCover\s+status=\{operator\.status\}/);
+  assert.match(appShell, /"app-chat-shell"/);
   assert.match(appShell, /<ChatSurface visible=\{page === "chat"\} \/>/);
   assert.match(appShell, /<AppOverlayHost active=\{!showSplash\} \/>/);
   assert.match(appShell, /<SearchDialog open=\{searchOpen\}/);

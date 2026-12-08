@@ -12,16 +12,27 @@ const settingsPage = await readFile(
 );
 
 test("Settings is a modal over the chat shell, which stays mounted and visible", async () => {
-  const chatShell = appShell.match(
-    /<div\s+className=\{cx\(\s*"app-chat-shell",[\s\S]*?\)\}\s*>/,
-  )?.[0];
+  const cover = await readFile(
+    new URL("../src/features/operators/OperatorGateCover.tsx", import.meta.url),
+    "utf8",
+  );
   const dialog = await readFile(
     new URL("../src/features/settings/SettingsDialog.tsx", import.meta.url),
     "utf8",
   );
 
-  assert.ok(chatShell, "chat shell must exist");
-  assert.doesNotMatch(chatShell, /hidden=|inert=|aria-hidden/);
+  // The chat shell stays mounted under Settings; the cover withdraws it from
+  // focus and the accessibility tree only while the operator gate demands
+  // re-entry, never by hiding it.
+  assert.match(
+    appShell,
+    /<OperatorGateCover\s+status=\{operator\.status\}\s+className=\{cx\(\s*"app-chat-shell",\s*productPage && "product-surface",\s*\)\}/,
+    "AppShell routes the chat shell through the operator cover",
+  );
+  const coverDiv = cover.match(/<div[\s\S]*?>/)?.[0];
+  assert.ok(coverDiv, "the covered container must exist");
+  assert.doesNotMatch(coverDiv, /hidden=|aria-hidden/);
+  assert.match(coverDiv, /inert=\{operatorGateUp\(status\) \? true : undefined\}/);
   assert.match(dialog, /role="dialog"/);
   assert.match(dialog, /aria-modal="true"/);
   assert.match(dialog, /useModalDialog\(dialogRef, \{ onClose \}\)/);

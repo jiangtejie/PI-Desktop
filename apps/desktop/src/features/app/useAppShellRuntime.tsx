@@ -48,6 +48,10 @@ import { useStartupWatchdog } from "./useStartupWatchdog";
 import { useTraySessions } from "./useTraySessions";
 import { usePluginPageGuard } from "../plugin-pages/use-plugin-page-guard";
 import { runLiveVoiceShortcut } from "../voice/live/live-voice-shortcuts";
+import {
+  operatorGateUp,
+  useWechatOperator,
+} from "../operators/use-wechat-operator";
 
 const MODIFIER_ONLY_KEYS = new Set([
   "Alt",
@@ -481,7 +485,13 @@ export function useAppShellRuntime() {
   );
 
   useEffect(() => {
-    const unsubscribe = api.onMenuCommand((command) => void runMenuCommand(command));
+    const unsubscribe = api.onMenuCommand((command) => {
+      // Menu accelerators (Settings, search, new task) reach the same covered
+      // surfaces as the keyboard without a renderer keydown. Read the live
+      // store status at dispatch time so a lock that lands after mount wins.
+      if (operatorGateUp(useWechatOperator.getState().status)) return;
+      void runMenuCommand(command);
+    });
     return unsubscribe;
   }, [runMenuCommand]);
 
@@ -882,6 +892,11 @@ export function useAppShellRuntime() {
       },
     );
     const onKey = (e: KeyboardEvent) => {
+      // While the operator gate covers the shell no global shortcut may reach
+      // covered content (Settings, search, the composer). Read the live store
+      // status at key time instead of a captured copy so a lock that lands
+      // after mount still wins.
+      if (operatorGateUp(useWechatOperator.getState().status)) return;
       const modifierOnly = MODIFIER_ONLY_KEYS.has(e.key);
       if (modifierOnly || e.isComposing || e.keyCode === 229) return;
       const shortcut = KEYBOARD_SHORTCUTS.find((candidate) =>

@@ -32,7 +32,9 @@ import { workPanelLayout } from "../../lib/work-panel-resize";
 import { useAppStore } from "../../stores/app-store";
 import { LiveVoiceStatusHost } from "../voice/live/LiveVoiceStatusHost";
 import { OperatorGate } from "../operators/OperatorGate";
+import { OperatorGateCover } from "../operators/OperatorGateCover";
 import {
+  operatorGateUp,
   useWechatOperator,
   useWechatOperatorRuntime,
 } from "../operators/use-wechat-operator";
@@ -179,9 +181,13 @@ export function AppShell() {
 
   let shell: ReactNode = null;
   if (ready) {
+    // Whether the workstation gate covers the shell. The covered body goes
+    // inert so covered content cannot take focus or reach assistive tech.
+    const gateUp = operatorGateUp(operator.status);
     shell = (
       <>
-        <div
+        <OperatorGateCover
+          status={operator.status}
           className={cx(
             "app-chat-shell",
             productPage && "product-surface",
@@ -429,12 +435,12 @@ export function AppShell() {
               </span>
             </TooltipButton>
           )}
-        </div>
+          <LiveVoiceStatusHost />
+        </OperatorGateCover>
         <AppOverlayHost active={!showSplash} />
-        {operator.status !== "active" ? <OperatorGate /> : null}
-        <SearchDialog open={searchOpen} onClose={() => setSearchOpen(false)} />
+        {gateUp ? <OperatorGate /> : null}
+        <SearchDialog open={searchOpen} inert={gateUp} onClose={() => setSearchOpen(false)} />
         <ToastHost anchorElement={toastAnchor} />
-        <LiveVoiceStatusHost />
         <PluginRendererHost />
         <ExtensionPromptHost />
       </>
