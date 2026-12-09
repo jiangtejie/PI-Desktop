@@ -395,9 +395,16 @@ function mediaImage(descriptor, deliveryOptions) {
   if (!hint) {
     throw realError("WECHAT_MEDIA_UNAVAILABLE", "image media hint was not found");
   }
-  const files = mediaIndex
-    .findMediaByPrefix(getMediaIndex(options), hint)
-    .filter((file) => /\.dat$/i.test(file));
+  let files = [];
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    files = mediaIndex
+      .findMediaByPrefix(getMediaIndex(options), hint)
+      .filter((file) => /\.dat$/i.test(file));
+    if (files.length) break;
+    // An image cached after the index was built (normal for live traffic) is
+    // invisible until it is rebuilt; refresh once per miss and retry.
+    if (attempt === 0) invalidateMediaIndex();
+  }
   if (!files.length) {
     throw realError("WECHAT_MEDIA_UNAVAILABLE", "image file is not cached locally");
   }
