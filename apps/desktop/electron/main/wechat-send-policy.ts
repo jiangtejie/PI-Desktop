@@ -24,15 +24,9 @@ export type SendPolicyVerdict =
   | { ok: true }
   | { ok: false; reason: "daily_limit" | "burst" | "duplicate" | "halted" };
 
-const DAY_MS = 24 * 60 * 60 * 1000;
+import { WECHAT_SEND_POLICY_DEFAULTS } from "@pi-desktop/shared";
 
-export const SEND_POLICY_DEFAULTS = {
-  dailyLimit: 200,
-  burstMax: 3,
-  burstWindowMs: 90_000,
-  duplicateMax: 20,
-  duplicateWindowMs: DAY_MS,
-} as const;
+export const SEND_POLICY_DEFAULTS = WECHAT_SEND_POLICY_DEFAULTS;
 
 function sends(rows: ReadonlyArray<SendAuditRow>): SendAuditRow[] {
   return rows.filter((row) => row.kind === "send");

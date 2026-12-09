@@ -210,6 +210,18 @@ export const WECHAT_ISSUE_TYPES = [
 ] as const;
 export type WechatIssueType = (typeof WECHAT_ISSUE_TYPES)[number];
 
+/**
+ * Outbound guard defaults shared by the Main send policy and the settings
+ * rows, so the UI never shows a fallback the guards would not use.
+ */
+export const WECHAT_SEND_POLICY_DEFAULTS = {
+  dailyLimit: 200,
+  burstMax: 3,
+  burstWindowMs: 90_000,
+  duplicateMax: 20,
+  duplicateWindowMs: 24 * 60 * 60 * 1000,
+} as const;
+
 export type WechatIssueStatus = "open" | "done" | "stalled" | "archived";
 export function isWechatIssueStatus(value: unknown): value is WechatIssueStatus {
   return value === "open" || value === "done" || value === "stalled" || value === "archived";

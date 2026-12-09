@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { AppSettings, ProviderPublic } from "@pi-desktop/shared";
+import { WECHAT_SEND_POLICY_DEFAULTS } from "@pi-desktop/shared";
 import { IconRefresh } from "../../components/icons";
 import { api } from "../../lib/api";
 import { SettingsCard, SettingsRow } from "../settings/primitives";
@@ -12,6 +13,7 @@ import { WechatConnectionCard } from "./WechatConnectionCard";
 import { WechatSettingsGateView } from "./WechatSettingsGate";
 import { useWechatOperator } from "../operators/use-wechat-operator";
 import { useWechatRoots } from "./use-wechat-roots";
+import { useAppStore } from "../../stores/app-store";
 
 /**
  * Settings -> WeChat.
@@ -54,6 +56,79 @@ export function WechatSettingsPage({
   return <WechatSettingsContent settings={settings} saveSettings={saveSettings} />;
 }
 
+/**
+ * Parse one typed guard limit, or null when it is not a usable number.
+ * Empty and non-numeric drafts revert instead of writing NaN; fractions floor
+ * and anything below one clamps up, matching what the guard evaluates.
+ */
+function clampSendLimit(raw: string): number | null {
+  const trimmed = raw.trim();
+  if (trimmed === "") return null;
+  const parsed = Number(trimmed);
+  if (!Number.isFinite(parsed)) return null;
+  return Math.max(1, Math.floor(parsed));
+}
+
+/**
+ * One numeric guard limit. The row keeps a draft and commits on blur or Enter,
+ * so half-typed input never reaches the settings write, and a failed save
+ * restores the stored value.
+ */
+function SendLimitRow({
+  title,
+  description,
+  value,
+  fallback,
+  onSave,
+}: {
+  title: string;
+  description: string;
+  value: number | undefined;
+  fallback: number;
+  onSave: (next: number) => Promise<void>;
+}) {
+  const current = value ?? fallback;
+  const [draft, setDraft] = useState(String(current));
+
+  useEffect(() => {
+    setDraft(String(current));
+  }, [current]);
+
+  const commit = () => {
+    const next = clampSendLimit(draft);
+    if (next === null) {
+      setDraft(String(current));
+      return;
+    }
+    setDraft(String(next));
+    if (next === current) return;
+    void onSave(next).catch(() => setDraft(String(current)));
+  };
+
+  return (
+    <SettingsRow title={title} description={description}>
+      <div className="settings-number-control">
+        <Input
+          type="number"
+          min={1}
+          step={1}
+          inputMode="numeric"
+          aria-label={title}
+          value={draft}
+          onChange={(event) => setDraft(event.target.value)}
+          onBlur={commit}
+          onKeyDown={(event) => {
+            if (event.key === "Enter") {
+              event.preventDefault();
+              event.currentTarget.blur();
+            }
+          }}
+        />
+      </div>
+    </SettingsRow>
+  );
+}
+
 function WechatSettingsContent({
   settings,
   saveSettings,
@@ -64,6 +139,7 @@ function WechatSettingsContent({
   const { t } = useTranslation();
   const { flow, state } = useWechatConnectionFlow();
   const roots = useWechatRoots();
+  const showToast = useAppStore((store) => store.showToast);
   const [providers, setProviders] = useState<ProviderPublic[]>([]);
   const [catalogError, setCatalogError] = useState(false);
   const [catalogAttempt, setCatalogAttempt] = useState(0);
@@ -114,84 +190,87 @@ function WechatSettingsContent({
       />
     );
 
+  const saveSendLimit = async (patch: Partial<AppSettings>) => {
+    try {
+      await saveSettings(patch);
+    } catch (error) {
+      showToast(t("wechat.sendSettings.saveError"), { variant: "error" });
+      throw error;
+    }
+  };
+
+  const resetBreaker = () => {
+    void saveSendLimit({ wechatSendBreakerResetAt: Date.now() })
+      .then(() =>
+        showToast(t("wechat.sendSettings.breakerResetDone"), { variant: "success" }),
+      )
+      .catch(() => undefined);
+  };
+
   const sendSettings = (
-    <SettingsCard title={t("wechat.sendSettings.title")}>
-      <SettingsRow
-        title={t("wechat.sendSettings.enable")}
-        description={t("wechat.sendSettings.enableHint")}
-      >
-        <SettingsToggle
-          checked={settings.wechatSendEnabled === true}
-          label={t("wechat.sendSettings.enable")}
-          onChange={() =>
-            void saveSettings({
-              wechatSendEnabled: settings.wechatSendEnabled !== true,
-            })
-          }
-        />
-      </SettingsRow>
-      <SettingsRow
-        title={t("wechat.sendSettings.pause")}
-        description={t("wechat.sendSettings.pauseHint")}
-      >
-        <SettingsToggle
-          checked={settings.wechatSendPaused === true}
-          label={t("wechat.sendSettings.pause")}
-          onChange={() =>
-            void saveSettings({
-              wechatSendPaused: settings.wechatSendPaused !== true,
-            })
-          }
-        />
-      </SettingsRow>
-      <SettingsRow title={t("wechat.sendSettings.dailyLimit")}>
-        <Input
-          type="number"
-          min={1}
-          inputMode="numeric"
-          aria-label={t("wechat.sendSettings.dailyLimit")}
-          defaultValue={settings.wechatSendDailyLimit ?? 200}
-          onBlur={(event) => {
-            const value = Number(event.target.value);
-            void saveSettings({ wechatSendDailyLimit: Number.isFinite(value) && value > 0 ? Math.floor(value) : undefined });
-          }}
-        />
-      </SettingsRow>
-      <SettingsRow title={t("wechat.sendSettings.burstMax")}>
-        <Input
-          type="number"
-          min={1}
-          inputMode="numeric"
-          aria-label={t("wechat.sendSettings.burstMax")}
-          defaultValue={settings.wechatSendBurstMax ?? 3}
-          onBlur={(event) => {
-            const value = Number(event.target.value);
-            void saveSettings({ wechatSendBurstMax: Number.isFinite(value) && value > 0 ? Math.floor(value) : undefined });
-          }}
-        />
-      </SettingsRow>
-      <SettingsRow title={t("wechat.sendSettings.dupMax")}>
-        <Input
-          type="number"
-          min={1}
-          inputMode="numeric"
-          aria-label={t("wechat.sendSettings.dupMax")}
-          defaultValue={settings.wechatSendDupMax ?? 20}
-          onBlur={(event) => {
-            const value = Number(event.target.value);
-            void saveSettings({ wechatSendDupMax: Number.isFinite(value) && value > 0 ? Math.floor(value) : undefined });
-          }}
-        />
-      </SettingsRow>
-      <SettingsRow title={t("wechat.sendSettings.breakerReset")}>
-        <Button
-          variant="secondary"
-          onClick={() => void saveSettings({ wechatSendBreakerResetAt: Date.now() })}
+    <>
+      <SettingsCard title={t("wechat.sendSettings.title")}>
+        <SettingsRow
+          title={t("wechat.sendSettings.enable")}
+          description={t("wechat.sendSettings.enableHint")}
         >
-          {t("wechat.sendSettings.breakerResetAction")}
-        </Button>
-      </SettingsRow>
-    </SettingsCard>
+          <SettingsToggle
+            checked={settings.wechatSendEnabled === true}
+            label={t("wechat.sendSettings.enable")}
+            onChange={() =>
+              void saveSettings({
+                wechatSendEnabled: settings.wechatSendEnabled !== true,
+              })
+            }
+          />
+        </SettingsRow>
+        <SettingsRow
+          title={t("wechat.sendSettings.pause")}
+          description={t("wechat.sendSettings.pauseHint")}
+        >
+          <SettingsToggle
+            checked={settings.wechatSendPaused === true}
+            label={t("wechat.sendSettings.pause")}
+            onChange={() =>
+              void saveSettings({
+                wechatSendPaused: settings.wechatSendPaused !== true,
+              })
+            }
+          />
+        </SettingsRow>
+      </SettingsCard>
+      <SettingsCard title={t("wechat.sendSettings.guardTitle")}>
+        <SendLimitRow
+          title={t("wechat.sendSettings.dailyLimit")}
+          description={t("wechat.sendSettings.dailyLimitHint")}
+          value={settings.wechatSendDailyLimit}
+          fallback={WECHAT_SEND_POLICY_DEFAULTS.dailyLimit}
+          onSave={(next) => saveSendLimit({ wechatSendDailyLimit: next })}
+        />
+        <SendLimitRow
+          title={t("wechat.sendSettings.burstMax")}
+          description={t("wechat.sendSettings.burstMaxHint")}
+          value={settings.wechatSendBurstMax}
+          fallback={WECHAT_SEND_POLICY_DEFAULTS.burstMax}
+          onSave={(next) => saveSendLimit({ wechatSendBurstMax: next })}
+        />
+        <SendLimitRow
+          title={t("wechat.sendSettings.dupMax")}
+          description={t("wechat.sendSettings.dupMaxHint")}
+          value={settings.wechatSendDupMax}
+          fallback={WECHAT_SEND_POLICY_DEFAULTS.duplicateMax}
+          onSave={(next) => saveSendLimit({ wechatSendDupMax: next })}
+        />
+        <SettingsRow
+          title={t("wechat.sendSettings.breakerReset")}
+          description={t("wechat.sendSettings.breakerResetHint")}
+        >
+          <Button variant="secondary" onClick={resetBreaker}>
+            {t("wechat.sendSettings.breakerResetAction")}
+          </Button>
+        </SettingsRow>
+      </SettingsCard>
+    </>
   );
 
   const issueSettings = (
