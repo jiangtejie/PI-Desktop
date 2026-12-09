@@ -140,8 +140,20 @@ copy it decoded:
 Conversations, media (image/video/voice/file cards), search with focus jumps,
 the read-only issue ledger, the scoped assistant panel, and the Customers
 directory keep the behavior documented in
-[05](05-wechat-assistant-p1a-data-path.md) and the product changelog. Sending
-does not exist in the product yet.
+[05](05-wechat-assistant-p1a-data-path.md) and the product changelog. Outbound
+sending lives behind the guards in §5.
+
+### 4.4 Background refresh [Shipped]
+
+The conversation list and the open thread re-read silently every 15 seconds
+while the window is visible; a hidden window pauses the poll and becoming
+visible refreshes once immediately. A quiet refresh keeps the typed query,
+the selection, the waiting filter, the reading position, and the grown
+message window; it skips focused threads, never raises loading states, never
+paints failures (the manual Retry owns recovery), and yields to any
+user-initiated read. If no thread is open when the first conversation appears,
+the poll opens it like an initial load. The issue panel keeps its separate
+60-second poll.
 
 ## 5. Controlled auto-reply
 

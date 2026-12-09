@@ -2010,3 +2010,175 @@ test("dispose drops a late older answer", async () => {
   assert.deepEqual(controller.getState(), atDispose);
   assert.equal(notified, notifiedAtDispose, "a disposed controller has no listeners");
 });
+
+test("a quiet refresh updates the list and the open thread in place", async () => {
+  const sessionReads = [];
+  const messageReads = [];
+  let sessionsData = [SESSION_A];
+  let messagesData = [MESSAGE_A];
+  const api = {
+    ensureConnected: async () => CONNECTED,
+    sessions: async (query) => {
+      sessionReads.push(query);
+      return { sessions: sessionsData, coverage: COVERAGE, nextCursor: null };
+    },
+    messages: async (query) => {
+      messageReads.push(query);
+      return { messages: messagesData, nextCursor: null };
+    },
+    searchMessages: async () => ({ messages: [], nextCursor: null }),
+  };
+  const controller = createConversationsController(api);
+  await controller.load();
+  await controller.search("alpha");
+  await controller.loadOlder();
+  assert.equal(controller.getState().messageLimit, 200);
+
+  const updated = {
+    ...SESSION_A,
+    unread: 3,
+    lastMessageAt: 9,
+    lastMessageIsSend: false,
+    lastMessageKind: "text",
+  };
+  const newer = { ...MESSAGE_A, id: "a:2", text: "newest", createdAt: 9 };
+  sessionsData = [updated, SESSION_B];
+  messagesData = [MESSAGE_A, newer];
+
+  await controller.refreshQuiet();
+
+  const state = controller.getState();
+  assert.deepEqual(state.sessions, [updated, SESSION_B], "the list refresh lands silently");
+  assert.deepEqual(state.activeSession, updated, "the open row takes the fresh summary");
+  assert.deepEqual(state.messages, [MESSAGE_A, newer], "the thread polls its current window");
+  assert.equal(state.messageLimit, 200, "the poll keeps the grown window");
+  assert.equal(state.query, "alpha", "the poll keeps the typed query");
+  assert.deepEqual(sessionReads.at(-1), {
+    query: "alpha",
+    limit: 100,
+    includeLastDirection: true,
+  });
+  assert.deepEqual(messageReads.at(-1), { sessionId: "a", limit: 200 });
+  assert.equal(state.sessionsLoading, false);
+  assert.equal(state.messagesLoading, false);
+  assert.equal(state.loadingOlder, false);
+  assert.equal(state.sessionsErrorCode, null);
+  assert.equal(state.messagesErrorCode, null);
+});
+
+test("a failed quiet refresh keeps the rows and paints no failure", async () => {
+  let fail = false;
+  const api = {
+    ensureConnected: async () => CONNECTED,
+    sessions: async () => {
+      if (fail) throw Object.assign(new Error("busy"), { code: "WECHAT_DB_BUSY" });
+      return { sessions: [SESSION_A], nextCursor: null };
+    },
+    messages: async () => {
+      if (fail) throw Object.assign(new Error("busy"), { code: "WECHAT_DB_BUSY" });
+      return { messages: [MESSAGE_A], nextCursor: null };
+    },
+  };
+  const controller = createConversationsController(api);
+  await controller.load();
+  fail = true;
+
+  await controller.refreshQuiet();
+
+  const state = controller.getState();
+  assert.deepEqual(state.sessions, [SESSION_A]);
+  assert.deepEqual(state.messages, [MESSAGE_A]);
+  assert.equal(state.sessionsErrorCode, null, "a poll never paints the list failure");
+  assert.equal(state.messagesErrorCode, null, "a poll never paints the thread failure");
+  assert.equal(state.sessionsLoading, false);
+  assert.equal(state.messagesLoading, false);
+});
+
+test("a quiet refresh waits for a user selection instead of racing it", async () => {
+  const selectionGate = deferred();
+  let sessionReads = 0;
+  const api = {
+    ensureConnected: async () => CONNECTED,
+    sessions: async () => {
+      sessionReads += 1;
+      return { sessions: [SESSION_A, SESSION_B], nextCursor: null };
+    },
+    messages: (query) =>
+      query.sessionId === "b"
+        ? selectionGate.promise
+        : Promise.resolve({ messages: [MESSAGE_A], nextCursor: null }),
+  };
+  const controller = createConversationsController(api);
+  await controller.load();
+  assert.equal(sessionReads, 1);
+
+  const selecting = controller.selectSession("b");
+  assert.equal(controller.getState().messagesLoading, true);
+  await controller.refreshQuiet();
+  assert.equal(sessionReads, 1, "the poll yields while a selection is loading");
+
+  selectionGate.resolve({ messages: [MESSAGE_B], nextCursor: null });
+  await selecting;
+  assert.equal(controller.getState().activeSessionId, "b");
+  assert.deepEqual(controller.getState().messages, [MESSAGE_B]);
+});
+
+test("a quiet refresh never replaces a focused thread window", async () => {
+  let messageCalls = 0;
+  const api = {
+    ensureConnected: async () => CONNECTED,
+    sessions: async () => ({ sessions: [SESSION_A, SESSION_B], nextCursor: null }),
+    messages: async (query) => {
+      messageCalls += 1;
+      if (typeof query.focusAt === "number") {
+        return { messages: [MESSAGE_A], focusMessageId: "a:1", nextCursor: null };
+      }
+      return {
+        messages: [MESSAGE_A, { ...MESSAGE_A, id: "a:2", createdAt: 9 }],
+        nextCursor: null,
+      };
+    },
+  };
+  const controller = createConversationsController(api);
+  await controller.load();
+  await controller.selectMessageHit({
+    sessionId: "a",
+    sessionTitle: "Alpha",
+    sender: "A",
+    snippet: "hello",
+    createdAt: 1,
+  });
+  assert.equal(controller.getState().messageFocusAt, 1);
+  const callsAtFocus = messageCalls;
+
+  await controller.refreshQuiet();
+
+  const state = controller.getState();
+  assert.equal(messageCalls, callsAtFocus, "the poll skips the focused thread read");
+  assert.deepEqual(state.messages, [MESSAGE_A]);
+  assert.equal(state.messageFocusAt, 1);
+  assert.equal(state.focusMessageId, "a:1");
+  assert.deepEqual(state.sessions, [SESSION_A, SESSION_B], "the list still refreshes");
+});
+
+test("a quiet refresh opens the first conversation once one exists", async () => {
+  let sessionsData = [];
+  const api = {
+    ensureConnected: async () => CONNECTED,
+    sessions: async () => ({ sessions: sessionsData, nextCursor: null }),
+    messages: async () => ({ messages: [MESSAGE_A], nextCursor: null }),
+  };
+  const controller = createConversationsController(api);
+  await controller.load();
+  assert.equal(controller.getState().activeSessionId, null);
+
+  sessionsData = [SESSION_A];
+  await controller.refreshQuiet();
+
+  const state = controller.getState();
+  assert.equal(state.activeSessionId, "a");
+  assert.deepEqual(state.activeSession, SESSION_A);
+  assert.deepEqual(state.messages, [MESSAGE_A]);
+  assert.equal(state.sessionsErrorCode, null);
+  assert.equal(state.messagesErrorCode, null);
+});

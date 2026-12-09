@@ -60,12 +60,20 @@
  * newer load or selection supersedes a pending older read and resets the
  * window; a disposed controller drops it with everything else. History beyond
  * the maximum stays unavailable until true cursor paging lands.
+ *
+ * `refreshQuiet` is the background poll: it re-reads the current list (same
+ * query) and the open thread's current window in place, but it never raises a
+ * loading flag, never paints a failure, never resets the query, the selection,
+ * or the paging window, and skips focused threads. It yields to any user-
+ * initiated read (load, selection, search, older read) and uses the same
+ * generation discipline, so a user action always wins over a late poll answer.
  */
 import type {
   WechatKeyCoverage,
   WechatMessageSearchHit,
   WechatMessageSummary,
   WechatSessionKind,
+  WechatSessionPage,
   WechatSessionSummary,
 } from "@pi-desktop/shared";
 import { readWechatErrorCode } from "../wechat-api";
@@ -82,6 +90,9 @@ export const SESSION_PAGE_LIMIT = 100;
 export const MESSAGE_INITIAL_LIMIT = 100;
 export const MESSAGE_MAX_LIMIT = 500;
 export const MESSAGE_PAGE_STEP = 100;
+
+/** Background refresh cadence while the workbench is visible. */
+export const AUTO_REFRESH_MS = 15_000;
 
 /**
  * The minimum a selection needs to label the open thread. A full
@@ -155,6 +166,12 @@ export type ConversationsController = {
   /** Leaves focus mode and reloads the normal latest window. */
   clearMessageFocus(): Promise<void>;
   refresh(): Promise<void>;
+  /**
+   * Background poll: silently re-reads the current list and the open thread's
+   * current window without touching loading flags, failures, or the reading
+   * position. Skips focused threads and yields while a user read is in flight.
+   */
+  refreshQuiet(): Promise<void>;
   dispose(): void;
 };
 
@@ -184,6 +201,9 @@ export function createConversationsController(api: WechatDataApi): Conversations
   let generation = 0;
   let listGeneration = 0;
   let disposed = false;
+  // A poll never overlaps itself: it publishes no loading flag, so a slow tick
+  // would otherwise start a second read of the same list.
+  let polling = false;
   const listeners = new Set<() => void>();
   const publish = (patch: Partial<ConversationsState>) => {
     if (disposed) return;
@@ -482,6 +502,74 @@ export function createConversationsController(api: WechatDataApi): Conversations
     const nextLimit = Math.min(MESSAGE_MAX_LIMIT, state.messageLimit + MESSAGE_PAGE_STEP);
     await loadMessages(activeId, token, nextLimit, true);
   };
+  const refreshQuiet = async () => {
+    if (disposed || polling) return;
+    // A user-initiated read owns every pane it touches; a poll waits for it.
+    // Failures are recovered by the manual Retry, so a poll of a broken list
+    // would only repeat the same failed read.
+    if (
+      state.sessionsLoading ||
+      state.messagesLoading ||
+      state.loadingOlder ||
+      state.messageSearchLoading ||
+      state.sessionsErrorCode !== null
+    ) {
+      return;
+    }
+    polling = true;
+    const token = ++generation;
+    const listToken = ++listGeneration;
+    try {
+      let listPage: WechatSessionPage;
+      try {
+        listPage = await api.sessions({
+          ...(state.query.trim().length > 0 ? { query: state.query } : {}),
+          limit: SESSION_PAGE_LIMIT,
+          includeLastDirection: true,
+        });
+      } catch {
+        // Silent by design: the rows stay readable and the next tick retries.
+        return;
+      }
+      if (disposed || token !== generation || listToken !== listGeneration) return;
+      const active =
+        state.activeSessionId === null
+          ? null
+          : listPage.sessions.find((session) => session.id === state.activeSessionId) ??
+            state.activeSession;
+      publish({
+        sessions: listPage.sessions,
+        coverage: listPage.coverage ?? state.coverage,
+        activeSession: active,
+      });
+      // No thread was open when the list was empty; the first row that appears
+      // opens like a load so the reading pane never stays blank on fresh traffic.
+      if (state.activeSessionId === null) {
+        const first = state.sessions[0];
+        if (!first) return;
+        publish({ activeSessionId: first.id, activeSession: first });
+        await loadMessages(first.id, token, MESSAGE_INITIAL_LIMIT, false);
+        return;
+      }
+      const activeId = state.activeSessionId;
+      // A focused window is a bounded read around a chosen moment; a poll must
+      // not silently move it. A failed thread waits for its own Retry.
+      if (state.messageFocusAt !== null || state.messagesErrorCode !== null) return;
+      try {
+        const page = await api.messages({ sessionId: activeId, limit: state.messageLimit });
+        if (disposed || token !== generation || state.activeSessionId !== activeId) return;
+        publish({
+          messages: page.messages,
+          coverage: page.coverage ?? state.coverage,
+        });
+      } catch {
+        // Same as the list: keep the readable thread, retry on the next tick.
+      }
+    } finally {
+      polling = false;
+    }
+  };
+
   return {
     subscribe(listener) {
       listeners.add(listener);
@@ -495,6 +583,7 @@ export function createConversationsController(api: WechatDataApi): Conversations
     selectMessageHit,
     clearMessageFocus,
     refresh: load,
+    refreshQuiet,
     dispose() {
       disposed = true;
       listeners.clear();
