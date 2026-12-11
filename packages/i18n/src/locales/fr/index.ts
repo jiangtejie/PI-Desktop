@@ -82,14 +82,14 @@ export const fr = {
   },
   privateDomain: {
     send: {
-      placeholder: "Type a reply…",
-      send: "Send",
-      sending: "Sending…",
-      verified: "Sent and verified",
-      unverified: "Sent, but the local check did not match",
-      missing: "Not found in WeChat after sending",
-      failed: "Send failed",
-      rejected: "Send was not started",
+      placeholder: "Saisissez une réponse…",
+      send: "Envoyer",
+      sending: "Envoi en cours…",
+      verified: "Envoyé et vérifié",
+      unverified: "Envoyé, mais la vérification locale n'a pas concordé",
+      missing: "Introuvable dans WeChat après l'envoi",
+      failed: "L'envoi a échoué",
+      rejected: "L'envoi n'a pas été lancé",
       disabled: {
         off: "L'envoi manuel est désactivé. Un administrateur peut l'activer dans Paramètres > WeChat.",
         paused: "Tous les envois sont en pause. Un administrateur peut les reprendre dans Paramètres > WeChat.",

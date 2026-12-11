@@ -82,14 +82,14 @@ export const tr = {
   },
   privateDomain: {
     send: {
-      placeholder: "Type a reply…",
-      send: "Send",
-      sending: "Sending…",
-      verified: "Sent and verified",
-      unverified: "Sent, but the local check did not match",
-      missing: "Not found in WeChat after sending",
-      failed: "Send failed",
-      rejected: "Send was not started",
+      placeholder: "Bir yanıt yazın…",
+      send: "Gönder",
+      sending: "Gönderiliyor…",
+      verified: "Gönderildi ve doğrulandı",
+      unverified: "Gönderildi, ancak yerel kontrol eşleşmedi",
+      missing: "Gönderimden sonra WeChat'te bulunamadı",
+      failed: "Gönderim başarısız",
+      rejected: "Gönderim başlatılmadı",
       disabled: {
         off: "Manuel gönderim kapalı. Bir yönetici Ayarlar > WeChat bölümünden açabilir.",
         paused: "Tüm gönderimler duraklatıldı. Bir yönetici Ayarlar > WeChat bölümünden devam ettirebilir.",

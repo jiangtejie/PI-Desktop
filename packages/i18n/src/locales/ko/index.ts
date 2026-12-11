@@ -82,14 +82,14 @@ export const ko = {
   },
   privateDomain: {
     send: {
-      placeholder: "Type a reply…",
-      send: "Send",
-      sending: "Sending…",
-      verified: "Sent and verified",
-      unverified: "Sent, but the local check did not match",
-      missing: "Not found in WeChat after sending",
-      failed: "Send failed",
-      rejected: "Send was not started",
+      placeholder: "답장을 입력하세요…",
+      send: "전송",
+      sending: "전송 중…",
+      verified: "전송 및 검증 완료",
+      unverified: "전송되었지만 로컬 검사가 일치하지 않음",
+      missing: "전송 후 WeChat에서 찾을 수 없음",
+      failed: "전송 실패",
+      rejected: "전송이 시작되지 않음",
       disabled: {
         off: "수동 전송이 꺼져 있습니다. 관리자가 설정 > WeChat에서 켤 수 있습니다.",
         paused: "모든 전송이 일시중지되었습니다. 관리자가 설정 > WeChat에서 재개할 수 있습니다.",

@@ -82,14 +82,14 @@ export const ptBR = {
   },
   privateDomain: {
     send: {
-      placeholder: "Type a reply…",
-      send: "Send",
-      sending: "Sending…",
-      verified: "Sent and verified",
-      unverified: "Sent, but the local check did not match",
-      missing: "Not found in WeChat after sending",
-      failed: "Send failed",
-      rejected: "Send was not started",
+      placeholder: "Digite uma resposta…",
+      send: "Enviar",
+      sending: "Enviando…",
+      verified: "Enviado e verificado",
+      unverified: "Enviado, mas a verificação local não coincidiu",
+      missing: "Não encontrado no WeChat após o envio",
+      failed: "O envio falhou",
+      rejected: "O envio não foi iniciado",
       disabled: {
         off: "O envio manual está desativado. Um administrador pode ativá-lo em Configurações > WeChat.",
         paused: "Todos os envios estão pausados. Um administrador pode retomá-los em Configurações > WeChat.",
