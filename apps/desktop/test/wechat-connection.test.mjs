@@ -142,6 +142,7 @@ function createSupervisor({ state = "disconnected", connect, failPromote = false
   let live = state === "connected";
   let candidate = null;
   let started = 0;
+  let liveExitHandler = null;
   return {
     events,
     get started() {
@@ -149,6 +150,18 @@ function createSupervisor({ state = "disconnected", connect, failPromote = false
     },
     get live() {
       return live;
+    },
+    subscribeLiveExit(handler) {
+      liveExitHandler = handler;
+      return () => {
+        if (liveExitHandler === handler) liveExitHandler = null;
+      };
+    },
+    /** Simulates the live utility process exiting without a request. */
+    crashLive() {
+      live = false;
+      candidate = null;
+      liveExitHandler?.();
     },
     async startCandidate(payload) {
       started += 1;
@@ -1642,3 +1655,69 @@ test("image acquisition prefers the built-in derivation and keeps the helper fal
   );
 });
 
+
+test("a crashed live service restarts with bounded backoff", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  let failConnect = false;
+  const supervisor = createSupervisor({
+    connect: async () => {
+      if (failConnect) {
+        throw Object.assign(new Error("busy"), { code: "WECHAT_DB_BUSY" });
+      }
+      return { coverage: structuredClone(COVERAGE) };
+    },
+  });
+  const host = createHost({
+    connection: structuredClone(PREVIOUS),
+    secrets: previousSecrets(),
+  });
+  const h = createHarness({ host, supervisor });
+  const connected = await h.controller.status();
+  assert.equal(connected.state, "connected");
+  const before = supervisor.started;
+
+  failConnect = true;
+  supervisor.crashLive();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(supervisor.started, before, "the restart waits for its backoff");
+
+  t.mock.timers.tick(2_000);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(supervisor.started, before + 1, "the first retry runs after 2s");
+
+  t.mock.timers.tick(10_000);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(supervisor.started, before + 2, "the second retry runs after 10s");
+
+  t.mock.timers.tick(30_000);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(supervisor.started, before + 3, "the third retry runs after 30s");
+
+  t.mock.timers.tick(300_000);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(supervisor.started, before + 3, "the restart stops after three attempts");
+});
+
+test("shutdown cancels a pending crash restart and its subscription", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const host = createHost({
+    connection: structuredClone(PREVIOUS),
+    secrets: previousSecrets(),
+  });
+  const supervisor = createSupervisor();
+  const h = createHarness({ host, supervisor });
+  const connected = await h.controller.status();
+  assert.equal(connected.state, "connected");
+  const before = supervisor.started;
+
+  supervisor.crashLive();
+  h.controller.shutdown();
+  t.mock.timers.tick(60_000);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(supervisor.started, before, "a quit never spawns a replacement");
+
+  supervisor.crashLive();
+  t.mock.timers.tick(60_000);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(supervisor.started, before, "the exit subscription is gone after shutdown");
+});

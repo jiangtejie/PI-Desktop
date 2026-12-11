@@ -35,6 +35,9 @@ import {
 
 export * from "./wechat-connection-contract";
 
+/** Crash recovery: three attempts, then the normal status/tool path retries. */
+const RESTART_DELAYS_MS = [2_000, 10_000, 30_000] as const;
+
 /**
  * Main-owned WeChat connection controller.
  *
@@ -85,6 +88,9 @@ export function createWechatConnectionController(
   let disconnectEpoch = 0;
   /** Set while `disconnect` runs; racing starts wait for it and fail closed. */
   let disconnectInFlight: Promise<WechatConnectionStatus> | null = null;
+  /** Bounded auto-recovery after an unexpected live service exit. */
+  let restartTimer: ReturnType<typeof setTimeout> | null = null;
+  let restartAttempt = 0;
 
   function clearStaged(): void {
     staged = { dataRoot: null, keyRing: null, imageKeys: null };
@@ -235,6 +241,41 @@ export function createWechatConnectionController(
     while (disconnectInFlight) {
       await disconnectInFlight.catch(() => undefined);
     }
+  }
+
+  /**
+   * Recovery after a crash: the workbench poll owns the steady state, so a
+   * lost live service is retried three times with backoff while the app is
+   * idle, then handed back to the normal status/tool calls. A requested
+   * disconnect clears the timer and never restarts.
+   */
+  function clearRestart(): void {
+    if (restartTimer !== null) {
+      clearTimeout(restartTimer);
+      restartTimer = null;
+    }
+    restartAttempt = 0;
+  }
+
+  function scheduleRestart(): void {
+    if (restartTimer !== null || disconnectInFlight !== null) return;
+    if (restartAttempt >= RESTART_DELAYS_MS.length) return;
+    const delay = RESTART_DELAYS_MS[restartAttempt];
+    restartAttempt += 1;
+    restartTimer = setTimeout(() => {
+      restartTimer = null;
+      void ensureConnected().then(
+        (status) => {
+          if (status.state === "connected") {
+            restartAttempt = 0;
+            return;
+          }
+          if (!status.configured) return;
+          scheduleRestart();
+        },
+        () => scheduleRestart(),
+      );
+    }, delay);
   }
 
   async function pickFile(
@@ -543,6 +584,7 @@ export function createWechatConnectionController(
     keyRingVersion = input.keyRing.version;
     lastCoverage = coverage;
     clearStaged();
+    clearRestart();
 
     if (previous) {
       const previousRefs = [previous.keyRingSecretRef, previous.imageKeysSecretRef].filter(
@@ -620,6 +662,8 @@ export function createWechatConnectionController(
 
   async function disconnect(): Promise<WechatConnectionStatus> {
     if (disconnectInFlight) return disconnectInFlight;
+    // A requested disconnect ends any pending crash recovery too.
+    clearRestart();
     // Synchronous fence: every start that already passed `waitForDisconnect`
     // is aborted at its next commit point instead of promoting afterwards.
     disconnectEpoch += 1;
@@ -687,6 +731,7 @@ export function createWechatConnectionController(
     }
     keyRingVersion = keyRing.version;
     lastCoverage = verified.coverage;
+    clearRestart();
     return makeStatus(config, "connected");
   }
 
@@ -732,6 +777,11 @@ export function createWechatConnectionController(
     return ensureConnected();
   }
 
+  const unsubscribeLiveExit = deps.supervisor.subscribeLiveExit?.(() => {
+    if (disconnectInFlight !== null) return;
+    scheduleRestart();
+  });
+
   return {
     listRoots,
     selectRoot,
@@ -745,6 +795,10 @@ export function createWechatConnectionController(
     get,
     status,
     ensureConnected,
+    shutdown() {
+      clearRestart();
+      unsubscribeLiveExit?.();
+    },
   };
 }
 
@@ -759,6 +813,11 @@ export function installWechatConnectionController(
   controller: WechatConnectionController,
 ): void {
   installedController = controller;
+}
+
+/** Quit hook: cancel crash recovery; the stored connection stays untouched. */
+export function shutdownInstalledWechatConnectionController(): void {
+  installedController?.shutdown();
 }
 
 export function getWechatConnectionController(): WechatConnectionController {

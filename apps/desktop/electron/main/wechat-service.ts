@@ -2,6 +2,7 @@ import { utilityProcess } from "electron";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { onConfirmedQuit } from "./bootstrap/confirmed-quit";
+import { shutdownInstalledWechatConnectionController } from "./wechat-connection";
 import { minimalChildEnv } from "./child-process-env";
 import { getModuleDirectory } from "./module-path";
 import {
@@ -58,6 +59,9 @@ export const wechatServiceSupervisor = new WechatServiceSupervisor({
 });
 
 onConfirmedQuit(() => {
+  // Stop crash recovery before the supervisor tears the process down; a
+  // pending restart must never spawn during shutdown.
+  shutdownInstalledWechatConnectionController();
   wechatServiceSupervisor.disconnect();
 });
 

@@ -142,7 +142,7 @@ test("a confirmed quit disconnects the supervisor", () => {
   // quit seam instead.
   assert.match(
     code,
-    /onConfirmedQuit\(\(\) => \{\s*wechatServiceSupervisor\.disconnect\(\);\s*\}\)/,
+    /onConfirmedQuit\(\(\) => \{[\s\S]*?shutdownInstalledWechatConnectionController\(\);[\s\S]*?wechatServiceSupervisor\.disconnect\(\);[\s\S]*?\}\)/,
   );
   assert.match(
     code,

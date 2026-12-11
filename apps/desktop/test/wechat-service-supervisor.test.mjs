@@ -106,6 +106,38 @@ test("promotes a candidate and rejects old-generation calls", async () => {
   assert.equal(forked[1].process.killed, false);
 });
 
+test("a live exit notifies subscribers; a candidate exit or a requested disconnect does not", async () => {
+  const { supervisor, forked } = createSupervisor([
+    fakeProcess(),
+    fakeProcess(),
+    fakeProcess(),
+    fakeProcess(),
+  ]);
+  const exits = [];
+  const unsubscribe = supervisor.subscribeLiveExit(() => exits.push("exit"));
+  await supervisor.startCandidate(CONNECT);
+  supervisor.promoteCandidate();
+
+  await supervisor.startCandidate(CONNECT);
+  forked[1].process.crash(1);
+  assert.deepEqual(exits, [], "a candidate exit is not a live loss");
+
+  forked[0].process.crash(1);
+  assert.deepEqual(exits, ["exit"], "the live exit notifies once");
+  assert.equal(supervisor.status().state, "disconnected");
+
+  await supervisor.startCandidate(CONNECT);
+  supervisor.promoteCandidate();
+  supervisor.disconnect();
+  assert.deepEqual(exits, ["exit"], "a requested disconnect is not a crash");
+
+  unsubscribe();
+  await supervisor.startCandidate(CONNECT);
+  supervisor.promoteCandidate();
+  forked[3].process.crash(1);
+  assert.deepEqual(exits, ["exit"], "an unsubscribed listener stops receiving exits");
+});
+
 test("the generation fence advances on promotion and disconnect", async () => {
   const { supervisor } = createSupervisor([fakeProcess()]);
   const initial = supervisor.generation;

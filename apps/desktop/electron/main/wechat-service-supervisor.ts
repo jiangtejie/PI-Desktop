@@ -80,6 +80,7 @@ export class WechatServiceSupervisor {
   private currentGeneration = 0;
   private nextId = 1;
   private readonly pending = new Map<number, Pending>();
+  private readonly liveExitHandlers = new Set<() => void>();
   private readonly deps: {
     fork: (env: Record<string, string>) => ServiceProcess;
   };
@@ -96,6 +97,18 @@ export class WechatServiceSupervisor {
    */
   get generation(): number {
     return this.currentGeneration;
+  }
+
+  /**
+   * Notifies when a live generation exits unexpectedly. A candidate exit and
+   * a requested `disconnect` are not losses and never fire this hook, so a
+   * listener can treat it as a crash signal and schedule recovery.
+   */
+  subscribeLiveExit(handler: () => void): () => void {
+    this.liveExitHandlers.add(handler);
+    return () => {
+      this.liveExitHandlers.delete(handler);
+    };
   }
 
   /**
@@ -285,7 +298,8 @@ export class WechatServiceSupervisor {
 
   private onExit(service: ServiceProcess): void {
     if (this.candidate === service) this.candidate = null;
-    if (this.live === service) {
+    const lostLive = this.live === service;
+    if (lostLive) {
       this.live = null;
       // A crashed live process ends the connection its media tokens were
       // minted under. Advance the fence so those URLs stop resolving now
@@ -293,6 +307,14 @@ export class WechatServiceSupervisor {
       this.currentGeneration += 1;
     }
     this.rejectFor(service, "WECHAT_RESTARTING");
+    if (!lostLive) return;
+    for (const handler of [...this.liveExitHandlers]) {
+      try {
+        handler();
+      } catch (error) {
+        console.error("WeChat live-exit handler failed", error);
+      }
+    }
   }
 
   private rejectFor(service: ServiceProcess, code: string): void {

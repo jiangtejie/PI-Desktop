@@ -114,6 +114,8 @@ export type WechatConnectionSupervisor = {
   cancelCandidate(): void;
   disconnect(): void;
   status(): WechatServiceStatus;
+  /** Optional for older fakes; the real supervisor always provides it. */
+  subscribeLiveExit?: (handler: () => void) => () => void;
 };
 
 export type WechatConnectionControllerDeps = {
@@ -160,6 +162,8 @@ export type WechatConnectionController = {
   status(): Promise<WechatConnectionStatus>;
   /** Tool entry point: lazily starts a stored, consented connection. */
   ensureConnected(): Promise<WechatConnectionStatus>;
+  /** App quit: stop crash recovery without touching the stored connection. */
+  shutdown(): void;
 };
 
 export type ControllerError = Error & {
