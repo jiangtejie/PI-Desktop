@@ -26,7 +26,7 @@ import { IconArrowUp, IconStop } from "../../../components/icons";
 import { useAppStore } from "../../../stores/app-store";
 import { submitAssistantPrompt } from "./assistant-context";
 import type { ConversationsSessionRef } from "./conversations-controller";
-import { assistantComposerSubmits } from "./assistant-composer-keys";
+import { composerSubmits } from "./composer-keys";
 
 export type AssistantComposerProps = {
   sessionId: string;
@@ -62,7 +62,7 @@ export function AssistantComposer({ sessionId, wechatSession }: AssistantCompose
 
   const handleKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     if (event.nativeEvent.isComposing || event.keyCode === 229) return;
-    if (!assistantComposerSubmits(event, enterToSend)) return;
+    if (!composerSubmits(event, enterToSend)) return;
     event.preventDefault();
     submit();
   };

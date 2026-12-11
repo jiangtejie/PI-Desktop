@@ -331,7 +331,7 @@ test("the composer submits through the shared prompt path and keeps bodies out",
   );
   assert.match(
     source,
-    /assistantComposerSubmits\(event, enterToSend\)/,
+    /composerSubmits\(event, enterToSend\)/,
     "the Enter decision uses the shared contract",
   );
   assert.match(source, /isComposing/, "an IME composition never sends");

@@ -68,7 +68,15 @@
  * `assistant` slot is the panes' last child, which is the anchor the
  * narrow-window overlay needs.
  */
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type ReactNode,
+} from "react";
+import { useTranslation } from "react-i18next";
 import type {
   WechatIssue,
   WechatIssueCounts,
@@ -98,6 +106,12 @@ import type { WechatIssuesState } from "../issues/use-wechat-issues";
 import { useAppStore } from "../../../stores/app-store";
 import type { ConversationListFilter } from "./conversation-waiting";
 import type { WechatDataApi } from "../wechat-data-api";
+import { sendWechatMessage } from "../wechat-send-api";
+import {
+  createSendComposerStore,
+  type SendComposerEntry,
+} from "./send-composer-state";
+import { sendReasonCopyKey } from "./ThreadSendComposer";
 
 /** How long typing settles before a query reaches the data service. */
 const SEARCH_DEBOUNCE_MS = 200;
@@ -220,8 +234,15 @@ export type ConversationsWorkbenchViewProps = {
   onToggleSidePanel?: () => void;
   /** The all-scope issues entry, shown only while no conversation is open. */
   allIssuesAction?: { count: number; pressed: boolean; onToggle: () => void };
-  /** A verified guarded send landed; the container refreshes the workbench. */
-  onMessageSent?: () => void;
+  /** Per-conversation guarded send state and its two user actions. */
+  sendComposer?: {
+    entry: SendComposerEntry;
+    onTextChange: (text: string) => void;
+    onSend: () => void;
+  };
+  /** Bumped after a send for the open conversation settles. */
+  sendTick?: number;
+  sendTickSessionId?: string | null;
 };
 
 export function ConversationsWorkbenchView({
@@ -247,7 +268,9 @@ export function ConversationsWorkbenchView({
   sidePanelOpen = false,
   onToggleSidePanel,
   allIssuesAction,
-  onMessageSent,
+  sendComposer,
+  sendTick = 0,
+  sendTickSessionId = null,
 }: ConversationsWorkbenchViewProps) {
   // The list can be filtered to rows that no longer contain the open session
   // (search changes only the list), so the thread follows the state's summary,
@@ -305,7 +328,9 @@ export function ConversationsWorkbenchView({
           issueCount={threadIssueCount}
           sidePanelOpen={sidePanelOpen}
           onToggleSidePanel={onToggleSidePanel}
-          onMessageSent={onMessageSent}
+          sendComposer={sendComposer}
+          sendTick={sendTick}
+          sendTickSessionId={sendTickSessionId}
         />
         {assistant}
       </div>
@@ -336,7 +361,83 @@ export function ConversationsWorkbench({
     search,
     refresh,
     loadOlder,
+    setSendInFlight,
+    refreshAfterSend,
   } = useWechatConversations(api);
+  const { t } = useTranslation();
+  const showToast = useAppStore((store) => store.showToast);
+  // The guarded send row outlives a conversation switch, so its state is
+  // keyed by session id and kept outside the thread component.
+  const [sendSignal, setSendSignal] = useState<{
+    sessionId: string;
+    tick: number;
+  } | null>(null);
+  const activeIdRef = useRef(state.activeSessionId);
+  const focusRef = useRef(state.messageFocusAt);
+  const mountedRef = useRef(true);
+  const sendSettledRef = useRef<
+    (sessionId: string, entry: SendComposerEntry) => void
+  >(() => undefined);
+  // The refs follow the committed snapshot, so a settled send reads the
+  // conversation the operator is actually looking at, not a discarded frame.
+  useEffect(() => {
+    activeIdRef.current = state.activeSessionId;
+    focusRef.current = state.messageFocusAt;
+  });
+  useEffect(() => {
+    sendSettledRef.current = (sessionId, entry) => {
+      if (!mountedRef.current) return;
+      if (sessionId === activeIdRef.current && focusRef.current === null) {
+        setSendSignal((previous) => ({
+          sessionId,
+          tick: (previous?.tick ?? 0) + 1,
+        }));
+      }
+      const copyKey =
+        entry.status === "failed"
+          ? (sendReasonCopyKey(entry.errorCode) ?? "privateDomain.send.failed")
+          : entry.status === null
+            ? null
+            : `privateDomain.send.${entry.status}`;
+      if (entry.auditFailed) {
+        showToast(t("privateDomain.send.auditFailed"), { variant: "error" });
+      }
+      if (
+        sessionId !== activeIdRef.current &&
+        entry.status !== null &&
+        entry.status !== "verified" &&
+        copyKey !== null
+      ) {
+        showToast(t(copyKey), { variant: "error" });
+      }
+      // Keep the poll out until the list and thread agree with the send result.
+      void refreshAfterSend(sessionId).finally(() => {
+        setSendInFlight(sessionId, false);
+      });
+    };
+  }, [t, showToast, refreshAfterSend, setSendInFlight]);
+  const sendStore = useMemo(
+    () =>
+      createSendComposerStore({
+        send: sendWechatMessage,
+        onSendStart: (sessionId) => setSendInFlight(sessionId, true),
+        onSendSettled: (sessionId, entry) =>
+          sendSettledRef.current(sessionId, entry),
+      }),
+    [setSendInFlight],
+  );
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      sendStore.dispose();
+    };
+  }, [sendStore]);
+  const sendEntry = useSyncExternalStore(
+    sendStore.subscribe,
+    () => sendStore.get(state.activeSessionId ?? ""),
+    () => sendStore.get(state.activeSessionId ?? ""),
+  );
   const [query, setQuery] = useState("");
   // The waiting filter is a reading mode beside the search text: it never
   // reaches the controller (the list only re-orders and narrows the rows it
@@ -459,6 +560,18 @@ export function ConversationsWorkbench({
     setSideMode("issues");
     setPanelExpanded(true);
   };
+  const handleSendText = (text: string) => {
+    if (state.activeSessionId !== null) {
+      sendStore.setText(state.activeSessionId, text);
+    }
+  };
+  const handleSend = () => {
+    if (state.activeSessionId === null) return;
+    void sendStore.submit(
+      state.activeSessionId,
+      state.activeSession?.title ?? state.activeSessionId,
+    );
+  };
   return (
     <ConversationsWorkbenchView
       state={state}
@@ -483,7 +596,17 @@ export function ConversationsWorkbench({
       watchedSessionIds={watchedSessionIds}
       sidePanelOpen={sidePanelOpen}
       onToggleSidePanel={toggleSidePanel}
-      onMessageSent={() => void refresh()}
+      sendComposer={
+        state.activeSessionId === null
+          ? undefined
+          : {
+              entry: sendEntry,
+              onTextChange: handleSendText,
+              onSend: handleSend,
+            }
+      }
+      sendTick={sendSignal?.tick ?? 0}
+      sendTickSessionId={sendSignal?.sessionId ?? null}
       allIssuesAction={
         activeWechat === null
           ? {

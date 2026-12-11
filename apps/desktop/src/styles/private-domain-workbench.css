@@ -1930,6 +1930,62 @@
   gap: 6px;
 }
 
+/* The guarded send row under the thread. Its own verdict, policy reason and
+   audit warning wrap below the input so a failed send never hides the draft. */
+.wechat-send-composer {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px;
+  border-top: 1px solid var(--ds-border-default);
+  padding: 12px;
+  background: var(--ds-bg-secondary);
+}
+
+.wechat-send-composer.is-disabled {
+  align-items: center;
+  color: var(--ds-text-secondary);
+  font-size: 12px;
+}
+
+.wechat-send-composer-input {
+  flex: 1;
+  min-width: 0;
+  resize: none;
+}
+
+.wechat-send-composer-count {
+  flex: none;
+  color: var(--ds-text-secondary);
+  font-size: 11px;
+}
+
+.wechat-send-composer-status {
+  flex-basis: 100%;
+  margin: 0;
+  color: var(--ds-text-secondary);
+  font-size: 12px;
+}
+
+.wechat-send-composer-status.is-verified {
+  color: var(--ds-success);
+}
+
+.wechat-send-composer-status.is-unverified,
+.wechat-send-composer-status.is-missing,
+.wechat-send-composer-status.is-failed,
+.wechat-send-composer-status.is-rejected {
+  color: var(--ds-warning);
+}
+
+.wechat-send-composer-audit {
+  flex-basis: 100%;
+  margin: 0;
+  color: var(--ds-error);
+  font-size: 12px;
+}
+
 /*
   A narrow window keeps both panes usable: the open panel lifts out of the row
   and overlays the reading pane from the right edge.

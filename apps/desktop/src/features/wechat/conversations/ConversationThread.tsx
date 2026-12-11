@@ -24,6 +24,7 @@ import { groupWechatMessages } from "./wechat-message-groups";
 import { wechatDividerParts } from "./wechat-time";
 import { isAwayFromLatest } from "./thread-scroll";
 import type { ConversationsSessionRef } from "./conversations-controller";
+import type { SendComposerEntry } from "./send-composer-state";
 
 /** Literal catalog keys per kind, so the parity scan sees every key. */
 const KIND_LABEL_KEYS: Record<WechatSessionKind, string> = {
@@ -125,8 +126,22 @@ export type ConversationThreadProps = {
   sidePanelOpen?: boolean;
   /** Opens or closes the side panel (the last destination is remembered). */
   onToggleSidePanel?: () => void;
-  /** A verified guarded send landed; the workbench refreshes the thread. */
-  onMessageSent?: () => void;
+  /**
+   * The guarded send row's per-conversation state and callbacks. Absent while
+   * sending is not wired (tests, SSR frames) and hides the row entirely.
+   */
+  sendComposer?: {
+    entry: SendComposerEntry;
+    onTextChange: (text: string) => void;
+    onSend: () => void;
+  };
+  /**
+   * Bumped when a send for the open, unfocused conversation settles; the
+   * thread scrolls to the newest row once the refreshed page lands. The id
+   * keeps a late tick from scrolling a conversation the user switched to.
+   */
+  sendTick?: number;
+  sendTickSessionId?: string | null;
 };
 
 const TITLE_ID = "wechat-conversation-thread-title";
@@ -149,7 +164,9 @@ export function ConversationThread({
   issueCount = 0,
   sidePanelOpen = false,
   onToggleSidePanel,
-  onMessageSent,
+  sendComposer,
+  sendTick = 0,
+  sendTickSessionId = null,
 }: ConversationThreadProps) {
   const { t, i18n } = useTranslation();
   const locale = i18n.resolvedLanguage ?? i18n.language;
@@ -254,6 +271,24 @@ export function ConversationThread({
       isAwayFromLatest(node.scrollHeight, node.scrollTop, node.clientHeight),
     );
   };
+
+  // A settled send asks the thread to show the newest row once the refresh
+  // lands. The pending flag waits for the messages update instead of scrolling
+  // the pre-refresh page, and a tick for another conversation is discarded.
+  const sendTickPendingRef = useRef(false);
+  const lastSendTickRef = useRef(sendTick);
+  useLayoutEffect(() => {
+    if (sendTick === lastSendTickRef.current) return;
+    lastSendTickRef.current = sendTick;
+    sendTickPendingRef.current =
+      sendTick > 0 && sendTickSessionId === session?.id;
+  }, [sendTick, sendTickSessionId, session?.id]);
+  useLayoutEffect(() => {
+    if (!sendTickPendingRef.current) return;
+    sendTickPendingRef.current = false;
+    const list = listRef.current;
+    if (list !== null) list.scrollTop = list.scrollHeight;
+  }, [messages]);
 
   const jumpToLatest = () => {
     const list = listRef.current;
@@ -444,11 +479,13 @@ export function ConversationThread({
           <p>{t("privateDomain.conversations.messagesEmptyBody")}</p>
         </div>
       ) : null}
-      <ThreadSendComposer
-        sessionId={session.id}
-        sessionTitle={session.title}
-        onSent={onMessageSent}
-      />
+      {sendComposer === undefined ? null : (
+        <ThreadSendComposer
+          entry={sendComposer.entry}
+          onTextChange={sendComposer.onTextChange}
+          onSend={sendComposer.onSend}
+        />
+      )}
     </section>
   );
 }

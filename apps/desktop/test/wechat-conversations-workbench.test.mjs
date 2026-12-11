@@ -649,8 +649,8 @@ test("the container derives the load-older flag and threads the paging fields", 
   );
   assert.match(
     source,
-    /const \{\s*state,\s*selectSession,\s*selectMessageHit,\s*clearMessageFocus,\s*search,\s*refresh,\s*loadOlder,\s*\} =\s*useWechatConversations\(api\);/,
-    "the container takes the controller's paging action",
+    /const \{\s*state,\s*selectSession,\s*selectMessageHit,\s*clearMessageFocus,\s*search,\s*refresh,\s*loadOlder,\s*setSendInFlight,\s*refreshAfterSend,\s*\} =\s*useWechatConversations\(api\);/,
+    "the container takes the controller's paging and send actions",
   );
   assert.match(
     source,
