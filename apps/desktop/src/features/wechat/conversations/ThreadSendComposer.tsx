@@ -86,13 +86,14 @@ export function suggestReasonCopyKey(errorCode: string): string | null {
  *
  * The reply-suggestion surface shares the row: the Suggest control sits before
  * Send and becomes Cancel while a run is in flight, and a ready draft previews
- * above the input with its model label and Insert / Copy / Regenerate /
- * Dismiss. Insert is the operator's explicit choice: it replaces the draft and
- * moves focus into the input, while the preview alone never fills the textarea
- * and never sends. A failed run renders its stable reason beside the same
- * input. When the guarded send itself is off or paused, the draft, suggestion,
- * and copy actions stay available so the operator can send the copied text in
- * WeChat directly; only Send is disabled.
+ * above the input with its model label and Insert / Regenerate / Dismiss.
+ * Insert is the operator's explicit choice: it replaces the draft and moves
+ * focus into the input, while the preview alone never fills the textarea and
+ * never sends. A Copy action beside Send copies the current draft — typed,
+ * inserted, or edited — for pasting into WeChat. A failed run renders its
+ * stable reason beside the same input. When the guarded send itself is off or
+ * paused, the draft, suggestion, and copy actions stay available so the
+ * operator can send the copied text in WeChat directly; only Send is disabled.
  */
 export function ThreadSendComposerView({
   text,
@@ -111,7 +112,7 @@ export function ThreadSendComposerView({
   onSuggest,
   onCancelSuggest,
   onInsertSuggestion,
-  onCopySuggestion,
+  onCopyDraft,
   onDismissSuggestion,
 }: {
   text: string;
@@ -130,7 +131,7 @@ export function ThreadSendComposerView({
   onSuggest?: () => void;
   onCancelSuggest?: () => void;
   onInsertSuggestion?: () => void;
-  onCopySuggestion?: () => void;
+  onCopyDraft?: () => void;
   onDismissSuggestion?: () => void;
 }) {
   const { t } = useTranslation();
@@ -213,17 +214,6 @@ export function ThreadSendComposerView({
                   >
                     {t("privateDomain.send.suggestInsert")}
                   </Button>
-                  {onCopySuggestion === undefined ? null : (
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="secondary"
-                      disabled={busy || !suggestionHasDraft}
-                      onClick={onCopySuggestion}
-                    >
-                      {t("privateDomain.send.suggestCopy")}
-                    </Button>
-                  )}
                   <Button
                     type="button"
                     size="sm"
@@ -289,6 +279,17 @@ export function ThreadSendComposerView({
           )}
         </Button>
       ) : null}
+      {onCopyDraft === undefined ? null : (
+        <Button
+          type="button"
+          variant="secondary"
+          size="sm"
+          disabled={busy || text.trim().length === 0}
+          onClick={onCopyDraft}
+        >
+          {t("privateDomain.send.copyDraft")}
+        </Button>
+      )}
       <Button type="submit" variant="primary" size="sm" disabled={disabled}>
         {busy ? t("privateDomain.send.sending") : t("privateDomain.send.send")}
       </Button>
@@ -316,7 +317,7 @@ export function ThreadSendComposer({
   onSuggest,
   onCancelSuggest,
   onInsertSuggestion,
-  onCopySuggestion,
+  onCopyDraft,
   onDismissSuggestion,
 }: {
   entry: SendComposerEntry;
@@ -325,7 +326,7 @@ export function ThreadSendComposer({
   onSuggest: () => void;
   onCancelSuggest: () => void;
   onInsertSuggestion: () => void;
-  onCopySuggestion: () => void;
+  onCopyDraft: () => void;
   onDismissSuggestion: () => void;
 }) {
   const enabled = useAppStore(
@@ -360,7 +361,7 @@ export function ThreadSendComposer({
       onSuggest={onSuggest}
       onCancelSuggest={onCancelSuggest}
       onInsertSuggestion={onInsertSuggestion}
-      onCopySuggestion={onCopySuggestion}
+      onCopyDraft={onCopyDraft}
       onDismissSuggestion={onDismissSuggestion}
     />
   );

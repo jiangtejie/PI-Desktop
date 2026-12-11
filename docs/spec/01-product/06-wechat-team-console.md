@@ -255,9 +255,10 @@ the sender.
   24 h. Hidden-run model spend is not recorded in host token-usage
   accounting, so usage rollups omit it. Hidden events persist to the
   transcript but are not fanned out to the renderer or the LAN.
-- **Preview, never send.** A preview card offers Insert / Copy / Regenerate /
-  Dismiss; Insert fills the draft and focuses the composer, and Copy puts the
-  draft on the clipboard for pasting into WeChat. The same drafting and copy
+- **Preview, never send.** A preview card offers Insert / Regenerate /
+  Dismiss; Insert fills the draft and focuses the composer, and a Copy action
+  beside Send puts the current draft — typed, inserted, or edited — on the
+  clipboard for pasting into WeChat. The same drafting and copy
   path stays available while the guarded send is off or paused; only Send is
   disabled. Nothing is sent automatically — a guarded send still goes through
   the §5 guards, while a draft copied and sent in WeChat is outside the app's
@@ -360,9 +361,10 @@ placeholder and is gated with the rest when it ships.
 
 Operator-initiated reply drafts through a hidden, bounded agent session: the
 four read-only WeChat tools, 60 s / 4 tool calls / 1200 output tokens,
-per-conversation drafts, Insert / Copy / Regenerate / Dismiss, drafting and
-copying while the guarded send is off or paused, and no automatic send. The
-read-only real-account acceptance has not run yet; see §10.
+per-conversation drafts, Insert / Regenerate / Dismiss plus a Copy action
+beside Send, drafting and copying while the guarded send is off or paused,
+and no automatic send. The read-only real-account acceptance has not run
+yet; see §10.
 
 ### Phase C — controlled auto reply [Planned]
 

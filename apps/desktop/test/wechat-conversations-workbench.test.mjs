@@ -906,14 +906,14 @@ test("the view threads a ready suggestion through the thread into the composer p
         onSuggest: () => undefined,
         onCancelSuggest: () => undefined,
         onInsertSuggestion: () => undefined,
-        onCopySuggestion: () => undefined,
+        onCopyDraft: () => undefined,
         onDismissSuggestion: () => undefined,
       },
     });
     assert.match(html, /AI draft/, "the thread carries the preview into the send row");
     assert.match(html, /p\/m/, "the preview keeps the model label");
     assert.match(html, />Insert<\/button>/);
-    assert.match(html, />Copy<\/button>/, "the manual copy action reaches the preview");
+    assert.match(html, />Copy<\/button>/, "the manual copy action reaches the send row");
   });
 });
 
@@ -952,12 +952,17 @@ test("the workbench wires the suggestion store, the real title, and the final to
   assert.match(source, /onSuggest: handleSuggest/);
   assert.match(source, /onCancelSuggest: handleCancelSuggest/);
   assert.match(source, /onInsertSuggestion: handleInsertSuggestion/);
-  assert.match(source, /onCopySuggestion: handleCopySuggestion/);
+  assert.match(source, /onCopyDraft: handleCopyDraft/);
   assert.match(source, /onDismissSuggestion: handleDismissSuggestion/);
   assert.match(source, /privateDomain\.send\.suggestReady/);
   assert.match(source, /privateDomain\.send\.suggestFailed/);
-  assert.match(source, /privateDomain\.send\.suggestCopied/);
-  assert.match(source, /privateDomain\.send\.suggestCopyFailed/);
+  assert.match(source, /privateDomain\.send\.copyDraftCopied/);
+  assert.match(source, /privateDomain\.send\.copyDraftFailed/);
+  assert.match(
+    source,
+    /sendStore\.get\(state\.activeSessionId\)\.text\.trim\(\)/,
+    "Copy reads the current draft, including edits made after Insert",
+  );
   assert.doesNotMatch(
     source,
     /privateDomain\.send\.suggest\.(?:ready|failed)/,

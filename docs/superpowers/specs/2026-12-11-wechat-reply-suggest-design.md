@@ -266,11 +266,12 @@ Renderer:
 - Per-conversation state in the send composer store: `suggestBusy`,
   `suggestError`, `suggestion` (`{ draft, providerId, modelId, toolCalls }`).
 - During a run: a `role="status"` suggesting line and Cancel. On completion:
-  a preview card above the input with the draft, model label, Insert, Copy,
+  a preview card above the input with the draft, model label, Insert,
   Regenerate, Dismiss. Insert replaces the draft (the operator explicitly
-  chose it) and focuses the textarea; Copy writes the draft to the clipboard
-  for pasting into WeChat; neither action sends. A blank settled draft
-  renders a defensive empty line.
+  chose it) and focuses the textarea; a Copy action beside Send writes the
+  current draft — typed, inserted, or edited — to the clipboard for pasting
+  into WeChat. Neither action sends. A blank settled draft renders a
+  defensive empty line.
 - Switching conversations or closing the workbench does not cancel the run
   by itself; the settled suggestion stays with its own conversation and a
   completed run for an inactive conversation raises a toast (a cancelled run
@@ -350,7 +351,8 @@ Renderer:
   diagnostics.
 - Renderer: store per-conversation suggestion state; the off/paused row keeps
   the suggest and copy controls and a busy run toggles to Cancel; preview
-  Insert/Copy/Regenerate/Dismiss with neither Insert nor Copy sending; the
+  Insert/Regenerate/Dismiss plus a row Copy, with neither Insert nor Copy
+  sending; the
   settled-suggestion toast (a cancelled run stays quiet); the session-create
   IPC guard rejects a renderer `kind`; i18n parity across the nine catalogs.
 - Manual: the real-account read-only suggestion acceptance has not run yet;
