@@ -11,6 +11,8 @@ export type WechatSendOutcome = {
   reason?: string;
   phase?: string;
   error?: string;
+  /** The message was sent but its audit row could not be written. */
+  auditFailed?: boolean;
 };
 
 export function sendWechatMessage(input: {

@@ -8,7 +8,7 @@ import test from "node:test";
 import { register } from "node:module";
 import fs from "node:fs";
 import { createHash } from "node:crypto";
-import { IPC } from "@pi-desktop/shared";
+import { IPC, WECHAT_SEND_TEXT_MAX } from "@pi-desktop/shared";
 import ts from "typescript";
 
 register(new URL("./helpers/ts-import-hooks.mjs", import.meta.url));
@@ -23,6 +23,49 @@ const { createWechatSendService } = await import(
 const { evaluateSendPolicy } = await import(
   "../electron/main/wechat-send-policy.ts"
 );
+
+function loadSendIpc() {
+  const file = new URL("../electron/main/ipc/wechat-send-ipc.ts", import.meta.url);
+  const { outputText } = ts.transpileModule(fs.readFileSync(file, "utf8"), {
+    compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
+    fileName: file.pathname,
+  });
+  const module = { exports: {} };
+  new Function("require", "exports", "module", outputText)(
+    (id) => {
+      if (id === "@pi-desktop/shared") return { IPC, WECHAT_SEND_TEXT_MAX };
+      if (id === "node:crypto") return { createHash };
+      if (id === "../wechat-send-policy") return { evaluateSendPolicy };
+      throw new Error(`unexpected dependency: ${id}`);
+    },
+    module.exports,
+    module,
+  );
+  return module.exports;
+}
+
+function sendHarness({ host, send }) {
+  const handlers = new Map();
+  const registrar = {
+    handle: (channel, handler) => handlers.set(channel, handler),
+    handleWithEvent: (channel, handler) => handlers.set(channel, handler),
+    assertMainWindowSender: () => undefined,
+  };
+  const mainWindow = { isDestroyed: () => false, webContents: { id: 1 } };
+  const { registerWechatSendIpc } = loadSendIpc();
+  registerWechatSendIpc({
+    registrar,
+    getMainWindow: () => mainWindow,
+    getHost: () => host,
+    session: { requireSession: async () => ({ operatorId: "op1" }) },
+    send,
+  });
+  return {
+    handler: handlers.get(IPC.invoke.wechatSendMessage),
+    event: { sender: mainWindow.webContents },
+    payload: { sessionId: "s1", sessionTitle: "客户甲", text: "您好" },
+  };
+}
 
 const session = (id, title) => ({ id, title, kind: "direct", unread: 0, lastMessageAt: 1 });
 const msg = (id, text, isSend = true, createdAt = 2_000) => ({
@@ -88,22 +131,7 @@ test("the service retries only pre-paste failures and verifies the send", async 
 });
 
 test("the IPC channel enforces the flag, the shift, and the audit binding", async () => {
-  const file = new URL("../electron/main/ipc/wechat-send-ipc.ts", import.meta.url);
-  const { outputText } = ts.transpileModule(fs.readFileSync(file, "utf8"), {
-    compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
-    fileName: file.pathname,
-  });
-  const module = { exports: {} };
-  new Function("require", "exports", "module", outputText)(
-    (id) => {
-      if (id === "@pi-desktop/shared") return { IPC };
-      if (id === "node:crypto") return { createHash };
-      if (id === "../wechat-send-policy") return { evaluateSendPolicy };
-      throw new Error(`unexpected dependency: ${id}`);
-    },
-    module.exports,
-    module,
-  );
+  const { registerWechatSendIpc } = loadSendIpc();
 
   const audits = [];
   let sendCalls = 0;
@@ -124,7 +152,7 @@ test("the IPC channel enforces the flag, the shift, and the audit binding", asyn
     assertMainWindowSender: () => undefined,
   };
   const mainWindow = { isDestroyed: () => false, webContents: { id: 1 } };
-  module.exports.registerWechatSendIpc({
+  registerWechatSendIpc({
     registrar,
     getMainWindow: () => mainWindow,
     getHost: () => host,
@@ -154,4 +182,59 @@ test("the IPC channel enforces the flag, the shift, and the audit binding", asyn
     handler(event, { ...payload, text: "x".repeat(2_001) }),
     (error) => error.errorCode === "INVALID_PARAMS",
   );
+});
+
+test("a failed audit write is retried once before the verdict returns", async () => {
+  let appendAttempts = 0;
+  const host = {
+    call: async (method) => {
+      if (method === "settings.get") {
+        return { wechatSendEnabled: true, wechatSendPaused: false };
+      }
+      if (method === "wechat.audit.list") return { rows: [] };
+      if (method === "wechat.audit.append") {
+        appendAttempts += 1;
+        if (appendAttempts === 1) throw new Error("ledger busy");
+        return { id: 1 };
+      }
+      throw new Error(`unexpected host call ${method}`);
+    },
+  };
+  const { handler, event, payload } = sendHarness({
+    host,
+    send: async () => ({ status: "verified", phase: "sent" }),
+  });
+
+  const result = await handler(event, payload);
+
+  assert.equal(result.status, "verified");
+  assert.equal(result.auditFailed, undefined, "the retry wrote the row");
+  assert.equal(appendAttempts, 2);
+});
+
+test("a persistent audit failure marks the result without failing the send", async () => {
+  let appendAttempts = 0;
+  const host = {
+    call: async (method) => {
+      if (method === "settings.get") {
+        return { wechatSendEnabled: true, wechatSendPaused: false };
+      }
+      if (method === "wechat.audit.list") return { rows: [] };
+      if (method === "wechat.audit.append") {
+        appendAttempts += 1;
+        throw new Error("ledger busy");
+      }
+      throw new Error(`unexpected host call ${method}`);
+    },
+  };
+  const { handler, event, payload } = sendHarness({
+    host,
+    send: async () => ({ status: "verified", phase: "sent" }),
+  });
+
+  const result = await handler(event, payload);
+
+  assert.equal(result.status, "verified", "the message was sent");
+  assert.equal(result.auditFailed, true, "the missing ledger row is surfaced");
+  assert.equal(appendAttempts, 2, "one retry, then the verdict stands");
 });

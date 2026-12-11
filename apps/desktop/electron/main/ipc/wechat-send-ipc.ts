@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { IPC } from "@pi-desktop/shared";
+import { IPC, WECHAT_SEND_TEXT_MAX } from "@pi-desktop/shared";
 import { evaluateSendPolicy } from "../wechat-send-policy";
 import type { BrowserWindow, IpcMainInvokeEvent } from "electron";
 import type { WechatSendRequest, WechatSendResult } from "../wechat-send-service";
@@ -16,7 +16,7 @@ type OperatorSession = {
 const SEND_FIELDS = ["sessionId", "sessionTitle", "text"] as const;
 const MAX_SESSION_ID = 512;
 const MAX_TITLE = 200;
-const MAX_TEXT = 2_000;
+const MAX_TEXT = WECHAT_SEND_TEXT_MAX;
 
 function sendError(code: string, message: string): Error {
   return Object.assign(new Error(message), { errorCode: code, code });
@@ -161,25 +161,34 @@ export function registerWechatSendIpc(options: {
         : result.status === "failed"
           ? result.phase
           : undefined;
+    const auditRow = {
+      kind: "send",
+      operatorId: acting.operatorId,
+      conversationId: sessionId,
+      decisionId: undefined,
+      messageId: undefined,
+      status,
+      reasonCode,
+      payload: JSON.stringify({
+        phase: "phase" in result ? result.phase : undefined,
+        textHash,
+      }),
+      at: Date.now(),
+    };
+    let auditFailed = false;
     try {
-      await host.call("wechat.audit.append", {
-        kind: "send",
-        operatorId: acting.operatorId,
-        conversationId: sessionId,
-        decisionId: undefined,
-        messageId: undefined,
-        status,
-        reasonCode,
-        payload: JSON.stringify({
-          phase: "phase" in result ? result.phase : undefined,
-          textHash,
-        }),
-        at: Date.now(),
-      });
+      try {
+        await host.call("wechat.audit.append", auditRow);
+      } catch {
+        // One immediate retry: the ledger is the send guards' shared memory,
+        // and a dropped row silently weakens every later limit and breaker.
+        await host.call("wechat.audit.append", auditRow);
+      }
     } catch {
-      // The send verdict stands even when the audit write fails; the channel
-      // still reports the result and a retry is never auto-issued.
+      // The message was already sent; reporting the send as failed would
+      // invite a duplicate. Surface the missing row instead.
+      auditFailed = true;
     }
-    return result;
+    return auditFailed ? { ...result, auditFailed: true } : result;
   });
 }

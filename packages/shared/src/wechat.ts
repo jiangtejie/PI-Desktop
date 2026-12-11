@@ -222,6 +222,9 @@ export const WECHAT_SEND_POLICY_DEFAULTS = {
   duplicateWindowMs: 24 * 60 * 60 * 1000,
 } as const;
 
+/** One outbound body's hard cap, shared by Main's validator and the composer. */
+export const WECHAT_SEND_TEXT_MAX = 2_000;
+
 export type WechatIssueStatus = "open" | "done" | "stalled" | "archived";
 export function isWechatIssueStatus(value: unknown): value is WechatIssueStatus {
   return value === "open" || value === "done" || value === "stalled" || value === "archived";
