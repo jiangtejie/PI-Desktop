@@ -95,6 +95,7 @@ export const ko = {
         paused: "모든 전송이 일시중지되었습니다. 관리자가 설정 > WeChat에서 재개할 수 있습니다.",
       },
       auditFailed: "전송되었지만 감사 기록을 작성하지 못했습니다.",
+      manualCopyHint: "초안을 만들거나 편집한 뒤 복사하여 WeChat에서 보낼 수 있습니다.",
       reason: {
         paused: "워크스테이션 전체 전송이 일시중지되었습니다.",
         disabled: "수동 전송이 비활성화되어 있습니다.",
@@ -122,6 +123,9 @@ export const ko = {
       suggestInsert: "삽입",
       suggestRegenerate: "다시 생성",
       suggestDismiss: "닫기",
+      suggestCopy: "복사",
+      suggestCopied: "초안을 복사했습니다. WeChat에 붙여넣어 보내세요.",
+      suggestCopyFailed: "초안을 복사하지 못했습니다.",
       suggestModel: "{{provider}}/{{model}}",
       suggestEmpty: "모델이 빈 초안을 반환했습니다.",
       suggestError: "답장 제안에 실패했습니다. 다시 시도하세요.",

@@ -86,10 +86,13 @@ export function suggestReasonCopyKey(errorCode: string): string | null {
  *
  * The reply-suggestion surface shares the row: the Suggest control sits before
  * Send and becomes Cancel while a run is in flight, and a ready draft previews
- * above the input with its model label and Insert / Regenerate / Dismiss.
- * Insert is the operator's explicit choice: it replaces the draft and moves
- * focus into the input, while the preview alone never fills the textarea and
- * never sends. A failed run renders its stable reason beside the same input.
+ * above the input with its model label and Insert / Copy / Regenerate /
+ * Dismiss. Insert is the operator's explicit choice: it replaces the draft and
+ * moves focus into the input, while the preview alone never fills the textarea
+ * and never sends. A failed run renders its stable reason beside the same
+ * input. When the guarded send itself is off or paused, the draft, suggestion,
+ * and copy actions stay available so the operator can send the copied text in
+ * WeChat directly; only Send is disabled.
  */
 export function ThreadSendComposerView({
   text,
@@ -108,6 +111,7 @@ export function ThreadSendComposerView({
   onSuggest,
   onCancelSuggest,
   onInsertSuggestion,
+  onCopySuggestion,
   onDismissSuggestion,
 }: {
   text: string;
@@ -126,20 +130,15 @@ export function ThreadSendComposerView({
   onSuggest?: () => void;
   onCancelSuggest?: () => void;
   onInsertSuggestion?: () => void;
+  onCopySuggestion?: () => void;
   onDismissSuggestion?: () => void;
 }) {
   const { t } = useTranslation();
   // Insert moves the caret into the draft it just replaced, so the operator
   // can keep editing without reaching for the pointer.
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
-  if (disabledReason !== null) {
-    return (
-      <div className="wechat-send-composer is-disabled" role="status">
-        <span>{t(`privateDomain.send.disabled.${disabledReason}`)}</span>
-      </div>
-    );
-  }
-  const disabled = busy || text.trim().length === 0;
+  const sendBlocked = disabledReason !== null;
+  const disabled = sendBlocked || busy || text.trim().length === 0;
   const reasonKey = sendReasonCopyKey(errorCode);
   const phaseKey = sendPhaseCopyKey(phase);
   const verdictKey =
@@ -172,6 +171,12 @@ export function ThreadSendComposerView({
         onSend();
       }}
     >
+      {disabledReason === null ? null : (
+        <p className="wechat-send-composer-notice" role="status">
+          <span>{t(`privateDomain.send.disabled.${disabledReason}`)}</span>
+          <span>{t("privateDomain.send.manualCopyHint")}</span>
+        </p>
+      )}
       {suggestWired && (suggestBusy || suggestion !== null) ? (
         <div
           className="wechat-send-suggest-preview"
@@ -208,6 +213,17 @@ export function ThreadSendComposerView({
                   >
                     {t("privateDomain.send.suggestInsert")}
                   </Button>
+                  {onCopySuggestion === undefined ? null : (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="secondary"
+                      disabled={busy || !suggestionHasDraft}
+                      onClick={onCopySuggestion}
+                    >
+                      {t("privateDomain.send.suggestCopy")}
+                    </Button>
+                  )}
                   <Button
                     type="button"
                     size="sm"
@@ -300,6 +316,7 @@ export function ThreadSendComposer({
   onSuggest,
   onCancelSuggest,
   onInsertSuggestion,
+  onCopySuggestion,
   onDismissSuggestion,
 }: {
   entry: SendComposerEntry;
@@ -308,6 +325,7 @@ export function ThreadSendComposer({
   onSuggest: () => void;
   onCancelSuggest: () => void;
   onInsertSuggestion: () => void;
+  onCopySuggestion: () => void;
   onDismissSuggestion: () => void;
 }) {
   const enabled = useAppStore(
@@ -342,6 +360,7 @@ export function ThreadSendComposer({
       onSuggest={onSuggest}
       onCancelSuggest={onCancelSuggest}
       onInsertSuggestion={onInsertSuggestion}
+      onCopySuggestion={onCopySuggestion}
       onDismissSuggestion={onDismissSuggestion}
     />
   );

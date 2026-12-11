@@ -93,6 +93,7 @@ export const en = {
         paused: "All sending is paused. An administrator can resume it in Settings > WeChat.",
       },
       auditFailed: "Sent, but the audit record could not be written.",
+      manualCopyHint: "Generate or edit a draft, copy it, and send it in WeChat.",
       reason: {
         paused: "Sending is paused workstation-wide.",
         disabled: "Manual sending is disabled.",
@@ -120,6 +121,9 @@ export const en = {
       suggestInsert: "Insert",
       suggestRegenerate: "Regenerate",
       suggestDismiss: "Dismiss",
+      suggestCopy: "Copy",
+      suggestCopied: "Draft copied. Paste it into WeChat and send.",
+      suggestCopyFailed: "Could not copy the draft.",
       suggestModel: "{{provider}}/{{model}}",
       suggestEmpty: "The model returned an empty draft.",
       suggestError: "The reply suggestion failed. Try again.",

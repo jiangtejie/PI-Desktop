@@ -12,12 +12,20 @@
 Operators can ask the PI agent for a reply draft on the open conversation.
 The agent reads the conversation (and limited customer/issue context) through
 the four low-risk, read-only WeChat tools, then returns one draft. The
-operator reviews, edits, and sends it through the existing guarded send path.
-Nothing is sent automatically.
+operator reviews and edits it, then either uses the existing guarded send path
+or copies the draft into WeChat and sends it there. Nothing is sent
+automatically.
 
 The feature is deliberately a **draft suggestion**, not Phase C auto-reply:
-the human remains the sender and every send keeps its existing operator,
-limit, pause, breaker, watermark, and audit gates.
+the human remains the sender. A guarded send keeps its existing operator,
+limit, pause, breaker, watermark, and audit gates; a copied draft sent in
+WeChat is outside those gates.
+
+> **Implementation note (2026-12-11).** The guarded send cannot drive
+> WeChat 4.x because the client ignores synthetic input (product spec §5).
+> The draft, suggestion, Insert, and Copy actions therefore stay available
+> while the guarded send is off or paused; only Send is disabled. The rest of
+> this design is unchanged.
 
 ## 2. Goals
 
@@ -251,15 +259,17 @@ budget still returns the draft.
 
 Renderer:
 
-- A "Suggest reply" button (sparkles) in the guarded send row, unreachable
-  while sending is off or paused (the disabled row is unchanged), disabled
-  while a send is in flight, and toggling to Cancel during a run.
+- A "Suggest reply" button (sparkles) in the guarded send row, available while
+  sending is off or paused so the operator can draft and copy for a manual
+  send in WeChat, disabled while a send is in flight, and toggling to Cancel
+  during a run.
 - Per-conversation state in the send composer store: `suggestBusy`,
   `suggestError`, `suggestion` (`{ draft, providerId, modelId, toolCalls }`).
 - During a run: a `role="status"` suggesting line and Cancel. On completion:
-  a preview card above the input with the draft, model label, Insert,
+  a preview card above the input with the draft, model label, Insert, Copy,
   Regenerate, Dismiss. Insert replaces the draft (the operator explicitly
-  chose it) and focuses the textarea; it never sends. A blank settled draft
+  chose it) and focuses the textarea; Copy writes the draft to the clipboard
+  for pasting into WeChat; neither action sends. A blank settled draft
   renders a defensive empty line.
 - Switching conversations or closing the workbench does not cancel the run
   by itself; the settled suggestion stays with its own conversation and a
@@ -338,11 +348,11 @@ Renderer:
   fallback; draft cleanup (fences, quotes, caps); hidden events keep
   persistence but skip the fan-out (wiring contract test); no content in
   diagnostics.
-- Renderer: store per-conversation suggestion state; the off/paused row hides
-  the suggest controls and a busy run toggles to Cancel; preview
-  Insert/Regenerate/Dismiss with Insert never sending; the settled-suggestion
-  toast (a cancelled run stays quiet); the session-create IPC guard rejects a
-  renderer `kind`; i18n parity across the nine catalogs.
+- Renderer: store per-conversation suggestion state; the off/paused row keeps
+  the suggest and copy controls and a busy run toggles to Cancel; preview
+  Insert/Copy/Regenerate/Dismiss with neither Insert nor Copy sending; the
+  settled-suggestion toast (a cancelled run stays quiet); the session-create
+  IPC guard rejects a renderer `kind`; i18n parity across the nine catalogs.
 - Manual: the real-account read-only suggestion acceptance has not run yet;
   it remains required before release. The existing real-account send
   acceptance is a separate gate.

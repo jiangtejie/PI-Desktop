@@ -129,7 +129,7 @@ export type ConversationThreadProps = {
   /**
    * The guarded send row's per-conversation state and callbacks. Absent while
    * sending is not wired (tests, SSR frames) and hides the row entirely. The
-   * entry carries the suggestion fields; the four suggestion callbacks are
+   * entry carries the suggestion fields; the suggestion callbacks are
    * forwarded unchanged to the composer, which owns the preview's actions.
    */
   sendComposer?: {
@@ -139,6 +139,7 @@ export type ConversationThreadProps = {
     onSuggest: () => void;
     onCancelSuggest: () => void;
     onInsertSuggestion: () => void;
+    onCopySuggestion: () => void;
     onDismissSuggestion: () => void;
   };
   /**
@@ -494,6 +495,7 @@ export function ConversationThread({
           onSuggest={sendComposer.onSuggest}
           onCancelSuggest={sendComposer.onCancelSuggest}
           onInsertSuggestion={sendComposer.onInsertSuggestion}
+          onCopySuggestion={sendComposer.onCopySuggestion}
           onDismissSuggestion={sendComposer.onDismissSuggestion}
         />
       )}

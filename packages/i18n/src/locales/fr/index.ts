@@ -95,6 +95,7 @@ export const fr = {
         paused: "Tous les envois sont en pause. Un administrateur peut les reprendre dans Paramètres > WeChat.",
       },
       auditFailed: "Envoyé, mais l'entrée d'audit n'a pas pu être écrite.",
+      manualCopyHint: "Vous pouvez créer ou modifier un brouillon, le copier et l'envoyer dans WeChat.",
       reason: {
         paused: "L'envoi est en pause sur tout le poste de travail.",
         disabled: "L'envoi manuel est désactivé.",
@@ -122,6 +123,9 @@ export const fr = {
       suggestInsert: "Insérer",
       suggestRegenerate: "Régénérer",
       suggestDismiss: "Ignorer",
+      suggestCopy: "Copier",
+      suggestCopied: "Brouillon copié. Collez-le dans WeChat et envoyez-le.",
+      suggestCopyFailed: "Impossible de copier le brouillon.",
       suggestModel: "{{provider}}/{{model}}",
       suggestEmpty: "Le modèle a renvoyé un brouillon vide.",
       suggestError: "La suggestion de réponse a échoué. Réessayez.",

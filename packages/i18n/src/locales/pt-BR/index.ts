@@ -95,6 +95,7 @@ export const ptBR = {
         paused: "Todos os envios estão pausados. Um administrador pode retomá-los em Configurações > WeChat.",
       },
       auditFailed: "Enviado, mas o registro de auditoria não pôde ser gravado.",
+      manualCopyHint: "Você pode criar ou editar um rascunho, copiá-lo e enviá-lo no WeChat.",
       reason: {
         paused: "O envio está pausado em toda a estação de trabalho.",
         disabled: "O envio manual está desativado.",
@@ -122,6 +123,9 @@ export const ptBR = {
       suggestInsert: "Inserir",
       suggestRegenerate: "Gerar novamente",
       suggestDismiss: "Dispensar",
+      suggestCopy: "Copiar",
+      suggestCopied: "Rascunho copiado. Cole no WeChat e envie.",
+      suggestCopyFailed: "Não foi possível copiar o rascunho.",
       suggestModel: "{{provider}}/{{model}}",
       suggestEmpty: "O modelo retornou um rascunho vazio.",
       suggestError: "A sugestão de resposta falhou. Tente novamente.",

@@ -95,6 +95,7 @@ export const de = {
         paused: "Alle Sendungen sind pausiert. Ein Administrator kann sie unter Einstellungen > WeChat fortsetzen.",
       },
       auditFailed: "Gesendet, aber der Audit-Eintrag konnte nicht geschrieben werden.",
+      manualCopyHint: "Du kannst einen Entwurf erstellen oder bearbeiten, ihn kopieren und in WeChat senden.",
       reason: {
         paused: "Das Senden ist arbeitsplatzweit pausiert.",
         disabled: "Manuelles Senden ist deaktiviert.",
@@ -122,6 +123,9 @@ export const de = {
       suggestInsert: "Einfügen",
       suggestRegenerate: "Neu erstellen",
       suggestDismiss: "Verwerfen",
+      suggestCopy: "Kopieren",
+      suggestCopied: "Entwurf kopiert. In WeChat einfügen und senden.",
+      suggestCopyFailed: "Der Entwurf konnte nicht kopiert werden.",
       suggestModel: "{{provider}}/{{model}}",
       suggestEmpty: "Das Modell hat einen leeren Entwurf zurückgegeben.",
       suggestError: "Der Antwortvorschlag ist fehlgeschlagen. Bitte erneut versuchen.",

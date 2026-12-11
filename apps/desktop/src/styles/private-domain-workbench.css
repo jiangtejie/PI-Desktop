@@ -1943,8 +1943,14 @@
   background: var(--ds-bg-secondary);
 }
 
-.wechat-send-composer.is-disabled {
-  align-items: center;
+/* Sending off or paused only disables the Send action: the draft, suggestion,
+   and copy path stay available so the operator can send in WeChat directly. */
+.wechat-send-composer-notice {
+  display: flex;
+  flex-basis: 100%;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
   color: var(--ds-text-secondary);
   font-size: var(--text-sm);
 }

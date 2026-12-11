@@ -95,6 +95,7 @@ export const tr = {
         paused: "Tüm gönderimler duraklatıldı. Bir yönetici Ayarlar > WeChat bölümünden devam ettirebilir.",
       },
       auditFailed: "Gönderildi, ancak denetim kaydı yazılamadı.",
+      manualCopyHint: "Bir taslak oluşturup düzenleyebilir, kopyalayıp WeChat'te gönderebilirsiniz.",
       reason: {
         paused: "Gönderim tüm iş istasyonunda duraklatıldı.",
         disabled: "Manuel gönderim devre dışı.",
@@ -122,6 +123,9 @@ export const tr = {
       suggestInsert: "Ekle",
       suggestRegenerate: "Yeniden oluştur",
       suggestDismiss: "Yoksay",
+      suggestCopy: "Kopyala",
+      suggestCopied: "Taslak kopyalandı. WeChat'e yapıştırıp gönderin.",
+      suggestCopyFailed: "Taslak kopyalanamadı.",
       suggestModel: "{{provider}}/{{model}}",
       suggestEmpty: "Model boş bir taslak döndürdü.",
       suggestError: "Yanıt önerisi başarısız oldu. Tekrar deneyin.",

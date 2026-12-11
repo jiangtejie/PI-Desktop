@@ -95,6 +95,7 @@ export const zhTW = {
         paused: "所有傳送已暫停，管理員可在「設定 > 微信」中恢復。",
       },
       auditFailed: "已傳送，但審計記錄寫入失敗。",
+      manualCopyHint: "可產生或編輯草稿，複製後到微信中傳送。",
       reason: {
         paused: "全站傳送已暫停。",
         disabled: "手動傳送未啟用。",
@@ -122,6 +123,9 @@ export const zhTW = {
       suggestInsert: "插入",
       suggestRegenerate: "重新生成",
       suggestDismiss: "忽略",
+      suggestCopy: "複製",
+      suggestCopied: "草稿已複製，貼到微信中傳送即可。",
+      suggestCopyFailed: "無法複製草稿。",
       suggestModel: "{{provider}}/{{model}}",
       suggestEmpty: "模型回傳的草稿為空。",
       suggestError: "建議回覆失敗，請重試。",

@@ -95,6 +95,7 @@ export const zhCN = {
         paused: "所有发送已暂停，管理员可在“设置 > 微信”中恢复。",
       },
       auditFailed: "已发送，但审计记录写入失败。",
+      manualCopyHint: "可生成或编辑草稿，复制后到微信中发送。",
       reason: {
         paused: "全站发送已暂停。",
         disabled: "手动发送未启用。",
@@ -122,6 +123,9 @@ export const zhCN = {
       suggestInsert: "插入",
       suggestRegenerate: "重新生成",
       suggestDismiss: "忽略",
+      suggestCopy: "复制",
+      suggestCopied: "草稿已复制，粘贴到微信中发送即可。",
+      suggestCopyFailed: "无法复制草稿。",
       suggestModel: "{{provider}}/{{model}}",
       suggestEmpty: "模型返回了空白建议。",
       suggestError: "建议回复失败，请重试。",

@@ -257,6 +257,7 @@ export type ConversationsWorkbenchViewProps = {
     onSuggest: () => void;
     onCancelSuggest: () => void;
     onInsertSuggestion: () => void;
+    onCopySuggestion: () => void;
     onDismissSuggestion: () => void;
   };
   /** Bumped after a send for the open conversation settles. */
@@ -633,6 +634,24 @@ export function ConversationsWorkbench({
     if (state.activeSessionId === null) return;
     sendStore.insertSuggestion(state.activeSessionId);
   };
+  // Copy is the manual path when the guarded send is off or cannot drive
+  // WeChat: the operator pastes the draft into WeChat and sends it there.
+  const handleCopySuggestion = () => {
+    if (state.activeSessionId === null) return;
+    const draft =
+      sendStore.get(state.activeSessionId).suggestion?.draft.trim() ?? "";
+    if (draft.length === 0) return;
+    void navigator.clipboard.writeText(draft).then(
+      () =>
+        showToast(t("privateDomain.send.suggestCopied"), {
+          variant: "success",
+        }),
+      () =>
+        showToast(t("privateDomain.send.suggestCopyFailed"), {
+          variant: "error",
+        }),
+    );
+  };
   const handleDismissSuggestion = () => {
     if (state.activeSessionId === null) return;
     sendStore.dismissSuggestion(state.activeSessionId);
@@ -671,6 +690,7 @@ export function ConversationsWorkbench({
               onSuggest: handleSuggest,
               onCancelSuggest: handleCancelSuggest,
               onInsertSuggestion: handleInsertSuggestion,
+              onCopySuggestion: handleCopySuggestion,
               onDismissSuggestion: handleDismissSuggestion,
             }
       }

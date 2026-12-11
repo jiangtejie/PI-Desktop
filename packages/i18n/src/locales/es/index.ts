@@ -95,6 +95,7 @@ export const es = {
         paused: "Todos los envíos están en pausa. Un administrador puede reanudarlos en Ajustes > WeChat.",
       },
       auditFailed: "Enviado, pero no se pudo escribir el registro de auditoría.",
+      manualCopyHint: "Puedes crear o editar un borrador, copiarlo y enviarlo en WeChat.",
       reason: {
         paused: "El envío está en pausa en toda la estación de trabajo.",
         disabled: "El envío manual está desactivado.",
@@ -122,6 +123,9 @@ export const es = {
       suggestInsert: "Insertar",
       suggestRegenerate: "Regenerar",
       suggestDismiss: "Descartar",
+      suggestCopy: "Copiar",
+      suggestCopied: "Borrador copiado. Pégalo en WeChat y envíalo.",
+      suggestCopyFailed: "No se pudo copiar el borrador.",
       suggestModel: "{{provider}}/{{model}}",
       suggestEmpty: "El modelo devolvió un borrador vacío.",
       suggestError: "La sugerencia de respuesta falló. Inténtalo de nuevo.",

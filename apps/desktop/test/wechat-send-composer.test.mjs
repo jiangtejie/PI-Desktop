@@ -66,14 +66,21 @@ test("the send composer disables empty input and shows the verdict", async () =>
   });
 });
 
-test("the composer states why sending is unavailable", async () => {
+test("the composer states why sending is unavailable but keeps drafting", async () => {
   await withComposer(({ render }) => {
     const off = render({ text: "", status: null, disabledReason: "off" });
     assert.match(off, /Manual sending is off/);
-    assert.doesNotMatch(off, /<textarea/, "nothing is typeable while sending is off");
+    assert.match(off, /Generate or edit a draft, copy it, and send it in WeChat/);
+    assert.match(off, /<textarea/, "the operator can still edit a draft");
+    assert.match(
+      off,
+      /<button[^>]*disabled=""[^>]*>Send<\/button>/,
+      "only the Send action is disabled",
+    );
 
     const paused = render({ text: "", status: null, disabledReason: "paused" });
     assert.match(paused, /All sending is paused/);
+    assert.match(paused, /<textarea/, "pausing sending does not remove drafting");
   });
 });
 
@@ -101,11 +108,12 @@ test("a missing audit row stays visible next to a verified verdict", async () =>
   });
 });
 
-/** The four suggestion actions every wired frame receives. */
+/** The suggestion actions every wired frame receives. */
 const SUGGEST_ACTIONS = {
   onSuggest: () => undefined,
   onCancelSuggest: () => undefined,
   onInsertSuggestion: () => undefined,
+  onCopySuggestion: () => undefined,
   onDismissSuggestion: () => undefined,
 };
 
@@ -126,6 +134,7 @@ test("a suggestion renders as a preview and never fills the draft by itself", as
     assert.match(html, /<p class="wechat-send-suggest-draft">AI draft<\/p>/);
     assert.match(html, /p\/m/, "the model label names provider/model");
     assert.match(html, />Insert<\/button>/);
+    assert.match(html, />Copy<\/button>/);
     assert.match(html, />Regenerate<\/button>/);
     assert.match(html, />Dismiss<\/button>/);
     assert.match(
@@ -155,6 +164,11 @@ test("an empty suggestion draft shows its own copy instead of a blank card", asy
       html,
       /<button[^>]*disabled=""[^>]*>Insert<\/button>/,
       "Insert has no draft to place",
+    );
+    assert.match(
+      html,
+      /<button[^>]*disabled=""[^>]*>Copy<\/button>/,
+      "Copy has no draft to copy",
     );
   });
 });
@@ -255,7 +269,7 @@ test("a send in flight holds the Suggest actions but not Dismiss", async () => {
   });
 });
 
-test("the off/paused row keeps its notice and hides every suggest control", async () => {
+test("the off/paused row keeps the draft, suggestion, and copy path", async () => {
   await withComposer(({ render }) => {
     const off = render({
       text: "",
@@ -270,8 +284,15 @@ test("the off/paused row keeps its notice and hides every suggest control", asyn
       ...SUGGEST_ACTIONS,
     });
     assert.match(off, /Manual sending is off/);
-    assert.doesNotMatch(off, /Suggest reply/, "no Suggest control while sending is off");
-    assert.doesNotMatch(off, /AI draft/, "the preview does not paint outside the form");
+    assert.match(off, /Suggest reply/, "the draft request stays available");
+    assert.match(off, /AI draft/, "the preview stays inside the composer");
+    assert.match(off, />Copy<\/button>/, "the manual copy path is offered");
+    assert.match(
+      off,
+      /<button[^>]*disabled=""[^>]*>Send<\/button>/,
+      "Send is the only disabled action",
+    );
+    assert.match(off, /<textarea/, "the operator can edit the inserted draft");
   });
 });
 
@@ -292,6 +313,7 @@ test("Insert hands the preview to its callback and focuses the input, never send
     /const handleInsertSuggestion = \(\) => \{\s*onInsertSuggestion\?\.\(\);\s*textareaRef\.current\?\.focus\(\);\s*\};/,
   );
   assert.match(source, /onClick=\{handleInsertSuggestion\}/);
+  assert.match(source, /onClick=\{onCopySuggestion\}/, "Copy is wired to its callback");
   assert.match(source, /<Textarea\s+ref=\{textareaRef\}/);
   const handler =
     source.match(/const handleInsertSuggestion = \(\) => \{[\s\S]*?\n  \};/)?.[0] ?? "";
