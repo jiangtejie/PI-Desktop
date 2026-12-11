@@ -232,11 +232,13 @@ the sender.
 - **Hidden, bounded session.** Each request creates one hidden
   `reply_suggest` host session that never appears in any user-facing list or
   search, does not count toward the onboarding session count, and is
-  reachable only by Main. Bounds: 60 s wall clock, at most 4
-  executed tool calls, 1200 output tokens, and a 2000-character final draft.
-  The session is deleted after the run; a startup sweep removes crash
-  leftovers older than 24 h. Hidden events persist to the transcript but are
-  not fanned out to the renderer or the LAN.
+  reachable only by Main. (A plugin session scope of All can still read any
+  session by id, hidden ones included — a deliberate exception.) Bounds:
+  60 s wall clock, at most 4 policy-passing tool calls, 1200 output tokens,
+  and a 2000-character final draft. The session is deleted after the run; a
+  startup sweep removes crash leftovers older than 24 h. Hidden events
+  persist to the transcript but are not fanned out to the renderer or the
+  LAN.
 - **Preview, never send.** A preview card offers Insert / Regenerate /
   Dismiss; Insert fills the draft and focuses the composer. Nothing is sent
   automatically — every send still goes through the §5 guards, which remain
@@ -272,14 +274,21 @@ locales are complete.
 
 `wechat.operators.list/create/update/secret`, `wechat.shift.start/end/current`,
 `wechat.audit.append/list`. `secret` is Main-only and returns the hash/salt;
-`list` never does. Auto-reply RPC and policy storage are **[Planned]**.
+`list` never does. The session surface gains the Main-only hidden-row
+contract: `session.create` accepts `kind: "normal" | "reply_suggest"` (the
+renderer create IPC rejects any `kind`), and
+`session.reapStale({ kind: "reply_suggest", beforeMs })` deletes old hidden
+transcripts and returns `{ deleted }`. Auto-reply RPC and policy storage are
+**[Planned]**.
 
 ### 6.3 Renderer IPC [Shipped]
 
 Sender-asserted channels: `operators.list/verify/touch/lock/create/update/
-adminUnlock` and `audit.list`. Each channel forwards one fixed method literal
-(no generic host passthrough); admin channels re-check the role in Main; an
-operator audit read is forced to the session operator.
+adminUnlock`, `audit.list`, and the reply-suggest pair
+`wechatSuggestReply` / `wechatSuggestReplyCancel` (§5.4). Each channel
+forwards one fixed method literal (no generic host passthrough); admin
+channels re-check the role in Main; an operator audit read is forced to the
+session operator.
 
 ## 7. Information architecture [Shipped]
 

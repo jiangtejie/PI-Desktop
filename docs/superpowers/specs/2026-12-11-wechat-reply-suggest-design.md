@@ -151,11 +151,14 @@ Implementation rules:
   "tool not found" error.
 - An allowlisted name that the mode also forbids stays forbidden (intersection,
   not override).
-- `maxToolCalls` counts executed tool calls per prompt (reset at each
-  prompt). Budget exhaustion is a tool result, not a turn failure: the model
-  answers with what it has and the manager still returns the draft. The
-  manager keeps a `WECHAT_SUGGEST_LIMIT` mapping for a turn that fails with
-  `TOOL_BUDGET_EXCEEDED`, but that path is not expected in normal runs.
+- `maxToolCalls` counts policy-passing tool calls per prompt (reset at each
+  prompt): every non-transition call that passes the allowlist and mode checks
+  spends budget, including one a later extension hook blocks; a call the
+  policy denies never spends it. Budget exhaustion is a tool result, not a
+  turn failure: the model answers with what it has and the manager still
+  returns the draft. The manager keeps a `WECHAT_SUGGEST_LIMIT` mapping for a
+  turn that fails with `TOOL_BUDGET_EXCEEDED`, but that path is not expected
+  in normal runs.
 - The prompt's system override uses the existing `AgentRuntimeOptions.
   systemPrompt`. Trusted prompt params `toolAllowlist`, `maxToolCalls`,
   `maxOutputTokens`, and `systemPrompt` are accepted only from Main's sidecar
@@ -212,8 +215,10 @@ Channels (main-window sender + on-shift operator; no admin requirement):
   `{ draft, providerId, modelId, toolCalls }`
 - `wechatSuggestReplyCancel({ sessionId })` → `{ ok: true }`
 
-The renderer title is bounded (1–200 chars) and display-only; a blank or
-absent title omits the field and the manager probes the transcript instead.
+The renderer title is bounded (1–200 chars) and display-only; the renderer
+omits a blank or oversized title, and the channel rejects a title that is
+present but malformed (empty after trim, or over 200 characters). An absent
+title makes the manager probe the transcript instead.
 Params objects are allowlisted, so a forged `operatorId` or an unknown key is
 rejected with `INVALID_PARAMS`.
 
@@ -283,7 +288,7 @@ Renderer:
 
 | Case | Behavior |
 |---|---|
-| No provider/model | Disabled button + settings hint; IPC returns `WECHAT_SUGGEST_UNAVAILABLE` |
+| No provider/model | The button stays enabled; a click returns `WECHAT_SUGGEST_UNAVAILABLE` and the send row shows the localized reason (no settings hint) |
 | Not connected / sidecar restart | `WECHAT_NOT_CONNECTED` / `WECHAT_RESTARTING`, no hidden session |
 | 60 s deadline | Abort the turn, `WECHAT_SUGGEST_TIMEOUT`, delete the hidden session |
 | Tool-call budget | Block further calls; the model answers with what it has and the draft is still returned (`WECHAT_SUGGEST_LIMIT` only for a failed turn) |
@@ -295,20 +300,26 @@ Renderer:
 
 ## 9. Testing
 
-- Host-core: v38→v39 migration (backup, idempotence, downgrade fixtures), list/
-  search/count filtering, `session.get` for hidden ids, renderer create cannot
-  set kind.
-- Runtime: declaration filter (no shell/files/plugins/Task/ToolSearch/media),
-  session denial for a refused call (an undeclared name surfaces pi's own
-  "tool not found"), allowlisted names still subject to mode denial,
-  `maxToolCalls` budget, `maxOutputTokens` clamp, system prompt override,
-  tool-result budget error.
+- Host-core: v38→v39 migration DDL and CHECK (unit test), the real
+  `Database::open` dispatch with a readable pre-migration backup, list/search/
+  count filtering (the onboarding count excludes hidden rows), `session.get`
+  for hidden ids, `session.create` kind validation, and `session.reapStale`
+  validation.
+- Runtime: declaration filter (no shell/files/plugins/Task/ToolSearch/media;
+  an allowlisted plugin tool is declared directly), session denial for a
+  refused call, the per-prompt budget block and reset, the output cap, the
+  Main-only param mapping with boundary validation, and the cache rebuild on
+  a policy change. The allowlist ∩ contract-mode intersection is not covered.
 - Sidecar/Main: trusted params only from Main; hidden session create/prompt/
   event collection/timeout/abort/delete; one global in-flight; provider
-  resolution fallback; draft cleanup (fences, quotes, caps); no content in
-  logs.
-- Renderer: store per-conversation suggestion state; button disabled reasons;
-  preview Insert/Regenerate/Dismiss; late result notice; i18n parity.
+  resolution fallback; draft cleanup (fences, quotes, caps); hidden events
+  keep persistence but skip the fan-out (wiring contract test); no content in
+  diagnostics.
+- Renderer: store per-conversation suggestion state; the off/paused row hides
+  the suggest controls and a busy run toggles to Cancel; preview
+  Insert/Regenerate/Dismiss with Insert never sending; the settled-suggestion
+  toast (a cancelled run stays quiet); the session-create IPC guard rejects a
+  renderer `kind`; i18n parity across the nine catalogs.
 - Manual: the real-account read-only suggestion acceptance has not run yet;
   it remains required before release. The existing real-account send
   acceptance is a separate gate.
@@ -323,10 +334,11 @@ Renderer:
 | B4 | IPC channels + send-row button/preview + per-session state + 9 locales | View/store tests; background notice; insert never sends |
 | B5 | Spec 06 + this design status; manual real-account read-only acceptance | Spec matches behavior; the real-account read-only acceptance has not run yet and remains open |
 
-Status (2026-12-11): B1–B5 are implemented and shipped (B4 landed as Task
-10a/10b). All acceptance evidence recorded for B1–B4 is synthetic — host
-migration/filter, runtime policy, manager/IPC, view, and locale tests. The
-manual real-account read-only run in B5 has not been performed.
+Status (2026-12-11): B1–B4 are implemented and shipped (B4 landed as Task
+10a/10b). B5's documentation sync is complete; its manual real-account
+read-only acceptance has not run and remains open. All acceptance evidence
+recorded for B1–B4 is synthetic — host migration/filter, runtime policy,
+manager/IPC, view, and locale tests.
 
 ## 11. Decisions
 
