@@ -1946,7 +1946,7 @@
 .wechat-send-composer.is-disabled {
   align-items: center;
   color: var(--ds-text-secondary);
-  font-size: 12px;
+  font-size: var(--text-sm);
 }
 
 .wechat-send-composer-input {
@@ -1958,14 +1958,14 @@
 .wechat-send-composer-count {
   flex: none;
   color: var(--ds-text-secondary);
-  font-size: 11px;
+  font-size: var(--text-xs);
 }
 
 .wechat-send-composer-status {
   flex-basis: 100%;
   margin: 0;
   color: var(--ds-text-secondary);
-  font-size: 12px;
+  font-size: var(--text-sm);
 }
 
 .wechat-send-composer-status.is-verified {
@@ -1983,7 +1983,7 @@
   flex-basis: 100%;
   margin: 0;
   color: var(--ds-error);
-  font-size: 12px;
+  font-size: var(--text-sm);
 }
 
 /*
