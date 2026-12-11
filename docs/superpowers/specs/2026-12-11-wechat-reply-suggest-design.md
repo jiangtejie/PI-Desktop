@@ -109,16 +109,26 @@ Host core tool policy → Main wechat-tools → WeChat data service (read-only)
   by id.
 - Cleanup runs on every exit path: abort the turn when needed,
   `agent.disposeSession` (dispose the runtime), `session.delete` (delete the
-  transcript), then drop the queued persistence-outbox appends for the id —
-  the same contract as a renderer session delete, so a late flush cannot
-  recreate a visible "Recovered session" from hidden rows. A crash can leave
-  a hidden row, so Main sweeps it at startup through a Main-only host RPC
+  row and its transcript files), then drop the queued persistence-outbox
+  appends for the id — the same contract as a renderer session delete. Two
+  windows are not closed in v1: a crash between the row delete and the
+  transcript-file removal leaves an orphan transcript that the boot
+  `restore_orphaned_session` pass reinserts as a visible `normal` row
+  (titled from the first user message), and an outbox append already in
+  flight when the drop runs can land afterwards and recreate the row as a
+  visible `normal` "Recovered session" with hidden content. Tombstone /
+  atomic-delete hardening is a deferred gap (§12). A crash can also leave a
+  hidden row, so Main sweeps it at startup through a Main-only host RPC
   `session.reapStale({ kind: "reply_suggest", beforeMs })` for transcripts
   older than 24 h; the boot loop retries a failed sweep once per second for
   ~5 minutes and otherwise defers to the next launch.
-- Hidden sessions remain in token-usage accounting (real model spend) but
-  stay out of user-visible lists, search, and collaboration surfaces, apart
-  from the deliberate exceptions above.
+- Hidden sessions stay out of user-visible lists, search, and collaboration
+  surfaces, apart from the deliberate exceptions above. v1 does not record
+  the hidden run's provider spend in host token-usage accounting: Main
+  prompts the sidecar directly (no `session.beginTurn`), the turn id on
+  hidden envelopes is the sidecar's local one, and `session.recordUsage`
+  drops usage for a turn with no host row, so the spend is invisible in
+  usage rollups. Recording it is a deferred gap (§12).
 
 ### 5.2 Runtime tool policy (B2)
 
@@ -156,9 +166,10 @@ Implementation rules:
   spends budget, including one a later extension hook blocks; a call the
   policy denies never spends it. Budget exhaustion is a tool result, not a
   turn failure: the model answers with what it has and the manager still
-  returns the draft. The manager keeps a `WECHAT_SUGGEST_LIMIT` mapping for a
-  turn that fails with `TOOL_BUDGET_EXCEEDED`, but that path is not expected
-  in normal runs.
+  returns the draft. The runtime never fails a turn on the budget, so the
+  `WECHAT_SUGGEST_LIMIT` code and its localized copy are reserved: no code
+  path in v1 emits that error, and the manager does not map
+  `TOOL_BUDGET_EXCEEDED` to it.
 - The prompt's system override uses the existing `AgentRuntimeOptions.
   systemPrompt`. Trusted prompt params `toolAllowlist`, `maxToolCalls`,
   `maxOutputTokens`, and `systemPrompt` are accepted only from Main's sidecar
@@ -188,11 +199,17 @@ New `apps/desktop/electron/main/runtime/wechat-reply-suggest/`.
   `agent.prompt` with the trusted params (plus the resolved provider and the
   effective command shell the launch contract requires), observe
   `agent.event` for the hidden session, and resolve on the final assistant
-  message or a typed error. Wall-clock deadline 60 s; abort on cancel, a new
-  request from any conversation, disconnect/account replacement, or app
-  quit. Hidden-session envelopes are classified by the sidecar observer:
-  transcript persistence still runs, but the renderer emit, the LAN publish,
-  and the Agent Host ingest are skipped.
+  message or a typed error. Wall-clock deadline 60 s, covering setup and the
+  turn alike; abort on cancel, a new request from any conversation,
+  disconnect/account replacement, or app quit. The request is registered
+  before its first I/O, so Cancel and the deadline settle a request still in
+  setup (`WECHAT_SUGGEST_CANCELLED` / `WECHAT_SUGGEST_TIMEOUT`); a hidden
+  session it managed to create is deleted as an orphan, and a deadline that
+  fires after a newer request superseded the run reports
+  `WECHAT_SUGGEST_CANCELLED` rather than `WECHAT_SUGGEST_TIMEOUT`. Hidden-
+  session envelopes are classified by the sidecar observer: transcript
+  persistence still runs, but the renderer emit, the LAN publish, and the
+  Agent Host ingest are skipped.
 - Result: take the last assistant text, strip code fences and surrounding
   quotes, trim; empty → `WECHAT_SUGGEST_EMPTY`; more than 2000 characters →
   `WECHAT_SUGGEST_TOO_LONG`. Return `{ draft, providerId, modelId, toolCalls }`.
@@ -227,9 +244,10 @@ Error codes (renderer-mapped, literal i18n keys):
 `WECHAT_SUGGEST_UNAVAILABLE`, `WECHAT_SUGGEST_CANCELLED`,
 `WECHAT_SUGGEST_TIMEOUT`, `WECHAT_SUGGEST_LIMIT`, `WECHAT_SUGGEST_EMPTY`,
 `WECHAT_SUGGEST_TOO_LONG`, `WECHAT_SUGGEST_FAILED`, plus existing
-`WECHAT_NOT_CONNECTED` and `WECHAT_RESTARTING`. `WECHAT_SUGGEST_LIMIT` is
-kept for a turn that fails on the budget; a normally exhausted budget still
-returns a draft.
+`WECHAT_NOT_CONNECTED` and `WECHAT_RESTARTING`. `WECHAT_SUGGEST_LIMIT` and
+its localized copy are reserved and unreachable in v1: the runtime turns
+budget exhaustion into a tool result, never a turn failure, so an exhausted
+budget still returns the draft.
 
 Renderer:
 
@@ -279,9 +297,12 @@ Renderer:
 - Customer content is untrusted data. The draft is untrusted text; the
   operator reviews it and the send guards remain authoritative.
 - The hidden session's transcript contains customer messages; it is deleted
-  after the turn (dispose → delete → persistence-outbox drop). Crash leftovers
-  stay hidden from every user-facing list and are removed by the startup
-  sweep after 24 h.
+  after the turn (dispose → delete → persistence-outbox drop). A crash
+  leftover stays hidden from every user-facing list and is removed by the
+  startup sweep after 24 h — with two known exceptions (§5.1): an orphan
+  transcript reinserted by the boot restore and a row recreated by an
+  in-flight outbox append both come back as a visible `normal` "Recovered
+  session". Tombstone / atomic-delete hardening is a deferred gap.
 - No new permissions; no network beyond the configured model provider.
 
 ## 8. Failure modes
@@ -291,11 +312,11 @@ Renderer:
 | No provider/model | The button stays enabled; a click returns `WECHAT_SUGGEST_UNAVAILABLE` and the send row shows the localized reason (no settings hint) |
 | Not connected / sidecar restart | `WECHAT_NOT_CONNECTED` / `WECHAT_RESTARTING`, no hidden session |
 | 60 s deadline | Abort the turn, `WECHAT_SUGGEST_TIMEOUT`, delete the hidden session |
-| Tool-call budget | Block further calls; the model answers with what it has and the draft is still returned (`WECHAT_SUGGEST_LIMIT` only for a failed turn) |
+| Tool-call budget | Block further calls; the model answers with what it has and the draft is still returned (`WECHAT_SUGGEST_LIMIT` is reserved and unreachable in v1) |
 | Empty / overlong output | `WECHAT_SUGGEST_EMPTY` / `WECHAT_SUGGEST_TOO_LONG` |
 | Operator switches conversation | Run continues; result is stored per conversation; notice on return |
 | New request (any conversation) | Older run aborts with `WECHAT_SUGGEST_CANCELLED`; new run starts |
-| Cancel / disconnect / account replacement / quit | Abort the run and clean up |
+| Cancel / disconnect / account replacement / quit | Abort the run (setup included) and clean up; a request cancelled before its hidden session exists never creates one |
 | Sidecar crash | Existing sidecar recovery applies; the suggestion fails with a typed error |
 
 ## 9. Testing
@@ -311,9 +332,11 @@ Renderer:
   Main-only param mapping with boundary validation, and the cache rebuild on
   a policy change. The allowlist ∩ contract-mode intersection is not covered.
 - Sidecar/Main: trusted params only from Main; hidden session create/prompt/
-  event collection/timeout/abort/delete; one global in-flight; provider
-  resolution fallback; draft cleanup (fences, quotes, caps); hidden events
-  keep persistence but skip the fan-out (wiring contract test); no content in
+  event collection/timeout/abort/delete; cancel during setup (gated provider/
+  connection/create: CANCELLED, no prompt, an orphan row deleted) and the
+  60 s deadline covering setup; one global in-flight; provider resolution
+  fallback; draft cleanup (fences, quotes, caps); hidden events keep
+  persistence but skip the fan-out (wiring contract test); no content in
   diagnostics.
 - Renderer: store per-conversation suggestion state; the off/paused row hides
   the suggest controls and a busy run toggles to Cancel; preview
@@ -367,9 +390,16 @@ manager/IPC, view, and locale tests.
 - Event collection can race turn end/sidecar restart; the manager must
   resolve or fail exactly once.
 - Model cost is user-initiated but uncapped per day in v1; single-flight and
-  timeout bound a single run, not total spend.
+  timeout bound a single run, not total spend. The hidden run's spend is
+  also not recorded in host token-usage accounting (§5.1), so it is
+  invisible in usage rollups; recording it is a deferred gap.
 - A crash can leave a hidden transcript until the startup sweep (24 h)
-  removes it.
+  removes it. Two crash/race windows can instead surface hidden content as a
+  visible `normal` "Recovered session": a crash between the row delete and
+  the transcript-file removal leaves an orphan transcript that the boot
+  restore reinserts, and an in-flight persistence-outbox append after the
+  drop can recreate the row (§5.1). Tombstone / atomic-delete hardening is a
+  deferred gap.
 
 ## 13. Change log
 
@@ -380,3 +410,10 @@ manager/IPC, view, and locale tests.
   event suppression, outbox-drop cleanup with a retried startup sweep,
   abort on quit/disconnect/account replacement, content-free diagnostics);
   status set to Current. The real-account read-only acceptance has not run.
+- 2026-12-11: final review corrections. Cancel and the 60 s deadline now
+  cover the setup phase (§5.3); the record drops the false token-usage claim
+  — v1 does not record hidden-run spend in host accounting (§5.1, §12) —
+  marks `WECHAT_SUGGEST_LIMIT` reserved and unreachable (§5.2, §5.4, §8),
+  and scopes the crash-leftover claim: the boot restore or a late outbox
+  append can recreate a visible `normal` "Recovered session" (§5.1, §7,
+  §12); tombstone / atomic-delete hardening stays deferred.

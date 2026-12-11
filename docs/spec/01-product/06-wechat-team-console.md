@@ -232,13 +232,16 @@ the sender.
 - **Hidden, bounded session.** Each request creates one hidden
   `reply_suggest` host session that never appears in any user-facing list or
   search, does not count toward the onboarding session count, and is
-  reachable only by Main. (A plugin session scope of All can still read any
-  session by id, hidden ones included — a deliberate exception.) Bounds:
-  60 s wall clock, at most 4 policy-passing tool calls, 1200 output tokens,
-  and a 2000-character final draft. The session is deleted after the run; a
-  startup sweep removes crash leftovers older than 24 h. Hidden events
-  persist to the transcript but are not fanned out to the renderer or the
-  LAN.
+  reachable only by Main. (A plugin session scope of All lists and reads
+  sessions unfiltered, so it can list and read hidden sessions — a
+  deliberate exception.) Bounds: 60 s wall clock covering setup and the
+  turn, at most 4 policy-passing tool calls, 1200 output tokens, and a
+  2000-character final draft. Cancel and the deadline end a request still in
+  setup; it never creates a hidden session afterwards. The session is
+  deleted after the run; a startup sweep removes crash leftovers older than
+  24 h. Hidden-run model spend is not recorded in host token-usage
+  accounting, so usage rollups omit it. Hidden events persist to the
+  transcript but are not fanned out to the renderer or the LAN.
 - **Preview, never send.** A preview card offers Insert / Regenerate /
   Dismiss; Insert fills the draft and focuses the composer. Nothing is sent
   automatically — every send still goes through the §5 guards, which remain
@@ -250,8 +253,9 @@ the sender.
   provider/model; no separate setting.
 
 Typed failures render localized copy in the send row, and an exhausted tool
-budget blocks further calls but still returns the final draft. All nine
-locales are complete.
+budget blocks further calls but still returns the final draft; the
+`WECHAT_SUGGEST_LIMIT` code and its copy are reserved and unreachable in
+v1. All nine locales are complete.
 
 ## 6. Data model and contracts
 
@@ -376,6 +380,14 @@ These are accepted deferrals and must not be read as implemented:
 - The real-account read-only smart-reply acceptance has not run; the
   suggestion path is covered synthetically (manager, IPC, view, and locale
   tests). The existing real-account send acceptance remains a separate gate.
+- Hidden smart-reply runs are not recorded in host token-usage accounting
+  (no host turn; usage rows are dropped), so their provider spend is
+  invisible in usage rollups. Recording it is deferred.
+- A crash between the hidden-row delete and the transcript-file removal, or
+  a persistence-outbox append still in flight when the drop runs, can
+  restore hidden content as a visible `normal` "Recovered session": the boot
+  orphan restore and the append-time row recreation both insert the default
+  `normal` kind. Tombstone / atomic-delete hardening is deferred.
 - Export is still a placeholder; it must join the admin-gated settings
   surfaces when it ships.
 
