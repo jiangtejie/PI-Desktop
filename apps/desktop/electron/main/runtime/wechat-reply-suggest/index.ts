@@ -1,0 +1,442 @@
+/**
+ * Hidden reply-suggest session manager (B3).
+ *
+ * Drives at most one bounded, hidden agent session per suggestion: creates a
+ * hidden transcript through the host, prompts the sidecar with the Main-only
+ * tool policy, collects the final assistant text from `agent.event`
+ * envelopes, enforces the wall-clock deadline, and removes the hidden session
+ * on every exit path. Cleanup never replaces the run's outcome; a leftover
+ * transcript is swept by `reapStale` on the next startup.
+ *
+ * All I/O edges — host, sidecar, provider resolution, issue summaries,
+ * connection state, clock, timers — are injected, so the whole flow is unit
+ * testable. Task 7b wires the real sidecar observer, register, and startup
+ * sweep. Hidden sessions and their ids stay Main-only; no message content is
+ * logged here.
+ */
+import type { RuntimeProviderConfig } from "@pi-desktop/agent-runtime";
+import type { AgentEventEnvelope, CommandShellOption } from "@pi-desktop/shared";
+import {
+  buildReplySuggestPrompt,
+  WECHAT_REPLY_SUGGEST_TOOL_ALLOWLIST,
+  type ReplySuggestIssue,
+} from "./prompt";
+import { cleanReplyDraft } from "./result";
+
+/** A suggestion turn is bounded end to end; the deadline aborts it. */
+export const REPLY_SUGGEST_TIMEOUT_MS = 60_000;
+
+/** Crash-leftover hidden transcripts older than this are swept at startup. */
+export const REPLY_SUGGEST_STALE_AFTER_MS = 24 * 60 * 60 * 1000;
+
+/** The hidden turn may make at most this many tool calls (design §5.2). */
+const REPLY_SUGGEST_MAX_TOOL_CALLS = 4;
+
+/** The reply is short; the cap keeps a runaway generation cheap. */
+const REPLY_SUGGEST_MAX_OUTPUT_TOKENS = 1200;
+
+/** Hidden session title prefix; the row is never listed, so this is diagnostics only. */
+const HIDDEN_TITLE_PREFIX = "Reply suggestion · ";
+
+/** Host sessions bound titles at 80 code points (`MAX_SESSION_TITLE_CHARS`). */
+const HIDDEN_TITLE_MAX_CHARS = 80;
+
+/** Every typed failure a suggestion can resolve with (design §5.4). */
+export type ReplySuggestErrorCode =
+  | "WECHAT_SUGGEST_UNAVAILABLE"
+  | "WECHAT_SUGGEST_CANCELLED"
+  | "WECHAT_SUGGEST_TIMEOUT"
+  | "WECHAT_SUGGEST_LIMIT"
+  | "WECHAT_SUGGEST_EMPTY"
+  | "WECHAT_SUGGEST_TOO_LONG"
+  | "WECHAT_SUGGEST_FAILED"
+  | "WECHAT_NOT_CONNECTED"
+  | "WECHAT_RESTARTING";
+
+export type ReplySuggestError = {
+  errorCode: ReplySuggestErrorCode;
+  /** Stable English fallback; the renderer maps `errorCode` to i18n copy. */
+  message: string;
+};
+
+export type ReplySuggestResult = {
+  draft: string;
+  providerId: string;
+  modelId: string;
+  toolCalls: number;
+};
+
+/** The host RPC surface the manager needs; `HostProcess` satisfies it. */
+export type HostLike = {
+  call<T = unknown>(method: string, params?: unknown): Promise<T>;
+};
+
+/** The agent-sidecar RPC surface; `AgentSidecar` satisfies it. */
+export type SidecarLike = {
+  call<T = unknown>(method: string, params?: unknown): Promise<T>;
+};
+
+export type WechatReplySuggestManagerDeps = {
+  /** Live host handle; null while the backend is down or restarting. */
+  host: () => HostLike | null;
+  /** Live sidecar handle; null while the agent runtime is down or restarting. */
+  sidecar: () => SidecarLike | null;
+  /** Resolve the model binding; null when nothing is configured or bound. */
+  resolveProvider: () => Promise<RuntimeProviderConfig | null>;
+  /** The active command shell; the sidecar launch contract requires it. */
+  commandShell: () => CommandShellOption;
+  /** Open issue summaries for the target conversation, newest first. */
+  readIssues: (sessionId: string) => Promise<ReplySuggestIssue[]>;
+  /** Whether the WeChat service is connected for the acting account. */
+  ensureConnected: () => Promise<boolean>;
+  /** Clock for sweep arithmetic (injectable for tests). */
+  now: () => number;
+  setTimeout: (callback: () => void, delayMs: number) => ReturnType<typeof setTimeout>;
+  clearTimeout: (handle: ReturnType<typeof setTimeout>) => void;
+};
+
+export type WechatReplySuggestManager = {
+  suggest(input: {
+    sessionId: string;
+    operatorId: string;
+  }): Promise<ReplySuggestResult | ReplySuggestError>;
+  cancel(sessionId: string): void;
+  reapStale(): Promise<void>;
+  observe(envelope: AgentEventEnvelope): void;
+};
+
+/** Developer-facing fallbacks only; the renderer maps the codes to i18n. */
+const SUGGEST_ERROR_MESSAGES: Record<ReplySuggestErrorCode, string> = {
+  WECHAT_SUGGEST_UNAVAILABLE: "No reply-suggest model is configured",
+  WECHAT_SUGGEST_CANCELLED: "The reply suggestion was cancelled",
+  WECHAT_SUGGEST_TIMEOUT: "The reply suggestion timed out",
+  WECHAT_SUGGEST_LIMIT: "The reply suggestion reached its tool budget",
+  WECHAT_SUGGEST_EMPTY: "The model returned an empty reply",
+  WECHAT_SUGGEST_TOO_LONG: "The model reply was too long",
+  WECHAT_SUGGEST_FAILED: "The reply suggestion failed",
+  WECHAT_NOT_CONNECTED: "WeChat is not connected",
+  WECHAT_RESTARTING: "The agent backend is restarting",
+};
+
+type ReplySuggestOutcome = ReplySuggestResult | ReplySuggestError;
+
+/** One in-flight suggestion; the manager holds at most one at a time. */
+type ActiveRun = {
+  /** The WeChat conversation this run belongs to (the renderer-facing id). */
+  requestSessionId: string;
+  /** Hidden transcript id; Main-only. */
+  hiddenId: string;
+  providerId: string;
+  modelId: string;
+  latestAssistantText: string;
+  toolCalls: number;
+  timer: ReturnType<typeof setTimeout> | undefined;
+  /** Set synchronously on settlement; later terminal events are ignored. */
+  settled: boolean;
+  resolve: (outcome: ReplySuggestOutcome) => void;
+};
+
+function failure(
+  errorCode: ReplySuggestErrorCode,
+  message?: string,
+): ReplySuggestError {
+  return { errorCode, message: message ?? SUGGEST_ERROR_MESSAGES[errorCode] };
+}
+
+/**
+ * Assistant text carried by one `message_end` payload. Persisted rows carry a
+ * string; raw provider streams can deliver text blocks, so both shapes are
+ * accepted. A non-assistant message yields `null` and must not clear the
+ * text captured from an earlier assistant message.
+ */
+function assistantMessageText(message: unknown): string | null {
+  if (!message || typeof message !== "object") return null;
+  const candidate = message as { role?: unknown; content?: unknown };
+  if (candidate.role !== "assistant") return null;
+  const content = candidate.content;
+  if (typeof content === "string") return content;
+  if (!Array.isArray(content)) return "";
+  let text = "";
+  for (const block of content) {
+    if (
+      block &&
+      typeof block === "object" &&
+      (block as { type?: unknown }).type === "text" &&
+      typeof (block as { text?: unknown }).text === "string"
+    ) {
+      text += (block as { text: string }).text;
+    }
+  }
+  return text;
+}
+
+/** Host sessions bound titles at 80 code points; count code points, not UTF-16 units. */
+function hiddenSessionTitle(title: string): string {
+  return Array.from(`${HIDDEN_TITLE_PREFIX}${title}`)
+    .slice(0, HIDDEN_TITLE_MAX_CHARS)
+    .join("");
+}
+
+/** Resolve one promise from outside its executor without a non-null assertion. */
+function deferred<T>(): { promise: Promise<T>; resolve: (value: T) => void } {
+  let resolveFn: ((value: T) => void) | undefined;
+  const promise = new Promise<T>((resolve) => {
+    resolveFn = resolve;
+  });
+  return {
+    promise,
+    resolve: (value: T) => resolveFn?.(value),
+  };
+}
+
+export function createWechatReplySuggestManager(
+  deps: WechatReplySuggestManagerDeps,
+): WechatReplySuggestManager {
+  // One global run: a newer request always replaces the older suggestion.
+  let activeRun: ActiveRun | null = null;
+  // Monotonic request token; a request that loses the race settles CANCELLED
+  // instead of creating a second hidden session.
+  let requestToken = 0;
+
+  /**
+   * Read the target conversation's title for the hidden row and the prompt.
+   * The conversation may not be a Desktop session at all; either way the id
+   * stays authoritative inside the prompt, so a failed read never blocks the
+   * suggestion.
+   */
+  const readSessionTitle = async (host: HostLike, sessionId: string): Promise<string> => {
+    try {
+      const result = await host.call<{ session?: { title?: unknown } | null }>("session.get", {
+        id: sessionId,
+        messageLimit: 1,
+      });
+      const title = typeof result?.session?.title === "string" ? result.session.title.trim() : "";
+      return title || sessionId;
+    } catch {
+      return sessionId;
+    }
+  };
+
+  /** Issue summaries enrich the prompt; a failed read falls back to none. */
+  const readIssuesSafe = async (sessionId: string): Promise<ReplySuggestIssue[]> => {
+    try {
+      const issues = await deps.readIssues(sessionId);
+      return Array.isArray(issues) ? issues : [];
+    } catch {
+      return [];
+    }
+  };
+
+  /**
+   * Remove one hidden session. Failures are swallowed on purpose: a missed
+   * dispose leaves a runtime that the next prompt rebuilds, and a missed
+   * delete is a hidden transcript the startup sweep reaps, so neither may
+   * replace the run's outcome.
+   */
+  const cleanupHiddenSession = async (hiddenId: string, abort: boolean): Promise<void> => {
+    const sidecar = deps.sidecar();
+    const host = deps.host();
+    if (abort && sidecar) {
+      await sidecar.call("agent.abort", { sessionId: hiddenId }).catch(() => undefined);
+    }
+    if (sidecar) {
+      await sidecar.call("agent.disposeSession", { sessionId: hiddenId }).catch(() => undefined);
+    }
+    if (host) {
+      await host.call("session.delete", { id: hiddenId }).catch(() => undefined);
+    }
+  };
+
+  /**
+   * Settle a run exactly once: stop the deadline, drop the active slot,
+   * clean up the hidden session, then resolve the waiting `suggest`.
+   */
+  const finishRun = async (
+    run: ActiveRun,
+    outcome: ReplySuggestOutcome,
+    options: { abort?: boolean } = {},
+  ): Promise<void> => {
+    if (run.settled) return;
+    run.settled = true;
+    if (activeRun === run) activeRun = null;
+    if (run.timer !== undefined) deps.clearTimeout(run.timer);
+    await cleanupHiddenSession(run.hiddenId, options.abort === true);
+    run.resolve(outcome);
+  };
+
+  /** Turn the captured text into the typed draft or cleanup failure. */
+  const draftOutcome = (run: ActiveRun): ReplySuggestOutcome => {
+    const cleaned = cleanReplyDraft(run.latestAssistantText);
+    if (!cleaned.ok) return failure(cleaned.errorCode);
+    return {
+      draft: cleaned.draft,
+      providerId: run.providerId,
+      modelId: run.modelId,
+      toolCalls: run.toolCalls,
+    };
+  };
+
+  const observe = (envelope: AgentEventEnvelope): void => {
+    const run = activeRun;
+    if (!run || run.settled || envelope.sessionId !== run.hiddenId) return;
+    const event = envelope.event;
+    if (event.type === "message_end") {
+      const text = assistantMessageText(event.message);
+      if (text !== null) run.latestAssistantText = text;
+      return;
+    }
+    if (event.type === "tool_start") {
+      run.toolCalls += 1;
+      return;
+    }
+    if (event.type === "agent_end") {
+      void finishRun(run, draftOutcome(run));
+      return;
+    }
+    if (event.type === "error") {
+      // The runtime's classified error can quote provider diagnostics; the
+      // fixed message keeps content out of the renderer's fallback text.
+      void finishRun(run, failure("WECHAT_SUGGEST_FAILED"));
+    }
+  };
+
+  const cancel = (sessionId: string): void => {
+    const run = activeRun;
+    if (!run || run.requestSessionId !== sessionId) return;
+    void finishRun(run, failure("WECHAT_SUGGEST_CANCELLED"), { abort: true });
+  };
+
+  const reapStale = async (): Promise<void> => {
+    const host = deps.host();
+    if (!host) return;
+    try {
+      await host.call("session.reapStale", {
+        kind: "reply_suggest",
+        beforeMs: deps.now() - REPLY_SUGGEST_STALE_AFTER_MS,
+      });
+    } catch {
+      // A missed sweep only leaves a hidden transcript on disk; the next
+      // startup retries and nothing user-visible depends on it.
+    }
+  };
+
+  const suggest = async (input: {
+    sessionId: string;
+    operatorId: string;
+  }): Promise<ReplySuggestOutcome> => {
+    const target =
+      typeof input?.sessionId === "string" ? input.sessionId.trim() : "";
+    if (!target) {
+      return failure("WECHAT_SUGGEST_FAILED", "A target conversation is required");
+    }
+    const token = ++requestToken;
+
+    let provider: RuntimeProviderConfig | null = null;
+    try {
+      provider = await deps.resolveProvider();
+    } catch {
+      provider = null;
+    }
+    if (token !== requestToken) return failure("WECHAT_SUGGEST_CANCELLED");
+    if (!provider) return failure("WECHAT_SUGGEST_UNAVAILABLE");
+
+    let connected = false;
+    try {
+      connected = await deps.ensureConnected();
+    } catch {
+      connected = false;
+    }
+    if (token !== requestToken) return failure("WECHAT_SUGGEST_CANCELLED");
+    if (!connected) return failure("WECHAT_NOT_CONNECTED");
+
+    const host = deps.host();
+    const sidecar = deps.sidecar();
+    if (!host || !sidecar) return failure("WECHAT_RESTARTING");
+
+    // One global run: the previous suggestion ends before this one starts, so
+    // at most one hidden session is ever live.
+    const previous = activeRun;
+    if (previous) {
+      await finishRun(previous, failure("WECHAT_SUGGEST_CANCELLED"), { abort: true });
+      if (token !== requestToken) return failure("WECHAT_SUGGEST_CANCELLED");
+    }
+
+    const [sessionTitle, issues] = await Promise.all([
+      readSessionTitle(host, target),
+      readIssuesSafe(target),
+    ]);
+    if (token !== requestToken) return failure("WECHAT_SUGGEST_CANCELLED");
+
+    const { systemPrompt, userMessage } = buildReplySuggestPrompt({
+      sessionId: target,
+      sessionTitle,
+      issues,
+    });
+
+    let commandShell: CommandShellOption;
+    try {
+      commandShell = deps.commandShell();
+    } catch {
+      return failure("WECHAT_SUGGEST_FAILED");
+    }
+
+    let hiddenId: string;
+    try {
+      const created = await host.call<{ session?: { id?: unknown } | null }>("session.create", {
+        title: hiddenSessionTitle(sessionTitle),
+        mode: "agent",
+        providerId: provider.id,
+        modelId: provider.modelId,
+        kind: "reply_suggest",
+      });
+      const id = typeof created?.session?.id === "string" ? created.session.id : "";
+      if (!id) return failure("WECHAT_SUGGEST_FAILED");
+      hiddenId = id;
+    } catch {
+      return failure("WECHAT_SUGGEST_FAILED");
+    }
+    if (token !== requestToken) {
+      // A newer request won while this one was creating its session: remove
+      // the orphan instead of starting a turn nobody waits for.
+      await cleanupHiddenSession(hiddenId, false);
+      return failure("WECHAT_SUGGEST_CANCELLED");
+    }
+
+    const outcome = deferred<ReplySuggestOutcome>();
+    const run: ActiveRun = {
+      requestSessionId: target,
+      hiddenId,
+      providerId: provider.id,
+      modelId: provider.modelId,
+      latestAssistantText: "",
+      toolCalls: 0,
+      timer: undefined,
+      settled: false,
+      resolve: outcome.resolve,
+    };
+    activeRun = run;
+    run.timer = deps.setTimeout(() => {
+      void finishRun(run, failure("WECHAT_SUGGEST_TIMEOUT"), { abort: true });
+    }, REPLY_SUGGEST_TIMEOUT_MS);
+
+    try {
+      await sidecar.call("agent.prompt", {
+        sessionId: hiddenId,
+        content: userMessage,
+        toolAllowlist: WECHAT_REPLY_SUGGEST_TOOL_ALLOWLIST,
+        maxToolCalls: REPLY_SUGGEST_MAX_TOOL_CALLS,
+        maxOutputTokens: REPLY_SUGGEST_MAX_OUTPUT_TOKENS,
+        systemPrompt,
+        provider,
+        commandShell,
+      });
+    } catch {
+      // The turn never started (validation or transport failure); a terminal
+      // event that raced ahead has already settled the run.
+      await finishRun(run, failure("WECHAT_SUGGEST_FAILED"));
+    }
+    return outcome.promise;
+  };
+
+  return { suggest, cancel, reapStale, observe };
+}
