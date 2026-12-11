@@ -108,6 +108,10 @@ import type { ConversationListFilter } from "./conversation-waiting";
 import type { WechatDataApi } from "../wechat-data-api";
 import { sendWechatMessage } from "../wechat-send-api";
 import {
+  cancelWechatReplySuggest,
+  suggestWechatReply,
+} from "../wechat-suggest-api";
+import {
   createSendComposerStore,
   sendSettleDecision,
   type SendComposerEntry,
@@ -378,6 +382,9 @@ export function ConversationsWorkbench({
   const sendSettledRef = useRef<
     (sessionId: string, entry: SendComposerEntry) => void
   >(() => undefined);
+  const suggestionSettledRef = useRef<
+    (sessionId: string, entry: SendComposerEntry) => void
+  >(() => undefined);
   // The refs follow the committed snapshot, so a settled send reads the
   // conversation the operator is actually looking at, not a discarded frame.
   useEffect(() => {
@@ -413,13 +420,41 @@ export function ConversationsWorkbench({
       });
     };
   }, [t, showToast, refreshAfterSend, setSendInFlight]);
+  // The open conversation paints its suggestion inline, so only a run that
+  // settles after the operator left needs a notice. Copy is a placeholder
+  // until the preview card lands with the final i18n keys.
+  useEffect(() => {
+    suggestionSettledRef.current = (sessionId, entry) => {
+      if (!mountedRef.current) return;
+      if (sessionId === activeIdRef.current) return;
+      if (entry.suggestion !== null) {
+        showToast(t("privateDomain.send.suggest.ready"), {
+          variant: "success",
+        });
+        return;
+      }
+      // A replaced run is not a failure the operator must act on: a newer
+      // request, a cancel, or the account replacement caused it, and the
+      // inline line explains it when the conversation is opened again.
+      if (
+        entry.suggestError !== null &&
+        entry.suggestError !== "WECHAT_SUGGEST_CANCELLED"
+      ) {
+        showToast(t("privateDomain.send.suggest.failed"), { variant: "error" });
+      }
+    };
+  }, [t, showToast]);
   const sendStore = useMemo(
     () =>
       createSendComposerStore({
         send: sendWechatMessage,
+        suggest: suggestWechatReply,
+        cancelSuggest: cancelWechatReplySuggest,
         onSendStart: (sessionId) => setSendInFlight(sessionId, true),
         onSendSettled: (sessionId, entry) =>
           sendSettledRef.current(sessionId, entry),
+        onSuggestionSettled: (sessionId, entry) =>
+          suggestionSettledRef.current(sessionId, entry),
       }),
     [setSendInFlight],
   );

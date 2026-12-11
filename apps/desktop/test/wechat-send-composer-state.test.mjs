@@ -234,3 +234,268 @@ test("a failure in a conversation the operator left raises a toast key", () => {
     { scrollToLatest: false, toastKey: null },
   );
 });
+
+function suggestion(draft) {
+  return { draft, providerId: "p", modelId: "m", toolCalls: 2 };
+}
+
+const EMPTY_ENTRY = {
+  text: "",
+  busy: false,
+  status: null,
+  errorCode: null,
+  auditFailed: false,
+  suggestBusy: false,
+  suggestError: null,
+  suggestion: null,
+};
+
+test("a suggestion stays with its conversation and inserts into its draft", async () => {
+  const store = createSendComposerStore({
+    send: async () => ({ status: "verified" }),
+    suggest: async ({ sessionId }) => suggestion(`draft for ${sessionId}`),
+    cancelSuggest: async () => ({ ok: true }),
+  });
+  store.setText("a", "typed draft");
+
+  await store.suggest("a", "Alpha");
+
+  assert.deepEqual(store.get("a").suggestion, suggestion("draft for a"));
+  assert.equal(store.get("a").suggestBusy, false);
+  assert.equal(store.get("a").suggestError, null);
+  assert.equal(store.get("a").text, "typed draft", "the preview never fills the draft by itself");
+  assert.deepEqual(store.get("b"), EMPTY_ENTRY, "the other conversation keeps no suggestion");
+
+  store.insertSuggestion("a");
+  assert.equal(store.get("a").text, "draft for a", "insert replaces the draft");
+  assert.equal(store.get("a").suggestion, null);
+  assert.equal(store.get("a").suggestError, null);
+  assert.deepEqual(store.get("b"), EMPTY_ENTRY);
+});
+
+test("a cancelled suggestion surfaces the cancel code only for its conversation", async () => {
+  const store = createSendComposerStore({
+    send: async () => ({ status: "verified" }),
+    suggest: async ({ sessionId }) => {
+      if (sessionId === "a") {
+        throw Object.assign(new Error("cancelled"), {
+          code: "WECHAT_SUGGEST_CANCELLED",
+        });
+      }
+      return suggestion("kept draft");
+    },
+  });
+
+  await store.suggest("a");
+  await store.suggest("b");
+
+  const cancelled = store.get("a");
+  assert.equal(cancelled.suggestBusy, false);
+  assert.equal(cancelled.suggestError, "WECHAT_SUGGEST_CANCELLED");
+  assert.equal(cancelled.suggestion, null);
+  assert.equal(store.get("b").suggestError, null, "the other run keeps its suggestion");
+  assert.deepEqual(store.get("b").suggestion, suggestion("kept draft"));
+});
+
+test("dismiss clears the suggestion, and insert without one keeps the draft", async () => {
+  const store = createSendComposerStore({
+    send: async () => ({ status: "verified" }),
+    suggest: async () => suggestion("ready draft"),
+  });
+  store.setText("a", "typed draft");
+  await store.suggest("a");
+
+  store.dismissSuggestion("a");
+  assert.equal(store.get("a").suggestion, null);
+  assert.equal(store.get("a").suggestError, null);
+  assert.equal(store.get("a").text, "typed draft", "dismiss never touches the draft");
+
+  store.insertSuggestion("a");
+  assert.equal(store.get("a").text, "typed draft", "insert without a suggestion is a no-op");
+});
+
+test("dismiss also clears a failed suggestion's code", async () => {
+  const store = createSendComposerStore({
+    send: async () => ({ status: "verified" }),
+    suggest: async () => {
+      throw Object.assign(new Error("timeout"), {
+        code: "WECHAT_SUGGEST_TIMEOUT",
+      });
+    },
+  });
+  await store.suggest("a");
+  assert.equal(store.get("a").suggestError, "WECHAT_SUGGEST_TIMEOUT");
+
+  store.dismissSuggestion("a");
+  assert.equal(store.get("a").suggestError, null);
+});
+
+test("a suggestion failure without a stable code reports the fallback and a retry clears it", async () => {
+  let attempts = 0;
+  const store = createSendComposerStore({
+    send: async () => ({ status: "verified" }),
+    suggest: async () => {
+      attempts += 1;
+      if (attempts === 1) throw new Error("boom");
+      return suggestion("second try");
+    },
+  });
+
+  await store.suggest("a", "Alpha");
+  assert.equal(store.get("a").suggestError, "WECHAT_SUGGEST_FAILED");
+  assert.equal(store.get("a").suggestion, null);
+  assert.equal(store.get("a").suggestBusy, false);
+
+  await store.suggest("a", "Alpha");
+  assert.equal(store.get("a").suggestError, null);
+  assert.deepEqual(store.get("a").suggestion, suggestion("second try"));
+});
+
+test("a running suggestion refuses a second start but not another conversation's", async () => {
+  const gates = { a: deferred(), b: deferred() };
+  let starts = 0;
+  const store = createSendComposerStore({
+    send: async () => ({ status: "verified" }),
+    suggest: ({ sessionId }) => {
+      starts += 1;
+      return gates[sessionId].promise;
+    },
+  });
+
+  const runningA = store.suggest("a", "Alpha");
+  assert.equal(store.get("a").suggestBusy, true);
+  await store.suggest("a", "Alpha");
+  assert.equal(starts, 1, "the second press does not start another run");
+
+  const runningB = store.suggest("b", "Beta");
+  assert.equal(store.get("b").suggestBusy, true, "another conversation runs its own suggestion");
+  assert.equal(starts, 2);
+
+  gates.a.resolve(suggestion("a draft"));
+  gates.b.resolve(suggestion("b draft"));
+  await runningA;
+  await runningB;
+  assert.equal(store.get("a").suggestion.draft, "a draft");
+  assert.equal(store.get("b").suggestion.draft, "b draft");
+});
+
+test("each settled suggestion notifies its own conversation with the final entry", async () => {
+  const settled = [];
+  const gate = deferred();
+  const store = createSendComposerStore({
+    send: async () => ({ status: "verified" }),
+    suggest: ({ sessionId }) =>
+      sessionId === "a"
+        ? gate.promise
+        : Promise.reject(
+            Object.assign(new Error("no model"), {
+              code: "WECHAT_SUGGEST_UNAVAILABLE",
+            }),
+          ),
+    onSuggestionSettled: (sessionId, entry) =>
+      settled.push([sessionId, entry.suggestion?.draft ?? null, entry.suggestError]),
+  });
+
+  const runningA = store.suggest("a", "Alpha");
+  await store.suggest("b", "Beta");
+  gate.resolve(suggestion("a draft"));
+  await runningA;
+
+  assert.deepEqual(settled, [
+    ["b", null, "WECHAT_SUGGEST_UNAVAILABLE"],
+    ["a", "a draft", null],
+  ]);
+});
+
+test("a supplied title is trimmed, and a blank or over-long one is omitted", async () => {
+  const inputs = [];
+  const store = createSendComposerStore({
+    send: async () => ({ status: "verified" }),
+    suggest: async (input) => {
+      inputs.push(input);
+      return suggestion("ok");
+    },
+  });
+
+  await store.suggest("a", "  Alpha  ");
+  await store.suggest("b");
+  await store.suggest("c", "   ");
+  await store.suggest("d", "x".repeat(201));
+  await store.suggest("e", "x".repeat(200));
+
+  assert.deepEqual(inputs, [
+    { sessionId: "a", sessionTitle: "Alpha" },
+    { sessionId: "b" },
+    { sessionId: "c" },
+    { sessionId: "d" },
+    { sessionId: "e", sessionTitle: "x".repeat(200) },
+  ]);
+});
+
+test("cancel reaches the channel only for a running suggestion", async () => {
+  const gate = deferred();
+  const cancels = [];
+  const store = createSendComposerStore({
+    send: async () => ({ status: "verified" }),
+    suggest: () => gate.promise,
+    cancelSuggest: async (input) => {
+      cancels.push(input);
+      return { ok: true };
+    },
+  });
+
+  await store.cancelSuggest("a");
+  assert.deepEqual(cancels, [], "an idle conversation has nothing to cancel");
+
+  const running = store.suggest("a", "Alpha");
+  await store.cancelSuggest("a");
+  assert.deepEqual(cancels, [{ sessionId: "a" }]);
+  assert.equal(store.get("a").suggestBusy, true, "the settle owns the final state");
+
+  gate.reject(
+    Object.assign(new Error("cancelled"), { code: "WECHAT_SUGGEST_CANCELLED" }),
+  );
+  await running;
+  assert.equal(store.get("a").suggestBusy, false);
+  assert.equal(store.get("a").suggestError, "WECHAT_SUGGEST_CANCELLED");
+});
+
+test("a refused cancel leaves the run live for its own settle", async () => {
+  const gate = deferred();
+  const store = createSendComposerStore({
+    send: async () => ({ status: "verified" }),
+    suggest: () => gate.promise,
+    cancelSuggest: async () => {
+      throw Object.assign(new Error("locked"), {
+        code: "WECHAT_AUTH_REQUIRED",
+      });
+    },
+  });
+
+  const running = store.suggest("a", "Alpha");
+  await store.cancelSuggest("a");
+  assert.equal(store.get("a").suggestBusy, true);
+  assert.equal(store.get("a").suggestError, null);
+
+  gate.resolve(suggestion("still landed"));
+  await running;
+  assert.equal(store.get("a").suggestError, null);
+  assert.equal(store.get("a").suggestion.draft, "still landed");
+});
+
+test("a store without the suggestion channel ignores the suggestion actions", async () => {
+  const store = createSendComposerStore({
+    send: async () => ({ status: "verified" }),
+  });
+  store.setText("a", "draft");
+
+  await store.suggest("a", "Alpha");
+  await store.cancelSuggest("a");
+  store.insertSuggestion("a");
+  store.dismissSuggestion("a");
+
+  assert.equal(store.get("a").text, "draft");
+  assert.equal(store.get("a").suggestBusy, false);
+  assert.equal(store.get("a").suggestion, null);
+  assert.equal(store.get("a").suggestError, null);
+});
