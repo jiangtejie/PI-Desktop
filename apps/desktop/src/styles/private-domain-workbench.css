@@ -1986,6 +1986,84 @@
   font-size: var(--text-sm);
 }
 
+/* The reply-suggestion preview rides the send row as a full-width card above
+   the input: the draft as plain text (line breaks kept), the model label, and
+   the review actions. The card and its actions wrap at narrow widths instead
+   of forcing the composer wider. */
+.wechat-send-suggest-preview {
+  display: flex;
+  flex-basis: 100%;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--ds-border-default);
+  border-radius: var(--radius-lg);
+  background: var(--ds-bg-tertiary);
+}
+
+.wechat-send-suggest-status,
+.wechat-send-suggest-draft {
+  margin: 0;
+  color: var(--ds-text-primary);
+  font-size: var(--text-sm);
+  line-height: var(--leading-normal);
+  overflow-wrap: anywhere;
+}
+
+.wechat-send-suggest-status {
+  color: var(--ds-text-secondary);
+}
+
+.wechat-send-suggest-draft {
+  max-height: 9em;
+  overflow-y: auto;
+  white-space: pre-wrap;
+}
+
+.wechat-send-suggest-draft.is-empty {
+  color: var(--ds-text-secondary);
+}
+
+.wechat-send-suggest-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.wechat-send-suggest-model {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: var(--ds-text-secondary);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+}
+
+.wechat-send-suggest-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.wechat-send-suggest-error {
+  flex-basis: 100%;
+  margin: 0;
+  color: var(--ds-error);
+  font-size: var(--text-sm);
+}
+
+/* The Suggest control shares the row's button geometry; it stays secondary so
+   Send remains the only primary action. */
+.wechat-send-composer-suggest {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+}
+
 /*
   A narrow window keeps both panes usable: the open panel lifts out of the row
   and overlays the reading pane from the right edge.

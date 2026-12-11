@@ -128,12 +128,18 @@ export type ConversationThreadProps = {
   onToggleSidePanel?: () => void;
   /**
    * The guarded send row's per-conversation state and callbacks. Absent while
-   * sending is not wired (tests, SSR frames) and hides the row entirely.
+   * sending is not wired (tests, SSR frames) and hides the row entirely. The
+   * entry carries the suggestion fields; the four suggestion callbacks are
+   * forwarded unchanged to the composer, which owns the preview's actions.
    */
   sendComposer?: {
     entry: SendComposerEntry;
     onTextChange: (text: string) => void;
     onSend: () => void;
+    onSuggest: () => void;
+    onCancelSuggest: () => void;
+    onInsertSuggestion: () => void;
+    onDismissSuggestion: () => void;
   };
   /**
    * Bumped when a send for the open, unfocused conversation settles; the
@@ -485,6 +491,10 @@ export function ConversationThread({
           entry={sendComposer.entry}
           onTextChange={sendComposer.onTextChange}
           onSend={sendComposer.onSend}
+          onSuggest={sendComposer.onSuggest}
+          onCancelSuggest={sendComposer.onCancelSuggest}
+          onInsertSuggestion={sendComposer.onInsertSuggestion}
+          onDismissSuggestion={sendComposer.onDismissSuggestion}
         />
       )}
     </section>

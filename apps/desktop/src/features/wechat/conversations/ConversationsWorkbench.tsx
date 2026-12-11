@@ -67,6 +67,13 @@
  * banner renders once here above both panes instead of once per pane. The
  * `assistant` slot is the panes' last child, which is the anchor the
  * narrow-window overlay needs.
+ *
+ * A reply suggestion rides the same send store, so its state survives a
+ * conversation switch and settles on its own conversation. The container
+ * forwards the store's four suggestion actions to the open thread — Suggest
+ * names the active conversation and its real title, Insert and Dismiss touch
+ * only the open conversation's draft, and Cancel aborts the one global run —
+ * and raises a toast only for a run that settles after the operator left.
  */
 import {
   useEffect,
@@ -238,11 +245,19 @@ export type ConversationsWorkbenchViewProps = {
   onToggleSidePanel?: () => void;
   /** The all-scope issues entry, shown only while no conversation is open. */
   allIssuesAction?: { count: number; pressed: boolean; onToggle: () => void };
-  /** Per-conversation guarded send state and its two user actions. */
+  /**
+   * Per-conversation guarded send state and its user actions. The entry
+   * carries the suggestion fields; the suggestion callbacks forward straight
+   * to the store, which owns the per-conversation lifecycle.
+   */
   sendComposer?: {
     entry: SendComposerEntry;
     onTextChange: (text: string) => void;
     onSend: () => void;
+    onSuggest: () => void;
+    onCancelSuggest: () => void;
+    onInsertSuggestion: () => void;
+    onDismissSuggestion: () => void;
   };
   /** Bumped after a send for the open conversation settles. */
   sendTick?: number;
@@ -421,26 +436,25 @@ export function ConversationsWorkbench({
     };
   }, [t, showToast, refreshAfterSend, setSendInFlight]);
   // The open conversation paints its suggestion inline, so only a run that
-  // settles after the operator left needs a notice. Copy is a placeholder
-  // until the preview card lands with the final i18n keys.
+  // settles after the operator left needs a notice. A replaced run is quiet:
+  // `WECHAT_SUGGEST_CANCELLED` is caused by a newer request, a cancel, or the
+  // account replacement, not by something the operator must act on, and the
+  // inline line explains it when the conversation is opened again.
   useEffect(() => {
     suggestionSettledRef.current = (sessionId, entry) => {
       if (!mountedRef.current) return;
       if (sessionId === activeIdRef.current) return;
       if (entry.suggestion !== null) {
-        showToast(t("privateDomain.send.suggest.ready"), {
+        showToast(t("privateDomain.send.suggestReady"), {
           variant: "success",
         });
         return;
       }
-      // A replaced run is not a failure the operator must act on: a newer
-      // request, a cancel, or the account replacement caused it, and the
-      // inline line explains it when the conversation is opened again.
       if (
         entry.suggestError !== null &&
         entry.suggestError !== "WECHAT_SUGGEST_CANCELLED"
       ) {
-        showToast(t("privateDomain.send.suggest.failed"), { variant: "error" });
+        showToast(t("privateDomain.send.suggestFailed"), { variant: "error" });
       }
     };
   }, [t, showToast]);
@@ -602,6 +616,27 @@ export function ConversationsWorkbench({
     if (active === null) return;
     void sendStore.submit(active.id, active.title);
   };
+  // The suggestion run names the conversation exactly like a send does: the
+  // display title rides the request so Main's probe and the hidden session's
+  // title match the conversation on screen, without the renderer inventing a
+  // title of its own.
+  const handleSuggest = () => {
+    const active = state.activeSession;
+    if (active === null) return;
+    void sendStore.suggest(active.id, active.title);
+  };
+  const handleCancelSuggest = () => {
+    if (state.activeSessionId === null) return;
+    void sendStore.cancelSuggest(state.activeSessionId);
+  };
+  const handleInsertSuggestion = () => {
+    if (state.activeSessionId === null) return;
+    sendStore.insertSuggestion(state.activeSessionId);
+  };
+  const handleDismissSuggestion = () => {
+    if (state.activeSessionId === null) return;
+    sendStore.dismissSuggestion(state.activeSessionId);
+  };
   return (
     <ConversationsWorkbenchView
       state={state}
@@ -633,6 +668,10 @@ export function ConversationsWorkbench({
               entry: sendEntry,
               onTextChange: handleSendText,
               onSend: handleSend,
+              onSuggest: handleSuggest,
+              onCancelSuggest: handleCancelSuggest,
+              onInsertSuggestion: handleInsertSuggestion,
+              onDismissSuggestion: handleDismissSuggestion,
             }
       }
       sendTick={sendSignal?.tick ?? 0}

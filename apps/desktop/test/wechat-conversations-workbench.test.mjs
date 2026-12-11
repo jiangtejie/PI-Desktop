@@ -31,7 +31,10 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { createInstance } from "i18next";
 import { I18nextProvider } from "react-i18next";
-import { catalogs } from "@pi-desktop/i18n";
+// The English catalog is the copy source for these frames; read it from source
+// (Node strips the types, as in the other suites) so the suite never asserts
+// against the package's built `dist`, which lags behind a catalog change.
+import { en } from "../../../packages/i18n/src/locales/en/index.ts";
 import { createServer } from "vite";
 import { fileURLToPath } from "node:url";
 
@@ -159,10 +162,16 @@ async function withWorkbenchModules(run) {
     const { WechatCoverageNotice } = await server.ssrLoadModule(
       "/src/features/wechat/conversations/WechatCoverageNotice.tsx",
     );
+    // The send row reads its enabled/paused flags from the persisted settings
+    // snapshot; SSR reads the store's initial state, so a frame that needs the
+    // row seeds that snapshot instead of mounting the preload bridge.
+    const { useAppStore } = await server.ssrLoadModule(
+      "/src/stores/app-store.ts",
+    );
     const i18n = createInstance();
     await i18n.init({
       lng: "en",
-      resources: { en: { translation: catalogs.en } },
+      resources: { en: { translation: en } },
       interpolation: { escapeValue: false },
     });
     const render = (Component, props = {}) =>
@@ -179,6 +188,7 @@ async function withWorkbenchModules(run) {
       deriveWatchToggleAvailable,
       conversationsConnectionKey,
       WechatCoverageNotice,
+      useAppStore,
     });
   } finally {
     await server.close();
@@ -859,6 +869,100 @@ test("the workbench forwards row selection, both retry scopes, the search field,
     "utf8",
   );
   assert.match(list, /onClick=\{\(\) => onSelect\(session\.id\)\}/, "a row click passes its own id");
+});
+
+test("the view threads a ready suggestion through the thread into the composer preview", async () => {
+  await withWorkbenchModules(({ render, ConversationsWorkbenchView, useAppStore }) => {
+    // SSR reads the store's initial snapshot, so the enabled send row is
+    // seeded there; this frame only needs the row to exist.
+    Object.assign(useAppStore.getInitialState(), {
+      settings: { wechatSendEnabled: true, wechatSendPaused: false, enterToSend: true },
+    });
+    const html = render(ConversationsWorkbenchView, {
+      ...viewProps(
+        conversationsState({
+          activeSessionId: DIRECT.id,
+          activeSession: DIRECT,
+        }),
+      ),
+      sendComposer: {
+        entry: {
+          text: "",
+          busy: false,
+          status: null,
+          errorCode: null,
+          auditFailed: false,
+          suggestBusy: false,
+          suggestError: null,
+          suggestion: {
+            draft: "AI draft",
+            providerId: "p",
+            modelId: "m",
+            toolCalls: 1,
+          },
+        },
+        onTextChange: () => undefined,
+        onSend: () => undefined,
+        onSuggest: () => undefined,
+        onCancelSuggest: () => undefined,
+        onInsertSuggestion: () => undefined,
+        onDismissSuggestion: () => undefined,
+      },
+    });
+    assert.match(html, /AI draft/, "the thread carries the preview into the send row");
+    assert.match(html, /p\/m/, "the preview keeps the model label");
+    assert.match(html, />Insert<\/button>/);
+  });
+});
+
+test("the workbench wires the suggestion store, the real title, and the final toast keys", async () => {
+  // The container reads the preload bridge and no DOM harness exists here, so
+  // this is an explicit wiring-expression check, matching the send wiring
+  // above. The view behavior it feeds (preview, Insert, labels, error lines)
+  // is covered by wechat-send-composer.test.mjs.
+  const source = await readFile(
+    new URL(
+      "../src/features/wechat/conversations/ConversationsWorkbench.tsx",
+      import.meta.url,
+    ),
+    "utf8",
+  );
+  assert.match(
+    source,
+    /void sendStore\.suggest\(active\.id, active\.title\)/,
+    "Suggest forwards the active conversation's real title, not just its id",
+  );
+  assert.match(
+    source,
+    /void sendStore\.cancelSuggest\(state\.activeSessionId\)/,
+    "Cancel aborts the run for the open conversation",
+  );
+  assert.match(
+    source,
+    /sendStore\.insertSuggestion\(state\.activeSessionId\)/,
+    "Insert lands in the open conversation's draft",
+  );
+  assert.match(
+    source,
+    /sendStore\.dismissSuggestion\(state\.activeSessionId\)/,
+    "Dismiss drops the open conversation's preview",
+  );
+  assert.match(source, /onSuggest: handleSuggest/);
+  assert.match(source, /onCancelSuggest: handleCancelSuggest/);
+  assert.match(source, /onInsertSuggestion: handleInsertSuggestion/);
+  assert.match(source, /onDismissSuggestion: handleDismissSuggestion/);
+  assert.match(source, /privateDomain\.send\.suggestReady/);
+  assert.match(source, /privateDomain\.send\.suggestFailed/);
+  assert.doesNotMatch(
+    source,
+    /privateDomain\.send\.suggest\.(?:ready|failed)/,
+    "the placeholder toast keys are gone",
+  );
+  assert.match(
+    source,
+    /entry\.suggestError !== "WECHAT_SUGGEST_CANCELLED"/,
+    "a replaced run stays quiet in the toast",
+  );
 });
 
 test("the workbench key follows the connection identity, not the object identity", async () => {

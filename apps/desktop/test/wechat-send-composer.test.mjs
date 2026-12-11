@@ -1,10 +1,14 @@
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { createInstance } from "i18next";
 import { I18nextProvider } from "react-i18next";
-import { catalogs } from "@pi-desktop/i18n";
+// The English catalog is the source of truth for the copy these frames render,
+// so it is read from source (Node strips the types, as in the other suites)
+// instead of the package's built `dist`, which lags behind a catalog change.
+import { en } from "../../../packages/i18n/src/locales/en/index.ts";
 import { createServer } from "vite";
 import { fileURLToPath } from "node:url";
 
@@ -27,7 +31,7 @@ async function withComposer(run) {
     const i18n = createInstance();
     await i18n.init({
       lng: "en",
-      resources: { en: { translation: catalogs.en } },
+      resources: { en: { translation: en } },
       interpolation: { escapeValue: false },
     });
     const render = (props) =>
@@ -95,4 +99,197 @@ test("a missing audit row stays visible next to a verified verdict", async () =>
     assert.match(html, /audit record could not be written/);
     assert.match(html, /role="alert"/);
   });
+});
+
+/** The four suggestion actions every wired frame receives. */
+const SUGGEST_ACTIONS = {
+  onSuggest: () => undefined,
+  onCancelSuggest: () => undefined,
+  onInsertSuggestion: () => undefined,
+  onDismissSuggestion: () => undefined,
+};
+
+test("a suggestion renders as a preview and never fills the draft by itself", async () => {
+  await withComposer(({ render }) => {
+    const html = render({
+      text: "typed draft",
+      status: null,
+      suggestion: {
+        draft: "AI draft",
+        providerId: "p",
+        modelId: "m",
+        toolCalls: 2,
+      },
+      ...SUGGEST_ACTIONS,
+    });
+    assert.match(html, /role="region"/, "the preview is an accessible region");
+    assert.match(html, /<p class="wechat-send-suggest-draft">AI draft<\/p>/);
+    assert.match(html, /p\/m/, "the model label names provider/model");
+    assert.match(html, />Insert<\/button>/);
+    assert.match(html, />Regenerate<\/button>/);
+    assert.match(html, />Dismiss<\/button>/);
+    assert.match(
+      html,
+      />typed draft<\/textarea>/,
+      "the textarea keeps the draft the operator typed",
+    );
+    assert.doesNotMatch(
+      html,
+      />AI draft<\/textarea>/,
+      "the preview does not overwrite the textarea",
+    );
+  });
+});
+
+test("an empty suggestion draft shows its own copy instead of a blank card", async () => {
+  await withComposer(({ render }) => {
+    const html = render({
+      text: "",
+      status: null,
+      suggestion: { draft: "   ", providerId: "p", modelId: "m", toolCalls: 0 },
+      ...SUGGEST_ACTIONS,
+    });
+    assert.match(html, /wechat-send-suggest-draft is-empty/);
+    assert.match(html, /The model returned an empty draft\./);
+    assert.match(
+      html,
+      /<button[^>]*disabled=""[^>]*>Insert<\/button>/,
+      "Insert has no draft to place",
+    );
+  });
+});
+
+test("the suggest control becomes Cancel while a suggestion runs", async () => {
+  await withComposer(({ render }) => {
+    const idle = render({
+      text: "",
+      status: null,
+      ...SUGGEST_ACTIONS,
+    });
+    assert.match(idle, /Suggest reply<\/button>/, "the idle row offers Suggest reply");
+    assert.doesNotMatch(idle, />Cancel<\/button>/, "the idle row offers no Cancel");
+    assert.doesNotMatch(idle, /Suggesting…/, "no progress line before a run starts");
+
+    const running = render({
+      text: "",
+      status: null,
+      suggestBusy: true,
+      ...SUGGEST_ACTIONS,
+    });
+    assert.match(running, /role="status">Suggesting…/, "the run announces itself");
+    assert.match(running, />Cancel<\/button>/, "the same control turns into Cancel");
+    assert.doesNotMatch(
+      running,
+      /Suggest reply<\/button>/,
+      "the Suggest action is not offered mid-run",
+    );
+    assert.doesNotMatch(running, />Insert<\/button>/, "no preview actions before a draft lands");
+  });
+});
+
+test("a failed suggestion names the stable reason instead of a bare code", async () => {
+  await withComposer(({ render }) => {
+    const unavailable = render({
+      text: "",
+      status: null,
+      suggestError: "WECHAT_SUGGEST_UNAVAILABLE",
+    });
+    assert.match(unavailable, /role="alert"/);
+    assert.match(unavailable, /No model is configured for reply suggestions\./);
+    assert.doesNotMatch(
+      unavailable,
+      /WECHAT_SUGGEST_UNAVAILABLE/,
+      "stable codes never reach the copy",
+    );
+
+    const timeout = render({
+      text: "",
+      status: null,
+      suggestError: "WECHAT_SUGGEST_TIMEOUT",
+    });
+    assert.match(timeout, /timed out/);
+
+    const unknown = render({
+      text: "",
+      status: null,
+      suggestError: "WECHAT_SUGGEST_SOMETHING_NEW",
+    });
+    assert.match(
+      unknown,
+      /The reply suggestion failed\./,
+      "an unknown code falls back to the generic copy",
+    );
+  });
+});
+
+test("a send in flight holds the Suggest actions but not Dismiss", async () => {
+  await withComposer(({ render }) => {
+    const html = render({
+      text: "typed draft",
+      busy: true,
+      status: null,
+      suggestion: {
+        draft: "AI draft",
+        providerId: "p",
+        modelId: "m",
+        toolCalls: 2,
+      },
+      ...SUGGEST_ACTIONS,
+    });
+    assert.match(
+      html,
+      /<button[^>]*disabled=""[^>]*>Insert<\/button>/,
+      "Insert waits for the send to settle",
+    );
+    assert.match(
+      html,
+      /<button[^>]*disabled=""[^>]*>Regenerate<\/button>/,
+      "Regenerate waits for the send to settle",
+    );
+    assert.match(html, /<button[^>]*>Dismiss<\/button>/, "Dismiss only clears the preview");
+  });
+});
+
+test("the off/paused row keeps its notice and hides every suggest control", async () => {
+  await withComposer(({ render }) => {
+    const off = render({
+      text: "",
+      status: null,
+      disabledReason: "off",
+      suggestion: {
+        draft: "AI draft",
+        providerId: "p",
+        modelId: "m",
+        toolCalls: 0,
+      },
+      ...SUGGEST_ACTIONS,
+    });
+    assert.match(off, /Manual sending is off/);
+    assert.doesNotMatch(off, /Suggest reply/, "no Suggest control while sending is off");
+    assert.doesNotMatch(off, /AI draft/, "the preview does not paint outside the form");
+  });
+});
+
+test("Insert hands the preview to its callback and focuses the input, never sending", async () => {
+  // SSR markup carries no handlers and this suite has no DOM harness, so the
+  // click path is pinned as an explicit wiring-expression check: the Insert
+  // handler calls the insert callback (which only replaces the draft in the
+  // store) and moves focus into the input; it never reaches onSend.
+  const source = await readFile(
+    new URL(
+      "../src/features/wechat/conversations/ThreadSendComposer.tsx",
+      import.meta.url,
+    ),
+    "utf8",
+  );
+  assert.match(
+    source,
+    /const handleInsertSuggestion = \(\) => \{\s*onInsertSuggestion\?\.\(\);\s*textareaRef\.current\?\.focus\(\);\s*\};/,
+  );
+  assert.match(source, /onClick=\{handleInsertSuggestion\}/);
+  assert.match(source, /<Textarea\s+ref=\{textareaRef\}/);
+  const handler =
+    source.match(/const handleInsertSuggestion = \(\) => \{[\s\S]*?\n  \};/)?.[0] ?? "";
+  assert.ok(handler.length > 0, "the Insert handler is found in the view");
+  assert.doesNotMatch(handler, /onSend/, "inserting a draft never sends it");
 });
