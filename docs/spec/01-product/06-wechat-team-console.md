@@ -3,7 +3,7 @@
 - Status: Current
 - Date: 2026-12-08
 - Product line: WeChat team console, delivered as a thin fork of PI-Desktop
-- Base: PI-Desktop `0.25.0-beta.2` (host protocol v11, storage schema v38)
+- Base: PI-Desktop `0.25.0-beta.2` (host protocol v11, storage schema v39)
 - Supersedes: the positioning, navigation, and sending/automation non-goals of
   [04](04-wechat-private-domain-assistant.md) for this product line. 04 remains
   the historical P0 record; [05](05-wechat-assistant-p1a-data-path.md) remains
@@ -142,7 +142,8 @@ Conversations, media (image/video/voice/file cards), search with focus jumps,
 the read-only issue ledger, the scoped assistant panel, and the Customers
 directory keep the behavior documented in
 [05](05-wechat-assistant-p1a-data-path.md) and the product changelog. Outbound
-sending lives behind the guards in §5.
+sending lives behind the guards in §5; the send row can also request an
+operator-reviewed draft (§5.4).
 
 ### 4.4 Background refresh [Shipped]
 
@@ -218,6 +219,37 @@ Defaults (configurable): daily cap 200, same-conversation 3 per 90 seconds,
 duplicate content to 20 conversations per 24 hours, breaker after 2
 consecutive `missing`, takeover pause 30 minutes.
 
+### 5.4 Smart reply suggestions [Shipped — Phase B4]
+
+An operator can ask the PI agent for a reply draft on the open conversation.
+This is an operator-initiated suggestion, not auto reply: the human remains
+the sender.
+
+- **Draft only.** The agent reads through the four low-risk WeChat read tools
+  (`wechat_list_sessions`, `wechat_get_messages`, `wechat_list_contacts`,
+  `wechat_search_messages`) and returns one draft. No media tool, no send or
+  write tool, and no shell, filesystem, plugin, or browser tools.
+- **Hidden, bounded session.** Each request creates one hidden
+  `reply_suggest` host session that never appears in any user-facing list or
+  search and is reachable only by Main. Bounds: 60 s wall clock, at most 4
+  executed tool calls, 1200 output tokens, and a 2000-character final draft.
+  The session is deleted after the run; a startup sweep removes crash
+  leftovers older than 24 h. Hidden events persist to the transcript but are
+  not fanned out to the renderer or the LAN.
+- **Preview, never send.** A preview card offers Insert / Regenerate /
+  Dismiss; Insert fills the draft and focuses the composer. Nothing is sent
+  automatically — every send still goes through the §5 guards, which remain
+  the only outbound path.
+- **One global run.** A new request from any conversation cancels the older
+  run, whose conversation resolves `WECHAT_SUGGEST_CANCELLED`. Drafts stay
+  with their own conversation and never cross.
+- **Model.** The WeChat issue model when configured, otherwise the default
+  provider/model; no separate setting.
+
+Typed failures render localized copy in the send row, and an exhausted tool
+budget blocks further calls but still returns the final draft. All nine
+locales are complete.
+
 ## 6. Data model and contracts
 
 ### 6.1 Host-core storage [Shipped]
@@ -229,6 +261,10 @@ consecutive `missing`, takeover pause 30 minutes.
 - The last enabled administrator cannot be demoted or disabled; an
   administrator row always carries a non-empty PIN hash (enforced in the RPC
   and the store).
+- Schema v39 adds `sessions.session_kind` (`normal` | `reply_suggest`) as an
+  additive column; fresh init and the v38→v39 migration share the DDL and
+  the pre-migration backup, and every user-facing session list/search
+  filters hidden rows.
 - Schema v37 issue tables are unchanged.
 
 ### 6.2 Host RPC [Shipped]
@@ -287,6 +323,13 @@ placeholder and is gated with the rest when it ships.
 2. Quota, burst, duplicate limits, persistent breaker, global pause.
 3. Data audit detail and export of audit rows.
 
+### Phase B4 — smart reply suggestions [Shipped]
+
+Operator-initiated reply drafts through a hidden, bounded agent session: the
+four read-only WeChat tools, 60 s / 4 tool calls / 1200 output tokens,
+per-conversation drafts, Insert / Regenerate / Dismiss, and no automatic
+send. The read-only real-account acceptance has not run yet; see §10.
+
 ### Phase C — controlled auto reply [Planned]
 
 1. Shadow mode: full decision pipeline writes records, never sends.
@@ -308,7 +351,7 @@ formats, daily summary.
 
 ## 10. Known gaps and deferred items
 
-These are accepted Phase A deferrals and must not be read as implemented:
+These are accepted deferrals and must not be read as implemented:
 
 - Five-attempt/60 s selection lockout and push-based admin expiry (expiry is
   enforced on the next Main call).
@@ -320,6 +363,9 @@ These are accepted Phase A deferrals and must not be read as implemented:
   this mirrors the pre-existing thread read and is deferred with it.
 - Real-account Electron E2E for login/idle lock and the HEVC-degraded image
   path has not run; synthetic coverage exists.
+- The real-account read-only smart-reply acceptance has not run; the
+  suggestion path is covered synthetically (manager, IPC, view, and locale
+  tests). The existing real-account send acceptance remains a separate gate.
 - Export is still a placeholder; it must join the admin-gated settings
   surfaces when it ships.
 
