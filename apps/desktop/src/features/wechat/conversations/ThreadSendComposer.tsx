@@ -15,12 +15,15 @@ import {
 export type SendDisabledReason = "off" | "paused";
 
 /**
- * Stable suggest failure codes → the line that explains them. Literal catalog
- * keys live here, not at the call site, so the parity scan sees every reason
- * the view can render; an unknown code falls back to the generic copy instead
- * of leaving a raw `WECHAT_*` string on screen.
+ * Stable suggest failure codes → the catalog line that explains them, or
+ * `null` when the code has no specific line (the view then falls back to the
+ * generic copy instead of leaving a raw `WECHAT_*` string on screen).
+ *
+ * The renderer-keys scan only reads literal `t("…")` calls, so these keys are
+ * invisible to it; `wechat-suggest-reason-copy.test.mjs` closes that gap by
+ * proving every mapped key resolves to copy in all nine catalogs.
  */
-function suggestReasonCopyKey(errorCode: string): string {
+export function suggestReasonCopyKey(errorCode: string): string | null {
   switch (errorCode) {
     case "WECHAT_SUGGEST_UNAVAILABLE":
       return "privateDomain.send.suggestReason.unavailable";
@@ -41,7 +44,7 @@ function suggestReasonCopyKey(errorCode: string): string {
     case "WECHAT_RESTARTING":
       return "privateDomain.send.suggestReason.restarting";
     default:
-      return "privateDomain.send.suggestError";
+      return null;
   }
 }
 
@@ -200,7 +203,10 @@ export function ThreadSendComposerView({
       ) : null}
       {suggestError === null ? null : (
         <p className="wechat-send-suggest-error" role="alert">
-          {t(suggestReasonCopyKey(suggestError))}
+          {t(
+            suggestReasonCopyKey(suggestError) ??
+              "privateDomain.send.suggestError",
+          )}
         </p>
       )}
       <Textarea

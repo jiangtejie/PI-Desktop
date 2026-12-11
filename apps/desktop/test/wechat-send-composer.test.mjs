@@ -246,6 +246,11 @@ test("a send in flight holds the Suggest actions but not Dismiss", async () => {
       /<button[^>]*disabled=""[^>]*>Regenerate<\/button>/,
       "Regenerate waits for the send to settle",
     );
+    assert.match(
+      html,
+      /<button[^>]*wechat-send-composer-suggest[^>]*disabled=""/,
+      "the Suggest control waits for the send to settle",
+    );
     assert.match(html, /<button[^>]*>Dismiss<\/button>/, "Dismiss only clears the preview");
   });
 });
