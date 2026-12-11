@@ -17,6 +17,7 @@ import { planWorkspaceRequiredResult } from "./plan-workspace-error.js";
 import { accountModelStream } from "./request-usage.js";
 import { IdleCacheWarming } from "./idle-cache-warming.js";
 import { modeToolDenial, retainModeToolDeclaration, withModeExecutionGuard } from "./mode-tool-access.js";
+import { sessionAllowsTool, sessionToolDenial } from "./runtime-tool-policy.js";
 import { restoreHostedSearchReplay } from "./hosted-search-replay.js";
 import { requestExtensionUi } from "./extensions/ui-request.js";
 import { waitForOperation } from "./extensions/operation.js";
@@ -1153,6 +1154,13 @@ export type AgentRuntimeOptions = {
    * codemode-sandbox-boundary). Resolved by Electron main from settings.
    */
   codemodeEnabled?: boolean;
+  /**
+   * Session tool allowlist. When set, only these tool names are declared to
+   * the provider or allowed to execute; every other tool is denied with a
+   * session-scoped message. Used by hidden suggestion sessions that must stay
+   * on a narrow read surface. Omit for an ordinary mode-policy session.
+   */
+  allowedTools?: readonly string[];
   systemPrompt?: string;
   /** pi-compatible SYSTEM.md / APPEND_SYSTEM.md resolved for the session (issue #542). */
   customSystemPrompt?: CustomSystemPrompt;
@@ -1879,6 +1887,8 @@ export class DesktopAgentRuntime {
   readonly sessionId: string;
   /** Session mode, its definition and the claimed run turn (ADR mode-definitions). */
   private readonly modeState: RuntimeModeState;
+  /** Session tool allowlist; `null` keeps the ordinary mode policy. */
+  private readonly allowedTools: ReadonlySet<string> | null;
   /** Gate commands CompleteStage runs through the Host Bash path, by tool-call id. */
   private readonly modeGateCalls = new Map<string, ModeGateCommand["modeGate"]>();
   private get mode(): Mode {
@@ -2144,6 +2154,9 @@ export class DesktopAgentRuntime {
     // A restored checkpoint already compacted the window: stage
     // `on.compaction` injects apply from the first run turn.
     this.modeState = new RuntimeModeState(opts.mode, opts.modeDefinition, { compacted: Boolean(opts.compaction) });
+    // The allowlist is consulted by the first `rebuildToolCatalog` below, so
+    // it must be in place before any tool is built.
+    this.allowedTools = opts.allowedTools ? new Set(opts.allowedTools) : null;
     this.planningState = proposalKindForMode(this.mode) ? "planning" : "inactive";
     this.provider = opts.provider;
     this.thinkingLevel = clampThinkingLevel(opts.provider, opts.thinkingLevel);
@@ -2897,7 +2910,11 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
     }
     if (!transition) {
       if (!this.isToolAllowedInMode(context.toolCall.name)) {
-        return { block: true, reason: modeToolDenial(context.toolCall.name, this.mode) };
+        return {
+          block: true,
+          reason: sessionToolDenial(context.toolCall.name, this.allowedTools)
+            ?? modeToolDenial(context.toolCall.name, this.mode),
+        };
       }
       const blocked = await this.extensionToolCall(context);
       if (blocked?.block) return blocked;
@@ -4558,7 +4575,11 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
   private rebuildToolCatalog(): void {
     const catalog = new Map<string, AgentTool>();
     for (const tool of this.buildToolDefinitions()) {
-      if (!this.isToolAllowedInMode(tool.name) && !retainModeToolDeclaration(tool.name)) continue;
+      // Retained mode tools exist so a contract-level declaration survives a
+      // mode change. A session allowlist is stricter: nothing outside it is
+      // ever declared, including Write/Edit/Task.
+      if (!this.isToolAllowedInMode(tool.name) &&
+          (this.allowedTools !== null || !retainModeToolDeclaration(tool.name))) continue;
       // The execution mode is decided here, in one place, so no tool can grow
       // an accidental parallel batch: unknown tools remain sequential.
       // pi runs a whole batch sequentially when it holds one sequential tool;
@@ -4574,7 +4595,9 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
           ...tool,
           executionMode: builtin ? toolExecutionMode(tool.name, this.batchPlanner.supported) : "sequential",
         }),
-        () => this.isToolAllowedInMode(tool.name) ? undefined : modeToolDenial(tool.name, this.mode),
+        () => this.isToolAllowedInMode(tool.name)
+          ? undefined
+          : sessionToolDenial(tool.name, this.allowedTools) ?? modeToolDenial(tool.name, this.mode),
       );
       // Batch ordering wraps the mode guard: a call the guard rejects must
       // still release the calls ordered behind it in its batch.
@@ -4637,6 +4660,10 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
   }
 
   private isToolAllowedInMode(name: string): boolean {
+    // The session allowlist wins over every mode: a name outside it is never
+    // declared and never executes, and the caller learns the session-scoped
+    // reason below.
+    if (!sessionAllowsTool(name, this.allowedTools)) return false;
     if (this.modeState.isAgentLevel()) return true;
     // The contract level is read-only (Plan's hard deny, ADR mode-definitions
     // for every other contract mode or stage): inspection tools, plan-safe

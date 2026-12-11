@@ -206,6 +206,7 @@ function createRuntime(
     commandShell: CommandShellOption;
     jevApiKey: string;
     codemodeEnabled: boolean;
+    allowedTools: string[];
     turnId: string;
     host: { call: ReturnType<typeof vi.fn>; onNotification?: ReturnType<typeof vi.fn> };
     onEvent: (envelope: unknown) => void;
@@ -217,6 +218,7 @@ function createRuntime(
     mode: overrides.mode === "chat" ? "plan" : overrides.mode ?? "agent",
     jevApiKey: overrides.jevApiKey,
     codemodeEnabled: overrides.codemodeEnabled,
+    allowedTools: overrides.allowedTools,
     turnId: overrides.turnId,
     provider: overrides.provider ?? provider,
     readPluginModelContext: overrides.readPluginModelContext,
@@ -4883,6 +4885,77 @@ describe("DesktopAgentRuntime mode and tool composition", () => {
         "wechat_search_messages",
       ]);
       await contractRuntime.dispose();
+    }
+  });
+});
+
+describe("DesktopAgentRuntime session tool allowlist", () => {
+  it("declares only the allowlisted tools and drops mode tools", async () => {
+    const requests: string[][] = [];
+    const runtime = createRuntime({ allowedTools: ["wechat_get_messages"] });
+    const internal = runtime as any;
+    internal.models = {
+      streamSimple: (_model: unknown, context: { messages: AgentMessage[] }) => {
+        requests.push(getCurrentTools(context.messages).map((tool) => tool.name));
+        const message = assistantMessage({ content: [{ type: "text", text: "Draft ready." }] }) as AssistantMessage;
+        const stream = createAssistantMessageEventStream();
+        queueMicrotask(() => {
+          stream.push({ type: "start", partial: message });
+          stream.push({ type: "done", reason: "stop", message });
+          stream.end(message);
+        });
+        return stream;
+      },
+    };
+    try {
+      await runtime.prompt("Draft a reply.", "allowlist-user", "allowlist-turn");
+      // The provider sees exactly the allowlisted declaration: no shell, file,
+      // media, or delegation tools, including the mode tools that would
+      // otherwise be retained for a contract-level declaration.
+      expect(requests).toEqual([["wechat_get_messages"]]);
+      const exposed = (internal.agent.state.tools as AgentTool[]).map((tool) => tool.name);
+      expect(exposed).toEqual(["wechat_get_messages"]);
+      for (const name of ["Bash", "Read", "wechat_get_media", "Task", "ToolSearch"]) {
+        expect(exposed).not.toContain(name);
+      }
+      // No catalog entries hide outside the declaration either.
+      expect([...internal.toolCatalog.keys()]).toEqual(["wechat_get_messages"]);
+    } finally {
+      await runtime.dispose();
+    }
+  });
+
+  it("denies a tool call outside the allowlist instead of executing it", async () => {
+    const requests: AgentMessage[][] = [];
+    const host = { call: vi.fn(async (_method: string) => ({ ok: true, content: "unexpected" })) };
+    const runtime = createRuntime({ host, allowedTools: ["wechat_get_messages"] });
+    (runtime as any).models = { streamSimple: scriptedStream([[
+      toolCall("blocked-bash", "Bash", { command: "whoami" }),
+    ]], requests) };
+    try {
+      await runtime.prompt("Draft a reply.", "allowlist-user", "allowlist-turn");
+      // Bash is not declared, so pi refuses the call before any tool runs and
+      // nothing reaches the Host.
+      expect(host.call.mock.calls.filter(([method]) => method === "tools.execute")).toEqual([]);
+      expect(requests).toHaveLength(2);
+      const results = toolResults(requests[1]);
+      expect(results.map(({ id, isError }) => [id, isError])).toEqual([["blocked-bash", true]]);
+
+      // The runtime's own guard (the one `beforeToolCall` and the catalog's
+      // execution guard inherit) refuses a resolved call outside the allowlist
+      // with the session-scoped denial, never the mode wording.
+      const denial = await (runtime as any).beforeToolCall({
+        toolCall: toolCall("blocked-bash-2", "Bash", { command: "whoami" }),
+        args: { command: "whoami" },
+        assistantMessage: assistantMessage({ content: [toolCall("blocked-bash-2", "Bash", { command: "whoami" })] }),
+        context: { messages: [], tools: [] },
+      });
+      expect(denial).toEqual({
+        block: true,
+        reason: "Tool Bash is not available in this session. Continue with the tools you have and answer the user's request.",
+      });
+    } finally {
+      await runtime.dispose();
     }
   });
 });
