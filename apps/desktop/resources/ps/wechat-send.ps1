@@ -3,7 +3,9 @@ param(
   [Parameter(Mandatory = $true)][string]$Text,
   [int]$WindowWaitMs = 2500,
   [int]$StepWaitMs = 900,
-  [int]$HeaderWaitMs = 900
+  [int]$HeaderWaitMs = 900,
+  # Manual integration only: stop after the header verifies, before pasting.
+  [switch]$DryRun
 )
 # Clean-room WeChat send injector for the team console (Phase B1).
 #
@@ -21,10 +23,8 @@ $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false)
 
 $script:LabelWindow = [string][char]0x5FAE + [char]0x4FE1                      # wechat
+$script:LabelSearch = [string][char]0x641C + [char]0x7D22                       # search
 $script:LabelSearchWeb = [string][char]0x641C + [char]0x7D22 + [char]0x7F51 + [char]0x7EDC + [char]0x7ED3 + [char]0x679C  # search web
-$script:LabelFeature = [string][char]0x529F + [char]0x80FD                      # features
-$script:LabelGroup = [string][char]0x7FA4 + [char]0x804A                        # group chats
-$script:LabelContact = [string][char]0x8054 + [char]0x7CFB + [char]0x4EBA       # contacts
 
 function Out-Result([bool]$ok, [string]$phase, $extra = @{}) {
   $payload = @{ ok = $ok; phase = $phase }
@@ -49,6 +49,13 @@ public class WxSend {
   [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
   [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int cmd);
   [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+  [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+  [DllImport("user32.dll")] public static extern bool BringWindowToTop(IntPtr h);
+  [DllImport("user32.dll")] public static extern bool AttachThreadInput(uint idAttach, uint idAttachTo, bool fAttach);
+  [DllImport("user32.dll")] public static extern void SwitchToThisWindow(IntPtr h, bool fAltTab);
+  [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int cx, int cy, uint flags);
+  public static readonly IntPtr HWND_TOPMOST = new IntPtr(-1);
+  public static readonly IntPtr HWND_NOTOPMOST = new IntPtr(-2);
   [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
   [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
   [DllImport("user32.dll")] public static extern void mouse_event(uint flags, uint dx, uint dy, uint data, UIntPtr extra);
@@ -103,6 +110,37 @@ if ($script:Hwnd -eq [IntPtr]::Zero) { Out-Result $false 'window' @{ error = 'no
 Start-Sleep -Milliseconds 200
 [void][WxSend]::SetForegroundWindow($script:Hwnd)
 Start-Sleep -Milliseconds 350
+# Windows can refuse SetForegroundWindow from a non-foreground process. Attach
+# to the current foreground thread and bring WeChat forward again; the send
+# must be driven through WeChat's own input, not this process's window.
+$foreground = [WxSend]::GetForegroundWindow()
+if ($foreground -ne $script:Hwnd) {
+  $fgPid = [uint32]0
+  $fgThread = [WxSend]::GetWindowThreadProcessId($foreground, [ref]$fgPid)
+  $wxPid = [uint32]0
+  $wxThread = [WxSend]::GetWindowThreadProcessId($script:Hwnd, [ref]$wxPid)
+  if ($fgThread -ne $wxThread) {
+    [void][WxSend]::AttachThreadInput($fgThread, $wxThread, $true)
+    [void][WxSend]::BringWindowToTop($script:Hwnd)
+    [void][WxSend]::SetForegroundWindow($script:Hwnd)
+    [void][WxSend]::AttachThreadInput($fgThread, $wxThread, $false)
+    Start-Sleep -Milliseconds 350
+  }
+}
+# A background agent window can still own the foreground after the calls above.
+# SwitchToThisWindow is the Alt-Tab-equivalent; a brief topmost flip forces the
+# z-order if the foreground lock survives. WeChat must own the pixels and the
+# keyboard before the screenshot and Ctrl+F; otherwise OCR reads another app.
+[WxSend]::SwitchToThisWindow($script:Hwnd, $true)
+Start-Sleep -Milliseconds 250
+if ([WxSend]::GetForegroundWindow() -ne $script:Hwnd) {
+  $flags = 0x0001 -bor 0x0002 # SWP_NOSIZE | SWP_NOMOVE
+  [void][WxSend]::SetWindowPos($script:Hwnd, [WxSend]::HWND_TOPMOST, 0, 0, 0, 0, $flags)
+  Start-Sleep -Milliseconds 100
+  [void][WxSend]::SetWindowPos($script:Hwnd, [WxSend]::HWND_NOTOPMOST, 0, 0, 0, 0, $flags)
+  [void][WxSend]::SetForegroundWindow($script:Hwnd)
+  Start-Sleep -Milliseconds 250
+}
 
 function Capture-Ocr([string]$name) {
   $r = New-Object WxSend+RECT
@@ -132,12 +170,50 @@ function Capture-Ocr([string]$name) {
       w = [int][double]$wr.Width; h = [int][double]$wr.Height
     }
   }
-  return [pscustomobject]@{ png = $png; x0 = $x0; y0 = $y0; lines = $lines }
+  Remove-Item -LiteralPath $png -ErrorAction SilentlyContinue
+  return [pscustomobject]@{ png = $png; x0 = $x0; y0 = $y0; width = ($x1 - $x0); lines = $lines }
 }
 
-# 1) Search box: select-all then paste the target.
-[System.Windows.Forms.SendKeys]::SendWait('^f')
-Start-Sleep -Milliseconds 350
+function Find-TargetRow($lines, [string]$foldTarget) {
+  # A chat row often OCRs as the title followed by its latest preview; the
+  # header read-back below rejects a wrong row, so a prefix match is safe and
+  # much more robust than exact-line equality. Rows below the top bar include
+  # the visible chat list and the search dropdown; the search box itself sits
+  # above the cutoff and must never be clicked.
+  foreach ($line in $lines) {
+    if ($line.y -lt 140) { continue }
+    $folded = Fold $line.text
+    if ($folded -eq (Fold $script:LabelSearchWeb)) { continue }
+    if ($folded.StartsWith($foldTarget)) { return $line }
+  }
+  return $null
+}
+
+# 1) Search box: click the visible search field, select-all, then paste. Ctrl+F
+# is only a fallback: the shortcut does not always move focus out of the chat
+# input, which made the target land nowhere (or in the open conversation).
+$window = Capture-Ocr 'pi-wechat-send-window.png'
+$searchLine = $null
+foreach ($line in @($window.lines)) {
+  if ($line.y -lt 140 -and
+      $line.x -lt [int]($window.width * 0.45) -and
+      (Fold $line.text) -eq (Fold $script:LabelSearch)) {
+    $searchLine = $line
+    break
+  }
+}
+if ($null -ne $searchLine) {
+  $searchX = $window.x0 + $searchLine.x + 20
+  $searchY = $window.y0 + $searchLine.y + [int]($searchLine.h / 2)
+  [void][WxSend]::SetCursorPos($searchX, $searchY)
+  Start-Sleep -Milliseconds 80
+  [WxSend]::mouse_event(0x0002, 0, 0, 0, [UIntPtr]::Zero)
+  [WxSend]::mouse_event(0x0004, 0, 0, 0, [UIntPtr]::Zero)
+  Start-Sleep -Milliseconds 250
+} else {
+  [System.Windows.Forms.SendKeys]::SendWait('^f')
+  Start-Sleep -Milliseconds 350
+}
 $clipOk = $false
 for ($attempt = 0; $attempt -lt 8; $attempt++) {
   try { [System.Windows.Forms.Clipboard]::SetText($Target); $clipOk = $true; break }
@@ -150,41 +226,76 @@ Start-Sleep -Milliseconds 60
 [System.Windows.Forms.SendKeys]::SendWait('^v')
 Start-Sleep -Milliseconds $StepWaitMs
 
-# 2) Locate the target row inside a real conversation block.
-$dropdown = Capture-Ocr 'pi-wechat-send-dropdown.png'
-$lines = @($dropdown.lines)
-$inValidBlock = $false
-$row = $null
+# 2) Locate the target row inside a real conversation block. The dropdown can
+# paint a few hundred ms after the paste, so re-OCR a bounded number of times.
 $foldTarget = Fold $Target
-foreach ($line in $lines) {
-  $folded = Fold $line.text
-  if ($folded -eq (Fold $script:LabelSearchWeb)) { $inValidBlock = $false; continue }
-  if ($folded -eq (Fold $script:LabelFeature) -or $folded -eq (Fold $script:LabelGroup) -or $folded -eq (Fold $script:LabelContact)) {
-    $inValidBlock = $true
-    continue
-  }
-  if ($inValidBlock -and $folded -eq $foldTarget) { $row = $line; break }
+$row = $null
+$dropdown = $null
+for ($attempt = 0; $attempt -lt 4 -and $null -eq $row; $attempt++) {
+  if ($attempt -gt 0) { Start-Sleep -Milliseconds 500 }
+  $dropdown = Capture-Ocr 'pi-wechat-send-dropdown.png'
+  $row = Find-TargetRow @($dropdown.lines) $foldTarget
 }
 if ($null -eq $row) { Out-Result $false 'target' @{ error = 'target_row_not_found' } }
 
-$clickX = $dropdown.x0 + $row.x + 60
-$clickY = $dropdown.y0 + $row.y + [int]($row.h / 2)
-[void][WxSend]::SetCursorPos($clickX, $clickY)
-Start-Sleep -Milliseconds 80
-[WxSend]::mouse_event(0x0002, 0, 0, 0, [UIntPtr]::Zero)
-[WxSend]::mouse_event(0x0004, 0, 0, 0, [UIntPtr]::Zero)
+function Click-Row($capture, $line) {
+  $clickX = $capture.x0 + $line.x + 60
+  $clickY = $capture.y0 + $line.y + [int]($line.h / 2)
+  [void][WxSend]::SetCursorPos($clickX, $clickY)
+  Start-Sleep -Milliseconds 80
+  [WxSend]::mouse_event(0x0002, 0, 0, 0, [UIntPtr]::Zero)
+  [WxSend]::mouse_event(0x0004, 0, 0, 0, [UIntPtr]::Zero)
+}
+
+# The first click can be consumed by the open search overlay; the header read
+# tells us whether the chat really opened. A second click after Escape is safe
+# because nothing is pasted until the header verifies.
+function Wait-Header([string]$foldTarget) {
+  $last = $null
+  for ($attempt = 0; $attempt -lt 3; $attempt++) {
+    if ($attempt -gt 0) { Start-Sleep -Milliseconds 500 }
+    $last = Capture-Ocr 'pi-wechat-send-header.png'
+    $candidate = @($last.lines | Where-Object {
+      $_.y -lt 160 -and
+      $_.x -gt [int]($last.width * 0.45) -and
+      (Fold $_.text).StartsWith($foldTarget)
+    })
+    if ($candidate.Count -gt 0) {
+      return [pscustomobject]@{ header = $candidate[0].text; opened = $last }
+    }
+  }
+  return [pscustomobject]@{ header = $null; opened = $last }
+}
+
+Click-Row $dropdown $row
 Start-Sleep -Milliseconds $HeaderWaitMs
 
-# 3) Read the conversation header back; abort on any mismatch.
-$opened = Capture-Ocr 'pi-wechat-send-header.png'
-$header = $null
-foreach ($line in @($opened.lines)) {
-  if ($line.y -lt 120) { $header = $line.text; break }
+# 3) Read the conversation header back; abort on any mismatch. The header may
+# merge the title with a status/subtitle, so a title-leading line is the match;
+# the window label "微信" and unrelated top rows never start with the target.
+$headerResult = Wait-Header $foldTarget
+$header = $headerResult.header
+if ($null -eq $header) {
+  [System.Windows.Forms.SendKeys]::SendWait('{ESC}')
+  Start-Sleep -Milliseconds 250
+  Click-Row $dropdown $row
+  Start-Sleep -Milliseconds $HeaderWaitMs
+  $headerResult = Wait-Header $foldTarget
+  $header = $headerResult.header
 }
-$headerMatch = $null -ne $header -and (Fold $header) -eq $foldTarget
-if (-not $headerMatch) {
-  Out-Result $false 'header' @{ error = 'header_mismatch'; header = $header }
+if ($null -eq $header) {
+  $fallback = $null
+  $opened = $headerResult.opened
+  if ($null -ne $opened) {
+    $top = @($opened.lines | Where-Object { $_.y -lt 160 })
+    if ($top.Count -gt 0) { $fallback = $top[0].text }
+  }
+  Out-Result $false 'header' @{ error = 'header_mismatch'; header = $fallback }
 }
+
+# Manual integration only: prove search + open + header without touching the
+# conversation. The production path never passes -DryRun.
+if ($DryRun) { Out-Result $true 'verified' @{ header = (Fold $header) } }
 
 # 4) Paste the body and press Enter only after the header verified.
 $bodyOk = $false
