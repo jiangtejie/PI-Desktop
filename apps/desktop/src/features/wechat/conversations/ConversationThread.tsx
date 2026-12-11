@@ -286,9 +286,10 @@ export function ConversationThread({
   useLayoutEffect(() => {
     if (!sendTickPendingRef.current) return;
     sendTickPendingRef.current = false;
+    if (sendTickSessionId !== session?.id) return;
     const list = listRef.current;
     if (list !== null) list.scrollTop = list.scrollHeight;
-  }, [messages]);
+  }, [messages, sendTickSessionId, session?.id]);
 
   const jumpToLatest = () => {
     const list = listRef.current;

@@ -103,6 +103,8 @@ export const es = {
         duplicate: "Este mensaje exacto llegó hoy a demasiadas conversaciones.",
         halted: "El envío se pausó tras varios envíos sin verificar. Un administrador puede restablecer el bloqueo.",
         restarting: "El servicio de WeChat se está reiniciando. Inténtalo de nuevo en un momento.",
+        notConnected: "El servicio de WeChat no está conectado. Vuelve a conectarlo en Ajustes > WeChat.",
+        timeout: "El servicio de WeChat no respondió a tiempo.",
         permission: "Se requiere una sesión de operador en turno para enviar.",
       },
     },

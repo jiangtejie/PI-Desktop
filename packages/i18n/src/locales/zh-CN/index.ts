@@ -103,6 +103,8 @@ export const zhCN = {
         duplicate: "相同内容今天已发送到过多会话。",
         halted: "连续发送未通过校验，发送已自动暂停，管理员可重置断路器。",
         restarting: "微信服务正在重启，请稍后再试。",
+        notConnected: "微信服务未连接，请在“设置 > 微信”中重新连接。",
+        timeout: "微信服务响应超时。",
         permission: "发送需要当班操作员会话。",
       },
     },

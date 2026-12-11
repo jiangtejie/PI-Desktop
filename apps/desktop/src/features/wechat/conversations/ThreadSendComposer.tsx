@@ -4,37 +4,13 @@ import { WECHAT_SEND_TEXT_MAX } from "@pi-desktop/shared";
 import { Button, Textarea } from "../../../components/ui";
 import { useAppStore } from "../../../stores/app-store";
 import { composerSubmits } from "./composer-keys";
-import type { SendComposerEntry, SendComposerStatus } from "./send-composer-state";
+import {
+  sendReasonCopyKey,
+  type SendComposerEntry,
+  type SendComposerStatus,
+} from "./send-composer-state";
 
 export type SendDisabledReason = "off" | "paused";
-
-/**
- * One send-policy failure code → the row that explains it. A thrown send
- * keeps its stable Main code; mapping it here is what turns "failed" into
- * "paused", "limit reached", or "breaker tripped".
- */
-export function sendReasonCopyKey(errorCode: string | null | undefined): string | null {
-  switch (errorCode) {
-    case "WECHAT_SEND_PAUSED":
-      return "privateDomain.send.reason.paused";
-    case "WECHAT_SEND_DISABLED":
-      return "privateDomain.send.reason.disabled";
-    case "WECHAT_SEND_LIMIT":
-      return "privateDomain.send.reason.limit";
-    case "WECHAT_SEND_BURST":
-      return "privateDomain.send.reason.burst";
-    case "WECHAT_SEND_DUPLICATE":
-      return "privateDomain.send.reason.duplicate";
-    case "WECHAT_SEND_HALTED":
-      return "privateDomain.send.reason.halted";
-    case "WECHAT_RESTARTING":
-      return "privateDomain.send.reason.restarting";
-    case "PERMISSION_DENIED":
-      return "privateDomain.send.reason.permission";
-    default:
-      return null;
-  }
-}
 
 /**
  * The thread's guarded send row (Phase B1, default off).

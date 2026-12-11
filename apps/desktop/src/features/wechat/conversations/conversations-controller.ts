@@ -218,8 +218,12 @@ export function createConversationsController(api: WechatDataApi): Conversations
   // A poll never overlaps itself: it publishes no loading flag, so a slow tick
   // would otherwise start a second read of the same list.
   let polling = false;
-  /** Opens currently guarded by an in-flight send (manual or later auto). */
-  const sendInFlight = new Set<string>();
+  /**
+   * Send attempts per conversation. A second send can start while the first
+   * one is still reconciling, so the gate releases only when the last one
+   * settles; a plain boolean would reopen the stale-poll window.
+   */
+  const sendInFlight = new Map<string, number>();
   /** Advanced when a send starts, so a poll that crossed it cannot publish. */
   let sendEpoch = 0;
   const listeners = new Set<() => void>();
@@ -597,13 +601,15 @@ export function createConversationsController(api: WechatDataApi): Conversations
   const setSendInFlight = (sessionId: string, inFlight: boolean) => {
     if (disposed) return;
     if (inFlight) {
-      sendInFlight.add(sessionId);
+      sendInFlight.set(sessionId, (sendInFlight.get(sessionId) ?? 0) + 1);
       // Fence any poll that started before this send; its page and tail belong
       // to the pre-send store and would repaint over the verification window.
       sendEpoch += 1;
       return;
     }
-    sendInFlight.delete(sessionId);
+    const remaining = (sendInFlight.get(sessionId) ?? 0) - 1;
+    if (remaining > 0) sendInFlight.set(sessionId, remaining);
+    else sendInFlight.delete(sessionId);
   };
   const refreshAfterSend = async (sessionId: string) => {
     if (disposed) return;

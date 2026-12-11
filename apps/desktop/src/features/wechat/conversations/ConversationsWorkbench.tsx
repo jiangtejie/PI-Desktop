@@ -109,9 +109,9 @@ import type { WechatDataApi } from "../wechat-data-api";
 import { sendWechatMessage } from "../wechat-send-api";
 import {
   createSendComposerStore,
+  sendSettleDecision,
   type SendComposerEntry,
 } from "./send-composer-state";
-import { sendReasonCopyKey } from "./ThreadSendComposer";
 
 /** How long typing settles before a query reaches the data service. */
 const SEARCH_DEBOUNCE_MS = 200;
@@ -387,28 +387,25 @@ export function ConversationsWorkbench({
   useEffect(() => {
     sendSettledRef.current = (sessionId, entry) => {
       if (!mountedRef.current) return;
-      if (sessionId === activeIdRef.current && focusRef.current === null) {
+      const decision = sendSettleDecision({
+        sessionId,
+        entry,
+        activeSessionId: activeIdRef.current,
+        focused: focusRef.current !== null,
+      });
+      if (decision.scrollToLatest) {
         setSendSignal((previous) => ({
           sessionId,
           tick: (previous?.tick ?? 0) + 1,
         }));
       }
-      const copyKey =
-        entry.status === "failed"
-          ? (sendReasonCopyKey(entry.errorCode) ?? "privateDomain.send.failed")
-          : entry.status === null
-            ? null
-            : `privateDomain.send.${entry.status}`;
-      if (entry.auditFailed) {
+      // The thread carries the persistent audit warning when it is open; a
+      // background conversation needs the toast or the operator misses it.
+      if (entry.auditFailed && sessionId !== activeIdRef.current) {
         showToast(t("privateDomain.send.auditFailed"), { variant: "error" });
       }
-      if (
-        sessionId !== activeIdRef.current &&
-        entry.status !== null &&
-        entry.status !== "verified" &&
-        copyKey !== null
-      ) {
-        showToast(t(copyKey), { variant: "error" });
+      if (decision.toastKey !== null) {
+        showToast(t(decision.toastKey), { variant: "error" });
       }
       // Keep the poll out until the list and thread agree with the send result.
       void refreshAfterSend(sessionId).finally(() => {
@@ -566,11 +563,9 @@ export function ConversationsWorkbench({
     }
   };
   const handleSend = () => {
-    if (state.activeSessionId === null) return;
-    void sendStore.submit(
-      state.activeSessionId,
-      state.activeSession?.title ?? state.activeSessionId,
-    );
+    const active = state.activeSession;
+    if (active === null) return;
+    void sendStore.submit(active.id, active.title);
   };
   return (
     <ConversationsWorkbenchView

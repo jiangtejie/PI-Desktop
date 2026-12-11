@@ -21,7 +21,7 @@ async function withComposer(run) {
     optimizeDeps: { noDiscovery: true, include: [] },
   });
   try {
-    const { ThreadSendComposerView, sendReasonCopyKey } = await server.ssrLoadModule(
+    const { ThreadSendComposerView } = await server.ssrLoadModule(
       "/src/features/wechat/conversations/ThreadSendComposer.tsx",
     );
     const i18n = createInstance();
@@ -43,7 +43,7 @@ async function withComposer(run) {
           }),
         ),
       );
-    return await run({ render, sendReasonCopyKey });
+    return await run({ render });
   } finally {
     await server.close();
   }
@@ -74,11 +74,7 @@ test("the composer states why sending is unavailable", async () => {
 });
 
 test("a policy failure names the rule instead of a bare 'failed'", async () => {
-  await withComposer(({ render, sendReasonCopyKey }) => {
-    assert.equal(sendReasonCopyKey("WECHAT_SEND_PAUSED"), "privateDomain.send.reason.paused");
-    assert.equal(sendReasonCopyKey("WECHAT_SEND_HALTED"), "privateDomain.send.reason.halted");
-    assert.equal(sendReasonCopyKey("NOT_A_SEND_CODE"), null);
-
+  await withComposer(({ render }) => {
     const paused = render({
       text: "hello",
       status: "failed",

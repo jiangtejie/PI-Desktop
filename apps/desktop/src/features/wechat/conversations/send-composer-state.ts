@@ -44,6 +44,71 @@ const EMPTY: SendComposerEntry = Object.freeze({
   auditFailed: false,
 });
 
+/**
+ * One send-policy failure code → the row that explains it. A thrown send
+ * keeps its stable Main code; mapping it here turns "failed" into "paused",
+ * "limit reached", or "breaker tripped".
+ */
+export function sendReasonCopyKey(
+  errorCode: string | null | undefined,
+): string | null {
+  switch (errorCode) {
+    case "WECHAT_SEND_PAUSED":
+      return "privateDomain.send.reason.paused";
+    case "WECHAT_SEND_DISABLED":
+      return "privateDomain.send.reason.disabled";
+    case "WECHAT_SEND_LIMIT":
+      return "privateDomain.send.reason.limit";
+    case "WECHAT_SEND_BURST":
+      return "privateDomain.send.reason.burst";
+    case "WECHAT_SEND_DUPLICATE":
+      return "privateDomain.send.reason.duplicate";
+    case "WECHAT_SEND_HALTED":
+      return "privateDomain.send.reason.halted";
+    case "WECHAT_RESTARTING":
+      return "privateDomain.send.reason.restarting";
+    case "WECHAT_NOT_CONNECTED":
+      return "privateDomain.send.reason.notConnected";
+    case "WECHAT_TIMEOUT":
+      return "privateDomain.send.reason.timeout";
+    case "PERMISSION_DENIED":
+      return "privateDomain.send.reason.permission";
+    default:
+      return null;
+  }
+}
+
+export type SendSettleDecision = {
+  /** The settled conversation is open and not focused: follow the new tail. */
+  scrollToLatest: boolean;
+  /** A toast for a failure in a conversation the operator already left. */
+  toastKey: string | null;
+};
+
+export function sendSettleDecision(input: {
+  sessionId: string;
+  entry: SendComposerEntry;
+  activeSessionId: string | null;
+  focused: boolean;
+}): SendSettleDecision {
+  const scrollToLatest =
+    input.sessionId === input.activeSessionId && !input.focused;
+  if (input.sessionId === input.activeSessionId) {
+    return { scrollToLatest, toastKey: null };
+  }
+  const { status, errorCode } = input.entry;
+  if (status === null || status === "verified") {
+    return { scrollToLatest, toastKey: null };
+  }
+  return {
+    scrollToLatest,
+    toastKey:
+      status === "failed"
+        ? (sendReasonCopyKey(errorCode) ?? "privateDomain.send.failed")
+        : `privateDomain.send.${status}`,
+  };
+}
+
 export function createSendComposerStore(deps: {
   send: (input: SendComposerInput) => Promise<WechatSendOutcome>;
   onSendStart?: (sessionId: string) => void;
@@ -87,8 +152,8 @@ export function createSendComposerStore(deps: {
         status: result.status,
         errorCode: null,
         auditFailed: result.auditFailed === true,
-        // A verified send owns the body that was sent; any draft typed into
-        // this conversation since then (a switched-back tab) stays.
+        // The textarea is disabled while busy, so this body is still the
+        // draft that was sent; a verified verdict clears it.
         ...(result.status === "verified" ? { text: "" } : {}),
       };
     } catch (error) {

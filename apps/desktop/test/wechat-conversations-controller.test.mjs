@@ -2206,6 +2206,31 @@ test("a quiet refresh yields while a send is in flight", async () => {
   assert.equal(sessionReads, readsAfterLoad + 1, "the poll resumes after the send");
 });
 
+test("overlapping sends keep the poll out until the last one settles", async () => {
+  let sessionReads = 0;
+  const api = {
+    ensureConnected: async () => CONNECTED,
+    sessions: async () => {
+      sessionReads += 1;
+      return { sessions: [SESSION_A], coverage: COVERAGE, nextCursor: null };
+    },
+    messages: async () => ({ messages: [MESSAGE_A], nextCursor: null }),
+  };
+  const controller = createConversationsController(api);
+  await controller.load();
+  const readsAfterLoad = sessionReads;
+
+  controller.setSendInFlight("a", true);
+  controller.setSendInFlight("a", true);
+  controller.setSendInFlight("a", false);
+  await controller.refreshQuiet();
+  assert.equal(sessionReads, readsAfterLoad, "the first settle does not release the gate");
+
+  controller.setSendInFlight("a", false);
+  await controller.refreshQuiet();
+  assert.equal(sessionReads, readsAfterLoad + 1, "the last settle releases the gate");
+});
+
 test("a quiet refresh that started before a send drops its late answer", async () => {
   const pollGate = deferred();
   let sessionReads = 0;
@@ -2367,4 +2392,38 @@ test("a send refresh for an inactive conversation leaves the open thread alone",
   assert.equal(messageCalls, callsAfterLoad, "only the list refreshes for another conversation");
   assert.deepEqual(controller.getState().sessions, sessionsData);
   assert.equal(controller.getState().activeSessionId, "a");
+});
+
+test("a user search started during a send refresh wins over its late page", async () => {
+  const gate = deferred();
+  let sessionsCalls = 0;
+  const api = {
+    ensureConnected: async () => CONNECTED,
+    sessions: async () => {
+      sessionsCalls += 1;
+      if (sessionsCalls === 2) return gate.promise;
+      return {
+        sessions: sessionsCalls === 3 ? [SESSION_B] : [SESSION_A],
+        coverage: COVERAGE,
+        nextCursor: null,
+      };
+    },
+    messages: async (query) => ({
+      messages: query.sessionId === "b" ? [MESSAGE_B] : [MESSAGE_A],
+      nextCursor: null,
+    }),
+    searchMessages: async () => ({ messages: [], nextCursor: null }),
+  };
+  const controller = createConversationsController(api);
+  await controller.load();
+
+  const refreshing = controller.refreshAfterSend("a");
+  await controller.search("beta");
+  gate.resolve({ sessions: [SESSION_A, SESSION_B], coverage: COVERAGE, nextCursor: null });
+  await refreshing;
+
+  const state = controller.getState();
+  assert.equal(state.query, "beta");
+  assert.deepEqual(state.sessions, [SESSION_B], "the user's page is the one that lands");
+  assert.equal(state.activeSessionId, "a", "the send refresh never moves the selection");
 });

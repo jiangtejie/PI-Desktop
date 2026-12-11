@@ -103,6 +103,8 @@ export const zhTW = {
         duplicate: "相同內容今天已傳送到過多會話。",
         halted: "連續傳送未通過校驗，傳送已自動暫停，管理員可重設斷路器。",
         restarting: "微信服務正在重新啟動，請稍後再試。",
+        notConnected: "微信服務未連線，請在「設定 > 微信」中重新連線。",
+        timeout: "微信服務回應逾時。",
         permission: "傳送需要當班操作員工作階段。",
       },
     },

@@ -103,6 +103,8 @@ export const ko = {
         duplicate: "동일한 내용이 오늘 너무 많은 대화에 전송되었습니다.",
         halted: "검증되지 않은 전송이 반복되어 전송이 일시중지되었습니다. 관리자가 차단기를 재설정할 수 있습니다.",
         restarting: "WeChat 서비스가 다시 시작 중입니다. 잠시 후 다시 시도하세요.",
+        notConnected: "WeChat 서비스가 연결되어 있지 않습니다. 설정 > WeChat에서 다시 연결하세요.",
+        timeout: "WeChat 서비스가 제시간에 응답하지 않았습니다.",
         permission: "전송하려면 교대 중인 운영자 세션이 필요합니다.",
       },
     },

@@ -13,9 +13,8 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 
 register(pathToFileURL(join(import.meta.dirname, "helpers/ts-import-hooks.mjs")));
-const { createSendComposerStore } = await import(
-  "../src/features/wechat/conversations/send-composer-state.ts"
-);
+const { createSendComposerStore, sendReasonCopyKey, sendSettleDecision } =
+  await import("../src/features/wechat/conversations/send-composer-state.ts");
 
 function deferred() {
   let resolve;
@@ -148,4 +147,90 @@ test("empty and whitespace bodies never call the sender", async () => {
   await store.submit("a", "Alpha");
   assert.equal(sends, 0);
   assert.equal(store.get("a").busy, false);
+});
+
+test("policy codes map to literal catalog keys and unknown codes fall back", () => {
+  assert.equal(sendReasonCopyKey("WECHAT_SEND_PAUSED"), "privateDomain.send.reason.paused");
+  assert.equal(sendReasonCopyKey("WECHAT_SEND_HALTED"), "privateDomain.send.reason.halted");
+  assert.equal(
+    sendReasonCopyKey("WECHAT_NOT_CONNECTED"),
+    "privateDomain.send.reason.notConnected",
+  );
+  assert.equal(sendReasonCopyKey("WECHAT_TIMEOUT"), "privateDomain.send.reason.timeout");
+  assert.equal(sendReasonCopyKey("NOT_A_SEND_CODE"), null);
+  assert.equal(sendReasonCopyKey(null), null);
+});
+
+test("a settled send scrolls only the open, unfocused conversation", () => {
+  const entry = {
+    text: "",
+    busy: false,
+    status: "verified",
+    errorCode: null,
+    auditFailed: false,
+  };
+  assert.deepEqual(
+    sendSettleDecision({
+      sessionId: "a",
+      entry,
+      activeSessionId: "a",
+      focused: false,
+    }),
+    { scrollToLatest: true, toastKey: null },
+  );
+  assert.deepEqual(
+    sendSettleDecision({
+      sessionId: "a",
+      entry,
+      activeSessionId: "a",
+      focused: true,
+    }),
+    { scrollToLatest: false, toastKey: null },
+  );
+  assert.deepEqual(
+    sendSettleDecision({
+      sessionId: "b",
+      entry,
+      activeSessionId: "a",
+      focused: false,
+    }),
+    { scrollToLatest: false, toastKey: null },
+  );
+});
+
+test("a failure in a conversation the operator left raises a toast key", () => {
+  const failed = (status, errorCode = null) => ({
+    text: "kept",
+    busy: false,
+    status,
+    errorCode,
+    auditFailed: false,
+  });
+  assert.deepEqual(
+    sendSettleDecision({
+      sessionId: "b",
+      entry: failed("failed", "WECHAT_SEND_PAUSED"),
+      activeSessionId: "a",
+      focused: false,
+    }),
+    { scrollToLatest: false, toastKey: "privateDomain.send.reason.paused" },
+  );
+  assert.deepEqual(
+    sendSettleDecision({
+      sessionId: "b",
+      entry: failed("missing"),
+      activeSessionId: "a",
+      focused: false,
+    }),
+    { scrollToLatest: false, toastKey: "privateDomain.send.missing" },
+  );
+  assert.deepEqual(
+    sendSettleDecision({
+      sessionId: "b",
+      entry: failed("verified"),
+      activeSessionId: "a",
+      focused: false,
+    }),
+    { scrollToLatest: false, toastKey: null },
+  );
 });

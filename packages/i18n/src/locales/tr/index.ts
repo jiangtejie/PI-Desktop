@@ -103,6 +103,8 @@ export const tr = {
         duplicate: "Bu içerik bugün çok fazla sohbete gönderildi.",
         halted: "Doğrulanamayan gönderimler nedeniyle gönderim duraklatıldı. Bir yönetici kesiciyi sıfırlayabilir.",
         restarting: "WeChat hizmeti yeniden başlatılıyor. Birazdan tekrar deneyin.",
+        notConnected: "WeChat hizmeti bağlı değil. Ayarlar > WeChat bölümünden yeniden bağlanın.",
+        timeout: "WeChat hizmeti zamanında yanıt vermedi.",
         permission: "Göndermek için vardiyadaki operatör oturumu gerekir.",
       },
     },

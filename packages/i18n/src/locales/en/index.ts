@@ -101,6 +101,8 @@ export const en = {
         duplicate: "This exact message has reached too many conversations today.",
         halted: "Sending is paused after repeated unverified sends. An administrator can reset the breaker.",
         restarting: "The WeChat service is restarting. Try again in a moment.",
+        notConnected: "The WeChat service is not connected. Reconnect in Settings > WeChat.",
+        timeout: "The WeChat service did not answer in time.",
         permission: "The on-shift operator session is required to send.",
       },
     },

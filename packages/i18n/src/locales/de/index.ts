@@ -103,6 +103,8 @@ export const de = {
         duplicate: "Diese Nachricht wurde heute an zu viele Unterhaltungen gesendet.",
         halted: "Das Senden wurde nach wiederholten unbestätigten Sendungen pausiert. Ein Administrator kann die Sperre zurücksetzen.",
         restarting: "Der WeChat-Dienst startet neu. Bitte gleich erneut versuchen.",
+        notConnected: "Der WeChat-Dienst ist nicht verbunden. Bitte unter Einstellungen > WeChat neu verbinden.",
+        timeout: "Der WeChat-Dienst hat nicht rechtzeitig geantwortet.",
         permission: "Zum Senden ist eine aktive Operator-Schicht erforderlich.",
       },
     },

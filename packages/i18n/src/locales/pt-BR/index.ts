@@ -103,6 +103,8 @@ export const ptBR = {
         duplicate: "Esta mensagem exata chegou a muitas conversas hoje.",
         halted: "O envio foi pausado após envios não verificados repetidos. Um administrador pode redefinir o disjuntor.",
         restarting: "O serviço do WeChat está reiniciando. Tente novamente em instantes.",
+        notConnected: "O serviço do WeChat não está conectado. Reconecte em Configurações > WeChat.",
+        timeout: "O serviço do WeChat não respondeu a tempo.",
         permission: "É necessária uma sessão de operador em turno para enviar.",
       },
     },

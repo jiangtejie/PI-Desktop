@@ -182,6 +182,9 @@ export function registerWechatSendIpc(options: {
       } catch {
         // One immediate retry: the ledger is the send guards' shared memory,
         // and a dropped row silently weakens every later limit and breaker.
+        // The ledger has no idempotency key: if the first append committed but
+        // its reply was lost, the retry writes a second row. Overcounting a
+        // send is the safe bias because it can only tighten a guard.
         await host.call("wechat.audit.append", auditRow);
       }
     } catch {
