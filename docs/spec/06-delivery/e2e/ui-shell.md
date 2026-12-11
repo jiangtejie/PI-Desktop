@@ -3840,7 +3840,7 @@ PowerShell-launched fixture; activation must not restore the native outline.
   local service is not required for the rail assertions.
 - **Steps**:
   1. Launch with empty renderer storage. Confirm the product rail lists
-     Conversations, Monitor, Customers, and Data above Assistant, More, and
+     Conversations, Customers, and Data above Assistant, More, and
      Settings.
   2. Activate Assistant in the rail footer. Confirm the product rail is
      replaced by the PI session sidebar and the Assistant route opens its

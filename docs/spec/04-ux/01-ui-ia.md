@@ -195,8 +195,8 @@ are reached from the product rail's More menu.
 ### 3.1 Conversations (default) and chat home
 
 The app's default home is the Conversations product page inside the
-private-domain shell: a 64px navigation rail lists Conversations, Monitor,
-Customers, and Data as one aligned column of 44px square destinations, with
+private-domain shell: a 64px navigation rail lists Conversations, Customers,
+and Data as one aligned column of 44px square destinations, with
 Assistant, More, and Settings in its footer below a divider. The current
 destination takes the rail's tonal pill plus a 3px edge marker level with its
 icon. Product pages render with that rail and never mount the PI session
@@ -615,9 +615,9 @@ data connection:
   a transcript, and Scheduled, Extensions, and plugin routes are never a
   landing shell. An absent, unknown, or corrupt stored value falls back to
   Conversations.
-- `page` state: `conversations | monitor | customers | data | chat |
+- `page` state: `conversations | customers | data | chat |
   scheduled | plugins | pluginView`; `conversations` is the default product
-  page, Monitor and Data remain its placeholder destinations, and Customers
+  page, Data renders the operator audit page, and Customers
   renders the connected account's read-only, searchable contact directory
   (a chatroom whose local rows carry no name shows a labeled fallback title
   and keeps its full id in the meta line).

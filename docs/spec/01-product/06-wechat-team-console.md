@@ -46,7 +46,8 @@ identity, audit, and inbox clarity.
 
 | Capability | Admin | On-shift operator |
 | --- | --- | --- |
-| Auto-reply policy, group whitelist, templates, limits, breaker reset | yes **[Planned B/C]** | no |
+| Auto-reply policy, group whitelist, templates | yes **[Planned B/C]** | no |
+| Send guard limits and breaker reset | yes **[Shipped]** | no |
 | Operator directory and roles | yes | no |
 | Full audit view | yes, cross-operator reads need the unlocked admin window | own rows only |
 | Export | yes **[Planned D; placeholder today]** | no |
@@ -151,9 +152,9 @@ visible refreshes once immediately. A quiet refresh keeps the typed query,
 the selection, the waiting filter, the reading position, and the grown
 message window; it skips focused threads, never raises loading states, never
 paints failures (the manual Retry owns recovery), and yields to any
-user-initiated read. If no thread is open when the first conversation appears,
-the poll opens it like an initial load. The issue panel keeps its separate
-60-second poll.
+user-initiated read or a guarded send. If no thread is open when the first
+conversation appears, the poll opens it like an initial load. The issue panel
+keeps its separate 60-second poll.
 
 ## 5. Controlled auto-reply
 
@@ -163,9 +164,14 @@ the poll opens it like an initial load. The issue panel keeps its separate
 > watermark, a single pre-paste retry, post-send verification, audit rows,
 > the daily cap (200), same-conversation burst (3/90s), duplicate content
 > (20/24h), and the two-consecutive-`missing` breaker are enforced in Main.
-> The composer and admin toggles are live; policy-value editing and the
-> breaker reset button remain **[Planned]**. Auto reply itself stays
-> **[Planned — Phase C]**.
+> The composer, admin toggles, guard-limit rows, and the breaker reset button
+> are live. The row says whether manual sending is off or paused; a send
+> submits on Enter according to the Enter-to-send setting, caps the body at
+> 2000 characters, and names the blocking rule (pause, daily limit, burst,
+> duplicate, breaker, restart, shift). A settled send reconciles the list and
+> the open thread in place, keeping the query, selection, reading window, and
+> focus; a missing audit row is surfaced without changing the verdict. Auto
+> reply itself stays **[Planned — Phase C]**.
 
 ### 5.1 Scope rules
 
@@ -243,9 +249,10 @@ operator audit read is forced to the session operator.
 - Boot: full-screen translucent operator gate (setup/select/locked), no close
   path, covered shell inert.
 - Rail: on-shift operator chip above the settings gear; the rail keeps only
-  the four product destinations and the gear.
+  the three product destinations and the gear. There is no Monitor
+  destination: the read-only issue ledger lives in the conversation side
+  panel, and a dedicated Monitor surface remains deferred.
 - Conversations: All/Waiting filter with a waiting count; thread unchanged.
-- Monitor: issue ledger unchanged (auto-reply run section is **[Planned]**).
 - Customers: directory unchanged (auto policy is **[Planned]**).
 - Data: operator audit list; export remains a not-ready placeholder.
 - Settings: Team & permissions tab (operators, roles, read-only 10/5 lock
@@ -273,7 +280,7 @@ require the unlocked admin window; an on-shift operator sees the forbidden
 notice, a locked administrator sees the shared unlock card. Export remains a
 placeholder and is gated with the rest when it ships.
 
-### Phase B — send link [Shipped core; policy UI remaining]
+### Phase B — send link [Shipped; export remaining]
 
 1. Guarded send + watermark verification + audit, behind a default-off flag;
    no retry beyond pre-paste failures.
@@ -305,15 +312,12 @@ These are accepted Phase A deferrals and must not be read as implemented:
 
 - Five-attempt/60 s selection lockout and push-based admin expiry (expiry is
   enforced on the next Main call).
-- Idle-lock values are fixed at 10/5 minutes; editing lands with Phase B
-  policy settings.
+- Idle-lock values are fixed at 10/5 minutes; editing remains deferred.
 - No quit hook for the shift row; next start closes it as `switch`.
 - The waiting direction read is page-bounded N+1 (≤100 single-row reads per
   page/search); batching is a Phase B service follow-up.
 - Multi-shard sessions may take the last row of the last shard as "newest";
   this mirrors the pre-existing thread read and is deferred with it.
-- `DataPlaceholder` and two placeholder catalog keys remain unreferenced until
-  Monitor/export work retires them.
 - Real-account Electron E2E for login/idle lock and the HEVC-degraded image
   path has not run; synthetic coverage exists.
 - Export is still a placeholder; it must join the admin-gated settings

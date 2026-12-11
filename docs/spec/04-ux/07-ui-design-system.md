@@ -372,7 +372,7 @@ Implementation note: Tailwind v4 supports CSS-first configuration. The `@theme` 
 
 The Codex-aligned shell keeps its neutral accent. The private-domain product
 area — the 64px product rail and the pages it routes to (Conversations,
-Customers, Monitor, Data, and the WeChat settings/onboarding cards mounted
+Customers, Data, and the WeChat settings/onboarding cards mounted
 inside that area) — is the one scoped exception: it takes the WeChat brand
 colour so the product reads as a WeChat workbench rather than a settings
 page.
