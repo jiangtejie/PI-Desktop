@@ -16,7 +16,7 @@ param(
 # paste the body. Any mismatch aborts with nothing typed.
 #
 # Output: one JSON line on stdout: {ok, phase, header?, error?}
-# Phases: window, search, dropdown, target, header, paste, sent.
+# Phases: window, focus, search, dropdown, target, header, paste, sent.
 # Keep this file ASCII-only: PS 5.1 parses no-BOM scripts as ANSI. Chinese
 # labels are built from code points.
 $ErrorActionPreference = 'Stop'
@@ -106,40 +106,57 @@ $cb = [WxSend+EnumProc]{
 [void][WxSend]::EnumWindows($cb, [IntPtr]::Zero)
 if ($script:Hwnd -eq [IntPtr]::Zero) { Out-Result $false 'window' @{ error = 'no_wechat_window' } }
 
-[void][WxSend]::ShowWindow($script:Hwnd, 9)
-Start-Sleep -Milliseconds 200
-[void][WxSend]::SetForegroundWindow($script:Hwnd)
-Start-Sleep -Milliseconds 350
-# Windows can refuse SetForegroundWindow from a non-foreground process. Attach
-# to the current foreground thread and bring WeChat forward again; the send
-# must be driven through WeChat's own input, not this process's window.
-$foreground = [WxSend]::GetForegroundWindow()
-if ($foreground -ne $script:Hwnd) {
-  $fgPid = [uint32]0
-  $fgThread = [WxSend]::GetWindowThreadProcessId($foreground, [ref]$fgPid)
-  $wxPid = [uint32]0
-  $wxThread = [WxSend]::GetWindowThreadProcessId($script:Hwnd, [ref]$wxPid)
-  if ($fgThread -ne $wxThread) {
-    [void][WxSend]::AttachThreadInput($fgThread, $wxThread, $true)
-    [void][WxSend]::BringWindowToTop($script:Hwnd)
-    [void][WxSend]::SetForegroundWindow($script:Hwnd)
-    [void][WxSend]::AttachThreadInput($fgThread, $wxThread, $false)
-    Start-Sleep -Milliseconds 350
-  }
-}
-# A background agent window can still own the foreground after the calls above.
-# SwitchToThisWindow is the Alt-Tab-equivalent; a brief topmost flip forces the
-# z-order if the foreground lock survives. WeChat must own the pixels and the
-# keyboard before the screenshot and Ctrl+F; otherwise OCR reads another app.
-[WxSend]::SwitchToThisWindow($script:Hwnd, $true)
-Start-Sleep -Milliseconds 250
-if ([WxSend]::GetForegroundWindow() -ne $script:Hwnd) {
-  $flags = 0x0001 -bor 0x0002 # SWP_NOSIZE | SWP_NOMOVE
-  [void][WxSend]::SetWindowPos($script:Hwnd, [WxSend]::HWND_TOPMOST, 0, 0, 0, 0, $flags)
-  Start-Sleep -Milliseconds 100
-  [void][WxSend]::SetWindowPos($script:Hwnd, [WxSend]::HWND_NOTOPMOST, 0, 0, 0, 0, $flags)
+function Activate-WeChat {
+  [void][WxSend]::ShowWindow($script:Hwnd, 9)
+  Start-Sleep -Milliseconds 200
   [void][WxSend]::SetForegroundWindow($script:Hwnd)
+  Start-Sleep -Milliseconds 350
+  # Windows can refuse SetForegroundWindow from a non-foreground process. Attach
+  # to the current foreground thread and bring WeChat forward again; the send
+  # must be driven through WeChat's own input, not this process's window.
+  $foreground = [WxSend]::GetForegroundWindow()
+  if ($foreground -ne $script:Hwnd) {
+    $fgPid = [uint32]0
+    $fgThread = [WxSend]::GetWindowThreadProcessId($foreground, [ref]$fgPid)
+    $wxPid = [uint32]0
+    $wxThread = [WxSend]::GetWindowThreadProcessId($script:Hwnd, [ref]$wxPid)
+    if ($fgThread -ne $wxThread) {
+      [void][WxSend]::AttachThreadInput($fgThread, $wxThread, $true)
+      [void][WxSend]::BringWindowToTop($script:Hwnd)
+      [void][WxSend]::SetForegroundWindow($script:Hwnd)
+      [void][WxSend]::AttachThreadInput($fgThread, $wxThread, $false)
+      Start-Sleep -Milliseconds 350
+    }
+  }
+  # A background agent window can still own the foreground after the calls
+  # above. SwitchToThisWindow is the Alt-Tab-equivalent; a brief topmost flip
+  # forces the z-order if the foreground lock survives.
+  [WxSend]::SwitchToThisWindow($script:Hwnd, $true)
   Start-Sleep -Milliseconds 250
+  if ([WxSend]::GetForegroundWindow() -ne $script:Hwnd) {
+    $flags = 0x0001 -bor 0x0002 # SWP_NOSIZE | SWP_NOMOVE
+    [void][WxSend]::SetWindowPos($script:Hwnd, [WxSend]::HWND_TOPMOST, 0, 0, 0, 0, $flags)
+    Start-Sleep -Milliseconds 100
+    [void][WxSend]::SetWindowPos($script:Hwnd, [WxSend]::HWND_NOTOPMOST, 0, 0, 0, 0, $flags)
+    [void][WxSend]::SetForegroundWindow($script:Hwnd)
+    Start-Sleep -Milliseconds 250
+  }
+  # The foreground lock can also refuse every user32 call. AppActivate is the
+  # shell's activation path and can still succeed; a send must abort rather
+  # than screenshot and type into whatever other window owns the foreground.
+  if ([WxSend]::GetForegroundWindow() -ne $script:Hwnd) {
+    try {
+      $wxPid = [uint32]0
+      [void][WxSend]::GetWindowThreadProcessId($script:Hwnd, [ref]$wxPid)
+      $shell = New-Object -ComObject WScript.Shell
+      [void]$shell.AppActivate($wxPid)
+      Start-Sleep -Milliseconds 500
+    } catch {}
+  }
+  return ([WxSend]::GetForegroundWindow() -eq $script:Hwnd)
+}
+if (-not (Activate-WeChat)) {
+  Out-Result $false 'focus' @{ error = 'activation_failed' }
 }
 
 function Capture-Ocr([string]$name) {
@@ -192,12 +209,20 @@ function Find-TargetRow($lines, [string]$foldTarget) {
 # 1) Search box: click the visible search field, select-all, then paste. Ctrl+F
 # is only a fallback: the shortcut does not always move focus out of the chat
 # input, which made the target land nowhere (or in the open conversation).
+# The screenshot must be the window that owns the foreground; re-check after
+# the activation because another window can steal focus between the calls.
+if ([WxSend]::GetForegroundWindow() -ne $script:Hwnd -and -not (Activate-WeChat)) {
+  Out-Result $false 'focus' @{ error = 'focus_lost' }
+}
 $window = Capture-Ocr 'pi-wechat-send-window.png'
 $searchLine = $null
 foreach ($line in @($window.lines)) {
+  # OCR reads the magnifier as a leading glyph ("0 搜 索"), so the placeholder
+  # is matched by suffix instead of exact equality. The top-left cutoff keeps
+  # conversation rows and the top title from qualifying.
   if ($line.y -lt 140 -and
       $line.x -lt [int]($window.width * 0.45) -and
-      (Fold $line.text) -eq (Fold $script:LabelSearch)) {
+      (Fold $line.text).EndsWith($script:LabelSearch)) {
     $searchLine = $line
     break
   }
@@ -297,7 +322,12 @@ if ($null -eq $header) {
 # conversation. The production path never passes -DryRun.
 if ($DryRun) { Out-Result $true 'verified' @{ header = (Fold $header) } }
 
-# 4) Paste the body and press Enter only after the header verified.
+# 4) Paste the body and press Enter only after the header verified. The header
+# proves the target chat is the one open in WeChat; if another window owns the
+# foreground now, bring WeChat back or abort before anything is pasted.
+if ([WxSend]::GetForegroundWindow() -ne $script:Hwnd -and -not (Activate-WeChat)) {
+  Out-Result $false 'focus' @{ error = 'focus_lost' }
+}
 $bodyOk = $false
 for ($attempt = 0; $attempt -lt 8; $attempt++) {
   try { [System.Windows.Forms.Clipboard]::SetText($Text); $bodyOk = $true; break }

@@ -24,6 +24,8 @@ export function sendPhaseCopyKey(phase: string | null | undefined): string | nul
   switch (phase) {
     case "window":
       return "privateDomain.send.phase.window";
+    case "focus":
+      return "privateDomain.send.phase.focus";
     case "search":
       return "privateDomain.send.phase.search";
     case "dropdown":

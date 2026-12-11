@@ -110,6 +110,7 @@ export const ptBR = {
       },
       phase: {
         window: "Janela do WeChat não encontrada. Abra o WeChat e tente novamente.",
+        focus: "Não foi possível trazer a janela do WeChat para frente. Clique no WeChat ou feche a janela que o cobre e tente novamente.",
         search: "Não foi possível focar a caixa de pesquisa do WeChat.",
         dropdown: "A pesquisa do WeChat não abriu.",
         target: "Conversa não encontrada na pesquisa do WeChat.",

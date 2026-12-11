@@ -110,6 +110,7 @@ export const fr = {
       },
       phase: {
         window: "Fenêtre WeChat introuvable. Ouvrez WeChat et réessayez.",
+        focus: "Impossible de mettre la fenêtre WeChat au premier plan. Cliquez sur WeChat ou fermez la fenêtre qui la couvre, puis réessayez.",
         search: "Impossible de cibler le champ de recherche WeChat.",
         dropdown: "La recherche WeChat ne s'est pas ouverte.",
         target: "Conversation introuvable dans la recherche WeChat.",

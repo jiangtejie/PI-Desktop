@@ -174,18 +174,23 @@ keeps its separate 60-second poll.
 > focus; a missing audit row is surfaced without changing the verdict. Auto
 > reply itself stays **[Planned — Phase C]**.
 >
-> **Real-account send result (2026-12-11).** On WeChat 4.x (Qt 5.15) the
-> injector reaches the window, search box, target row, and header check, but
-> the WeChat client ignores synthetic mouse and keyboard input:
-> `mouse_event`, `SendInput` (returns 2), `PostMessage`, and `SendKeys` all
-> leave the UI unchanged, with the target window foregrounded and both
-> processes non-elevated. No message was sent. The guarded send therefore
-> stays default off and experimental on this client; the supported path is
-> the operator copying the smart-reply draft and sending it in WeChat
-> itself. Phase C remains blocked on an input channel the client accepts.
-> The draft, suggestion preview, and Copy action stay available while the
-> guarded send is off or paused; only Send is disabled. A draft copied into
-> WeChat is outside the §5 guards and audit.
+> **Real-account send result (2026-12-11).** On WeChat 4.x (Qt 5.15) a
+> controlled probe brought WeChat to the foreground, but the client ignores
+> synthetic mouse and keyboard input: `mouse_event`, `SendInput` (returns 2),
+> `PostMessage`, and `SendKeys` leave the UI unchanged, with the target window
+> foregrounded and both processes non-elevated. UIA exposes only the Qt
+> render pane and its window container, with no edit or button elements, so a
+> UIA chain cannot set the search box either. No message was sent. The
+> injector now falls back to the shell AppActivate path and aborts with a
+> localized `focus` reason when another window owns the foreground; the
+> search placeholder is matched by suffix because OCR reads its magnifier
+> icon as a leading glyph. The guarded send therefore stays default off and
+> experimental on this client; the supported path is the operator copying the
+> smart-reply draft and sending it in WeChat itself. Phase C remains blocked
+> on an input channel the client accepts. The draft, suggestion preview, and
+> Copy action stay available while the guarded send is off or paused; only
+> Send is disabled. A draft copied into WeChat is outside the §5 guards and
+> audit.
 
 ### 5.1 Scope rules
 

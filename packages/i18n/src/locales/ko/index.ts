@@ -110,6 +110,7 @@ export const ko = {
       },
       phase: {
         window: "WeChat 창을 찾을 수 없습니다. WeChat을 열고 다시 시도하세요.",
+        focus: "WeChat 창을 앞으로 가져오지 못했습니다. WeChat을 클릭하거나 가려진 창을 닫은 뒤 다시 시도하세요.",
         search: "WeChat 검색 상자에 포커스할 수 없습니다.",
         dropdown: "WeChat 검색이 열리지 않았습니다.",
         target: "WeChat 검색에서 대화를 찾을 수 없습니다.",

@@ -339,5 +339,8 @@ test("a failed injector phase names the stage instead of a bare failure", async 
     const html = render({ text: "hello", status: "failed", phase: "target" });
     assert.match(html, /Conversation not found in WeChat search/);
     assert.doesNotMatch(html, /Send failed/, "the phase replaces the generic copy");
+
+    const focus = render({ text: "hello", status: "failed", phase: "focus" });
+    assert.match(focus, /Could not bring the WeChat window to the front/);
   });
 });

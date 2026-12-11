@@ -108,6 +108,7 @@ export const en = {
       },
       phase: {
         window: "WeChat window not found. Open WeChat and try again.",
+        focus: "Could not bring the WeChat window to the front. Click WeChat or close the window covering it, then try again.",
         search: "Could not focus the WeChat search box.",
         dropdown: "WeChat search did not open.",
         target: "Conversation not found in WeChat search.",

@@ -110,6 +110,7 @@ export const tr = {
       },
       phase: {
         window: "WeChat penceresi bulunamadı. WeChat'i açıp tekrar deneyin.",
+        focus: "WeChat penceresi öne getirilemedi. WeChat'e tıklayın veya önünü kapatan pencereyi kapatıp yeniden deneyin.",
         search: "WeChat arama kutusuna odaklanılamadı.",
         dropdown: "WeChat araması açılmadı.",
         target: "WeChat aramasında sohbet bulunamadı.",
