@@ -5,7 +5,7 @@
   "type": "module",
   "main": "./src/service.cjs",
   "scripts": {
-    "test": "node --test src/scope.test.mjs src/service.test.mjs src/real.test.mjs src/key-provider-registry.test.mjs src/key-providers/config-cipher.test.mjs src/key-provider-verify.test.mjs src/key-provider-host.test.mjs src/key-provider-acquire.test.mjs src/media-video.test.mjs src/media-image.test.mjs"
+    "test": "node --test src/scope.test.mjs src/service.test.mjs src/real.test.mjs src/key-provider-registry.test.mjs src/key-providers/config-cipher.test.mjs src/key-provider-verify.test.mjs src/key-provider-host.test.mjs src/key-provider-acquire.test.mjs src/media-video.test.mjs src/media-image.test.mjs src/app-message.test.mjs src/image-key-derive.test.mjs src/image-tier.test.mjs"
   },
   "dependencies": {
     "better-sqlite3-multiple-ciphers": "13.0.3",
