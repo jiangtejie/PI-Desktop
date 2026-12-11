@@ -2209,6 +2209,34 @@ pub fn delete_session(db: &Database, id: &str) -> Result<bool> {
     Ok(n > 0)
 }
 
+/// Delete hidden host-managed sessions older than `before_ms`.
+///
+/// Only `reply_suggest` rows may be reaped. They are invisible to every
+/// user-facing list, so a crash that strands one would otherwise keep its
+/// transcript files forever with no UI able to remove it. The kind check is
+/// repeated here — not only at the RPC boundary — so no caller can use this
+/// helper as a back door onto ordinary sessions.
+pub fn reap_stale_sessions(db: &Database, kind: &str, before_ms: i64) -> Result<usize> {
+    if kind != "reply_suggest" {
+        return Err(anyhow!("only reply_suggest sessions may be reaped"));
+    }
+    let ids: Vec<String> = {
+        let mut stmt = db.conn().prepare_cached(
+            "SELECT id FROM sessions WHERE session_kind = ?1 AND created_at < ?2",
+        )?;
+        let rows = stmt.query_map(params![kind, before_ms], |row| row.get(0))?;
+        rows.collect::<rusqlite::Result<Vec<_>>>()?
+    };
+    let mut deleted = 0;
+    for id in ids {
+        // `delete_session` also drops the transcript files.
+        if delete_session(db, &id)? {
+            deleted += 1;
+        }
+    }
+    Ok(deleted)
+}
+
 pub fn normalize_session_title(title: &str) -> Result<String> {
     let title = title.trim();
     if title.is_empty() {
@@ -4723,6 +4751,49 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("pi-desktop-test-{}", Uuid::new_v4()));
         std::fs::create_dir_all(&dir).unwrap();
         Database::open(&dir.join("test.sqlite")).unwrap()
+    }
+
+    fn create_hidden_session(db: &Database, kind: &str) -> SessionSummary {
+        create_session_with_options(
+            db,
+            SessionCreateOptions {
+                title: Some(kind.into()),
+                mode: Some("agent".into()),
+                session_kind: Some(kind.into()),
+                ..SessionCreateOptions::default()
+            },
+        )
+        .unwrap()
+    }
+
+    /// A crash while a reply-suggest turn owns a hidden session leaves the
+    /// row behind. Reaping deletes only hidden rows older than the cutoff —
+    /// never a fresh hidden row and never an ordinary session.
+    #[test]
+    fn reap_removes_only_old_hidden_sessions() {
+        let db = test_db();
+        let old = create_hidden_session(&db, "reply_suggest");
+        let fresh = create_hidden_session(&db, "reply_suggest");
+        let normal = create_hidden_session(&db, "normal");
+        db.conn()
+            .execute(
+                "UPDATE sessions SET created_at = 1000 WHERE id IN (?1, ?2)",
+                params![old.id, normal.id],
+            )
+            .unwrap();
+        db.conn()
+            .execute(
+                "UPDATE sessions SET created_at = 10000 WHERE id = ?1",
+                params![fresh.id],
+            )
+            .unwrap();
+
+        let deleted = reap_stale_sessions(&db, "reply_suggest", 5_000).unwrap();
+
+        assert_eq!(deleted, 1);
+        assert!(!session_exists(&db, &old.id).unwrap());
+        assert!(session_exists(&db, &fresh.id).unwrap());
+        assert!(session_exists(&db, &normal.id).unwrap());
     }
 
     #[test]

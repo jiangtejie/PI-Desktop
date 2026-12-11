@@ -3020,6 +3020,29 @@ async fn handle_request(
             worktree_rpc::spawn_orphan_cleanup(&state);
             Ok(json!({ "ok": ok }))
         }
+        "session.reapStale" => {
+            let kind = params
+                .get("kind")
+                .and_then(Value::as_str)
+                .ok_or_else(|| rpc_err(1002, "kind required", "INVALID_PARAMS"))?;
+            let before_ms = params
+                .get("beforeMs")
+                .and_then(Value::as_i64)
+                .ok_or_else(|| rpc_err(1002, "beforeMs required", "INVALID_PARAMS"))?;
+            // Reaping exists for hidden transcript leftovers only; validating
+            // here keeps a caller error a param error instead of a store error.
+            if kind != "reply_suggest" {
+                return Err(rpc_err(
+                    1002,
+                    "only reply_suggest sessions may be reaped",
+                    "INVALID_PARAMS",
+                ));
+            }
+            let st = state.lock().await;
+            let deleted = sessions::reap_stale_sessions(&st.db, kind, before_ms)
+                .map_err(|e| rpc_err(1000, e.to_string(), "INTERNAL"))?;
+            Ok(json!({ "deleted": deleted }))
+        }
         "session.rename" => {
             let id = params
                 .get("id")
@@ -7651,6 +7674,68 @@ mod tests {
             let error = call("session.create", json!({ "kind": kind }))
                 .await
                 .unwrap_err();
+            assert_eq!(error.data.unwrap()["errorCode"], "INVALID_PARAMS");
+        }
+    }
+
+    /// The startup sweep deletes only old hidden sessions; the RPC validates
+    /// the reapable kind and the cutoff so a caller bug cannot delete more.
+    #[tokio::test]
+    async fn session_reap_stale_rpc_deletes_only_old_hidden_sessions() {
+        let data_dir = tempfile::tempdir().unwrap();
+        let mut app_state = AppState::open(data_dir.path()).unwrap();
+        app_state.handshook = true;
+        let state = Arc::new(Mutex::new(app_state));
+        let (tx, _rx) = mpsc::unbounded_channel();
+        let call = |method: &'static str, params: Value| {
+            handle_request(state.clone(), method, params, tx.clone())
+        };
+
+        let hidden = call("session.create", json!({ "kind": "reply_suggest" }))
+            .await
+            .unwrap();
+        let hidden_id = hidden["session"]["id"].as_str().unwrap().to_string();
+        let visible = call("session.create", json!({ "mode": "agent" }))
+            .await
+            .unwrap();
+        let visible_id = visible["session"]["id"].as_str().unwrap().to_string();
+        // Both rows are just as old; only the hidden one may be reaped.
+        {
+            let st = state.lock().await;
+            st.db
+                .conn()
+                .execute(
+                    "UPDATE sessions SET created_at = 1000 WHERE id IN (?1, ?2)",
+                    rusqlite::params![hidden_id, visible_id],
+                )
+                .unwrap();
+        }
+
+        let reaped = call(
+            "session.reapStale",
+            json!({ "kind": "reply_suggest", "beforeMs": 5_000 }),
+        )
+        .await
+        .unwrap();
+        assert_eq!(reaped["deleted"], 1);
+        let hidden_metadata = call("session.getMetadata", json!({ "id": hidden_id }))
+            .await
+            .unwrap();
+        assert!(hidden_metadata["session"].is_null());
+        let visible_metadata = call("session.getMetadata", json!({ "id": visible_id }))
+            .await
+            .unwrap();
+        assert_eq!(visible_metadata["session"]["id"], visible_id.as_str());
+
+        for params in [
+            json!({ "kind": "normal", "beforeMs": 5_000 }),
+            json!({ "kind": "other", "beforeMs": 5_000 }),
+            json!({ "kind": 7, "beforeMs": 5_000 }),
+            json!({ "kind": "reply_suggest" }),
+            json!({ "kind": "reply_suggest", "beforeMs": "5000" }),
+            json!({ "beforeMs": 5_000 }),
+        ] {
+            let error = call("session.reapStale", params).await.unwrap_err();
             assert_eq!(error.data.unwrap()["errorCode"], "INVALID_PARAMS");
         }
     }
