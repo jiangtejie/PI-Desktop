@@ -419,6 +419,33 @@ test("a failed hidden-session delete does not replace the draft", async () => {
   assert.equal(result.draft, OK_TEXT);
 });
 
+test("observe reports hidden membership so the sidecar can suppress its fan-out", async () => {
+  const h = harness({ turns: ["hold"] });
+  const resultPromise = h.manager.suggest({ sessionId: "s1", operatorId: "op1" });
+  await nextTask();
+
+  assert.equal(h.manager.isHiddenSession("hidden-1"), true);
+  assert.equal(h.manager.isHiddenSession("someone-else"), false);
+  assert.equal(
+    h.manager.observe({ sessionId: "hidden-1", event: { type: "agent_start" } }),
+    true,
+  );
+  assert.equal(
+    h.manager.observe({ sessionId: "someone-else", event: { type: "agent_start" } }),
+    false,
+  );
+
+  h.manager.cancel("s1");
+  const result = await resultPromise;
+  assert.equal(result.errorCode, "WECHAT_SUGGEST_CANCELLED");
+  // The transcript is deleted with the run; the id is no longer hidden.
+  assert.equal(h.manager.isHiddenSession("hidden-1"), false);
+  assert.equal(
+    h.manager.observe({ sessionId: "hidden-1", event: { type: "agent_end", messageIds: [] } }),
+    false,
+  );
+});
+
 test("reapStale sweeps hidden transcripts older than 24 hours", async () => {
   const h = harness();
   await h.manager.reapStale();

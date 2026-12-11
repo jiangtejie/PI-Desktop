@@ -876,6 +876,9 @@ const sidecarRuntime = createSidecarRuntime({
 });
 emitAgentEvent = sidecarRuntime.emitAgentEvent;
 const { startSidecar } = sidecarRuntime;
+// The hidden reply-suggest manager is constructed by IPC registration; this
+// seam lets it classify its own envelopes inside the sidecar event handler.
+const setReplySuggestObserver = sidecarRuntime.setReplySuggestObserver;
 
 // The only production binding of the WeChat tool executor. The installed
 // Task 9 controller owns lazy start and the generation switch; its supervisor
@@ -1020,6 +1023,7 @@ function registerIpc() {
     getHost,
     publishComputerGrant,
     getSidecar,
+    setReplySuggestObserver,
     getAgentHostBridge: () => mainState.agentHostBridge,
     getBackendRouter: () => startupState.backendRouter,
     getNotificationViewingSessionId: () => mainState.notificationViewingSessionId,

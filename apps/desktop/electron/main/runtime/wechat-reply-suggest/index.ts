@@ -23,6 +23,8 @@ import {
 } from "./prompt";
 import { cleanReplyDraft } from "./result";
 
+export type { ReplySuggestIssue } from "./prompt";
+
 /** A suggestion turn is bounded end to end; the deadline aborts it. */
 export const REPLY_SUGGEST_TIMEOUT_MS = 60_000;
 
@@ -83,8 +85,11 @@ export type WechatReplySuggestManagerDeps = {
   sidecar: () => SidecarLike | null;
   /** Resolve the model binding; null when nothing is configured or bound. */
   resolveProvider: () => Promise<RuntimeProviderConfig | null>;
-  /** The active command shell; the sidecar launch contract requires it. */
-  commandShell: () => CommandShellOption;
+  /**
+   * The active command shell; the sidecar launch contract requires it. The
+   * host resolves it asynchronously, so a promise is accepted.
+   */
+  commandShell: () => CommandShellOption | Promise<CommandShellOption>;
   /** Open issue summaries for the target conversation, newest first. */
   readIssues: (sessionId: string) => Promise<ReplySuggestIssue[]>;
   /** Whether the WeChat service is connected for the acting account. */
@@ -102,7 +107,14 @@ export type WechatReplySuggestManager = {
   }): Promise<ReplySuggestResult | ReplySuggestError>;
   cancel(sessionId: string): void;
   reapStale(): Promise<void>;
-  observe(envelope: AgentEventEnvelope): void;
+  /**
+   * Hand one sidecar envelope to the manager and report whether it belongs to
+   * a hidden suggestion session. The sidecar uses that answer to skip its
+   * renderer/LAN fan-out while transcript persistence still runs.
+   */
+  observe(envelope: AgentEventEnvelope): boolean;
+  /** Whether this session id is a known hidden suggestion session. */
+  isHiddenSession(sessionId: string): boolean;
 };
 
 /** Developer-facing fallbacks only; the renderer maps the codes to i18n. */
@@ -197,6 +209,9 @@ export function createWechatReplySuggestManager(
   // Monotonic request token; a request that loses the race settles CANCELLED
   // instead of creating a second hidden session.
   let requestToken = 0;
+  // Hidden transcript ids that still exist. The id leaves the set with the
+  // transcript, so late envelopes of a deleted session are not reported hidden.
+  const hiddenIds = new Set<string>();
 
   /**
    * Read the target conversation's title for the hidden row and the prompt.
@@ -234,16 +249,21 @@ export function createWechatReplySuggestManager(
    * replace the run's outcome.
    */
   const cleanupHiddenSession = async (hiddenId: string, abort: boolean): Promise<void> => {
-    const sidecar = deps.sidecar();
-    const host = deps.host();
-    if (abort && sidecar) {
-      await sidecar.call("agent.abort", { sessionId: hiddenId }).catch(() => undefined);
-    }
-    if (sidecar) {
-      await sidecar.call("agent.disposeSession", { sessionId: hiddenId }).catch(() => undefined);
-    }
-    if (host) {
-      await host.call("session.delete", { id: hiddenId }).catch(() => undefined);
+    try {
+      const sidecar = deps.sidecar();
+      const host = deps.host();
+      if (abort && sidecar) {
+        await sidecar.call("agent.abort", { sessionId: hiddenId }).catch(() => undefined);
+      }
+      if (sidecar) {
+        await sidecar.call("agent.disposeSession", { sessionId: hiddenId }).catch(() => undefined);
+      }
+      if (host) {
+        await host.call("session.delete", { id: hiddenId }).catch(() => undefined);
+      }
+    } finally {
+      // The transcript is gone (or will be swept); stop claiming the id.
+      hiddenIds.delete(hiddenId);
     }
   };
 
@@ -276,28 +296,30 @@ export function createWechatReplySuggestManager(
     };
   };
 
-  const observe = (envelope: AgentEventEnvelope): void => {
+  const observe = (envelope: AgentEventEnvelope): boolean => {
+    const hidden = hiddenIds.has(envelope.sessionId);
     const run = activeRun;
-    if (!run || run.settled || envelope.sessionId !== run.hiddenId) return;
+    if (!run || run.settled || envelope.sessionId !== run.hiddenId) return hidden;
     const event = envelope.event;
     if (event.type === "message_end") {
       const text = assistantMessageText(event.message);
       if (text !== null) run.latestAssistantText = text;
-      return;
+      return hidden;
     }
     if (event.type === "tool_start") {
       run.toolCalls += 1;
-      return;
+      return hidden;
     }
     if (event.type === "agent_end") {
       void finishRun(run, draftOutcome(run));
-      return;
+      return hidden;
     }
     if (event.type === "error") {
       // The runtime's classified error can quote provider diagnostics; the
       // fixed message keeps content out of the renderer's fallback text.
       void finishRun(run, failure("WECHAT_SUGGEST_FAILED"));
     }
+    return hidden;
   };
 
   const cancel = (sessionId: string): void => {
@@ -375,7 +397,7 @@ export function createWechatReplySuggestManager(
 
     let commandShell: CommandShellOption;
     try {
-      commandShell = deps.commandShell();
+      commandShell = await deps.commandShell();
     } catch {
       return failure("WECHAT_SUGGEST_FAILED");
     }
@@ -392,6 +414,7 @@ export function createWechatReplySuggestManager(
       const id = typeof created?.session?.id === "string" ? created.session.id : "";
       if (!id) return failure("WECHAT_SUGGEST_FAILED");
       hiddenId = id;
+      hiddenIds.add(hiddenId);
     } catch {
       return failure("WECHAT_SUGGEST_FAILED");
     }
@@ -438,5 +461,11 @@ export function createWechatReplySuggestManager(
     return outcome.promise;
   };
 
-  return { suggest, cancel, reapStale, observe };
+  return {
+    suggest,
+    cancel,
+    reapStale,
+    observe,
+    isHiddenSession: (sessionId: string) => hiddenIds.has(sessionId),
+  };
 }

@@ -33,6 +33,12 @@ import type { FinishTurn } from "./plans";
 import { formatSkillToolContent, type LoadedSkillDocument } from "../skill-document";
 import { currentSystemProxyRelayUrl } from "../network-proxy";
 
+/**
+ * Classifies one sidecar envelope for the hidden reply-suggest manager.
+ * Returns `true` when the envelope belongs to a hidden suggestion session.
+ */
+export type ReplySuggestEventObserver = (envelope: AgentEventEnvelope) => boolean;
+
 export type SidecarRuntimeDependencies = {
   runtimeState: RuntimeState;
   observeBackgroundResult?: (event: AgentEventEnvelope) => void;
@@ -122,7 +128,33 @@ export function createSidecarRuntime({
   emitAgentEvent: (envelope: AgentEventEnvelope) => void;
   wireSidecar: (sidecar: AgentSidecar) => void;
   startSidecar: () => Promise<void>;
+  /**
+   * Register the hidden reply-suggest manager's event observer. It answers
+   * whether an envelope belongs to a hidden suggestion session; those
+   * envelopes are persisted to the hidden transcript but never fanned out to
+   * the renderer or the LAN WebUI.
+   */
+  setReplySuggestObserver: (observer: ReplySuggestEventObserver | undefined) => void;
 } {
+  let replySuggestObserver: ReplySuggestEventObserver | undefined;
+  const setReplySuggestObserver = (
+    observer: ReplySuggestEventObserver | undefined,
+  ): void => {
+    replySuggestObserver = observer;
+  };
+  /**
+   * One-shot hidden classification for the notification path. No observer yet
+   * (early boot) or a throwing observer keeps the session visible: fail-open
+   * leaves existing sessions on their unchanged path.
+   */
+  const isHiddenReplySuggestEvent = (envelope: AgentEventEnvelope): boolean => {
+    if (!replySuggestObserver) return false;
+    try {
+      return replySuggestObserver(envelope) === true;
+    } catch {
+      return false;
+    }
+  };
   const emitAgentEvent = (envelope: AgentEventEnvelope) => {
     // A terminal event for a turn that no longer owns its session must not clear
     // the current turn's state in Agent Host or the renderer. Persistence is a
@@ -222,6 +254,11 @@ export function createSidecarRuntime({
       if (runtimeState.sidecar !== s) return;
       const envelope = params as AgentEventEnvelope;
       observeBackgroundResult?.(envelope);
+      // A hidden reply-suggest envelope is still observed by its manager and
+      // persisted to the hidden transcript below, but it must not reach the
+      // renderer or the LAN WebUI: the session is absent from every visible
+      // list, so a fan-out would surface a conversation the user cannot open.
+      const hiddenReplySuggest = isHiddenReplySuggestEvent(envelope);
       const event = envelope.event;
       if (event.type === "tool_start") {
         activeToolCalls.set(toolKey(envelope.sessionId, event.toolCallId), {
@@ -268,17 +305,19 @@ export function createSidecarRuntime({
           },
         );
       }
-      emitAgentEvent(envelope);
+      if (!hiddenReplySuggest) emitAgentEvent(envelope);
       const persistedMessage = persistAgentEvent(envelope);
       if (persistedMessage) {
         // The renderer may have reloaded while a long-running tool was open.
         // Replay the completed row through the existing message_end contract so
         // it can append the row when the original tool_start is no longer in
-        // the in-memory transcript.
-        emitAgentEvent({
-          ...envelope,
-          event: { type: "message_end", message: persistedMessage },
-        } satisfies AgentEventEnvelope);
+        // the in-memory transcript. A hidden suggestion row stays out of it.
+        if (!hiddenReplySuggest) {
+          emitAgentEvent({
+            ...envelope,
+            event: { type: "message_end", message: persistedMessage },
+          } satisfies AgentEventEnvelope);
+        }
       }
     }
     if (method === "agent.diagnostic") {
@@ -746,5 +785,5 @@ export function createSidecarRuntime({
   });
   logger.app("runtime", "info", "agent sidecar configured");
   };
-  return { emitAgentEvent, wireSidecar, startSidecar };
+  return { emitAgentEvent, wireSidecar, startSidecar, setReplySuggestObserver };
 }

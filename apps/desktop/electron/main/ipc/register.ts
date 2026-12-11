@@ -1,9 +1,22 @@
 import { join } from "node:path";
 import { app, dialog, shell, type BrowserWindow, type IpcMain, type IpcMainInvokeEvent } from "electron";
-import { err, ErrorCodes, IPC, ok, type LifecycleDialogChoice, type ModelInfo, type Result } from "@pi-desktop/shared";
+import {
+  err,
+  ErrorCodes,
+  IPC,
+  normalizeWechatIssueSettings,
+  ok,
+  type CommandShellCatalog,
+  type LifecycleDialogChoice,
+  type ModelInfo,
+  type Result,
+  type WechatIssue,
+} from "@pi-desktop/shared";
+import type { RuntimeProviderConfig } from "@pi-desktop/agent-runtime";
 import type { AgentHostBridge } from "../agent-host-bridge";
 import type { AgentSidecar } from "../agent-sidecar";
 import type { HostProcess } from "../host-process";
+import { resolveComputerUseProvider } from "../computer-use/provider";
 import { ROUTE_LOCAL, type BackendRouter } from "../remote/backend-router";
 import { registerAgentExtensionIpc } from "../agent-extensions-ipc";
 import { readNpmPath, writeNpmPath } from "../npm-preferences";
@@ -11,6 +24,7 @@ import { registerAgentIpc } from "./agent-ipc";
 import { registerAppIpc } from "./app-ipc";
 import { installWechatConnectionController } from "../wechat-connection";
 import { createElectronWechatConnectionController } from "../wechat-connection-electron";
+import { wechatAccountKey } from "../wechat-issues-account";
 import { registerWechatIpc } from "./wechat-ipc";
 import { registerWechatIssuesIpc } from "./wechat-issues-ipc";
 import { registerWechatOperatorsIpc } from "./wechat-operators-ipc";
@@ -19,6 +33,11 @@ import { createWechatSendService } from "../wechat-send-service";
 import { createWechatInjector } from "../wechat-injector";
 import { wechatMessagesList, wechatSessionsList } from "../wechat-service";
 import { createWechatOperatorSession } from "../wechat-operator-session";
+import {
+  createWechatReplySuggestManager,
+  type ReplySuggestIssue,
+} from "../runtime/wechat-reply-suggest";
+import type { ReplySuggestEventObserver } from "../runtime/sidecar";
 import { registerDiagnosticsIpc } from "./diagnostics-ipc";
 import { registerStartupAnimationIpc } from "./startup-animation-ipc";
 import { registerMarketIpc } from "./market-ipc";
@@ -72,6 +91,12 @@ export type RegisterIpcDependencies = {
   traySessions: ReturnType<typeof createTraySessions>;
   getSidecar: () => AgentSidecar | null;
   getAgentHostBridge: () => AgentHostBridge | null;
+  /**
+   * Installs the hidden reply-suggest manager's sidecar observer. The observer
+   * answers whether each envelope belongs to a hidden suggestion session so
+   * the sidecar can skip its renderer/LAN fan-out.
+   */
+  setReplySuggestObserver: (observer: ReplySuggestEventObserver | undefined) => void;
   /**
    * Resolves the remote backend router once it exists. Renderer IPC calls whose
    * session is owned by a paired remote host are forwarded through it; every
@@ -127,6 +152,7 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
     publishComputerGrant,
     getSidecar,
     getAgentHostBridge,
+    setReplySuggestObserver,
     getBackendRouter,
     getNotificationViewingSessionId,
     setNotificationViewingSessionId,
@@ -301,6 +327,116 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
     getLocale: getUpdaterLocale,
   });
   installWechatConnectionController(wechatConnectionController);
+  // Hidden reply-suggest sessions (Reply Suggestions, stage B3): one Main-owned
+  // manager drives at most one bounded hidden agent turn per request. Its
+  // observer is installed on the agent sidecar runtime so those sessions are
+  // persisted to their transcript but never fan out to the renderer or the LAN
+  // WebUI. The model binding mirrors the smart-issue engine — the chosen issue
+  // model, then the app-wide default model.
+  const readReplySuggestIssues = async (sessionId: string): Promise<ReplySuggestIssue[]> => {
+    const currentHost = getHost();
+    if (!currentHost) return [];
+    let accountKey: string | null;
+    try {
+      accountKey = wechatAccountKey(await wechatConnectionController.get());
+    } catch {
+      return [];
+    }
+    if (!accountKey) return [];
+    const result = await currentHost.call<{ issues?: WechatIssue[] }>("wechat.issues.list", {
+      accountKey,
+      sessionId,
+      statuses: ["open"],
+      limit: 5,
+      includeEvidence: false,
+    });
+    // Newest first as the host orders it (updated_at DESC); titles stay whole,
+    // the summary rides along as the bounded prompt snippet.
+    return (result.issues ?? []).slice(0, 5).map((issue) => ({
+      title: issue.title,
+      ...(typeof issue.summary === "string" && issue.summary.trim() !== ""
+        ? { snippet: issue.summary }
+        : {}),
+    }));
+  };
+
+  const resolveReplySuggestProvider = async (): Promise<RuntimeProviderConfig | null> => {
+    const currentHost = getHost();
+    if (!currentHost) return null;
+    let settings: {
+      wechatIssues?: unknown;
+      defaultProviderId?: unknown;
+      defaultModelId?: unknown;
+    } | null;
+    try {
+      settings = await currentHost.call("settings.get");
+    } catch {
+      return null;
+    }
+    const issueSettings = normalizeWechatIssueSettings(settings?.wechatIssues);
+    const providerId = issueSettings.providerId ?? settings?.defaultProviderId;
+    const modelId = issueSettings.modelId ?? settings?.defaultModelId;
+    if (
+      typeof providerId !== "string" ||
+      providerId.trim() === "" ||
+      typeof modelId !== "string" ||
+      modelId.trim() === ""
+    ) {
+      return null;
+    }
+    try {
+      return await resolveComputerUseProvider({
+        host: currentHost,
+        binding: { providerId, modelId },
+        resolveAuth: (providerId) => vendorOAuth.resolveAuth(providerId),
+      });
+    } catch {
+      return null;
+    }
+  };
+
+  const wechatReplySuggestManager = createWechatReplySuggestManager({
+    host: getHost,
+    sidecar: getSidecar,
+    resolveProvider: resolveReplySuggestProvider,
+    // The sidecar launch contract requires an available shell; the host
+    // resolves the effective one, and a missing shell fails the suggestion
+    // before any hidden session is created.
+    commandShell: async () => {
+      const catalog = (await resolveEffectiveCommandShell()) as CommandShellCatalog;
+      if (!catalog?.effective) {
+        throw Object.assign(new Error("No available command shell is configured"), {
+          errorCode: ErrorCodes.SHELL_NOT_FOUND,
+        });
+      }
+      return catalog.effective;
+    },
+    readIssues: readReplySuggestIssues,
+    ensureConnected: async () =>
+      (await wechatConnectionController.ensureConnected()).state === "connected",
+    now: () => Date.now(),
+    setTimeout: (callback, delayMs) => setTimeout(callback, delayMs),
+    clearTimeout: (handle) => clearTimeout(handle),
+  });
+  setReplySuggestObserver(wechatReplySuggestManager.observe);
+  // Sweep crash-leftover hidden transcripts once per launch. IPC registration
+  // precedes the backend boot, so the first live host handle is awaited inside
+  // the boot window instead of racing a null getter and silently skipping.
+  let replySuggestSweepAttempts = 0;
+  const sweepReplySuggestSessions = (): void => {
+    if (getHost()) {
+      void wechatReplySuggestManager.reapStale().catch(() => {
+        logger.app("runtime", "warn", "reply-suggest startup sweep failed");
+      });
+      return;
+    }
+    replySuggestSweepAttempts += 1;
+    // ~5 minutes of boot window; a missed sweep only defers to the next
+    // launch and never blocks startup.
+    if (replySuggestSweepAttempts >= 300) return;
+    setTimeout(sweepReplySuggestSessions, 1_000).unref();
+  };
+  sweepReplySuggestSessions();
   // The operator session singleton sits next to the connection controller:
   // it is the workstation's on-shift operator and idle/admin windows, owned
   // by Main for the lifetime of these registrations. The connection/key
