@@ -17,7 +17,7 @@ import { planWorkspaceRequiredResult } from "./plan-workspace-error.js";
 import { accountModelStream } from "./request-usage.js";
 import { IdleCacheWarming } from "./idle-cache-warming.js";
 import { modeToolDenial, retainModeToolDeclaration, withModeExecutionGuard } from "./mode-tool-access.js";
-import { sessionAllowsTool, sessionToolDenial } from "./runtime-tool-policy.js";
+import { clampSessionOutput, sessionAllowsTool, sessionToolDenial, toolBudgetExceeded } from "./runtime-tool-policy.js";
 import { restoreHostedSearchReplay } from "./hosted-search-replay.js";
 import { requestExtensionUi } from "./extensions/ui-request.js";
 import { waitForOperation } from "./extensions/operation.js";
@@ -1161,6 +1161,20 @@ export type AgentRuntimeOptions = {
    * on a narrow read surface. Omit for an ordinary mode-policy session.
    */
   allowedTools?: readonly string[];
+  /**
+   * Per-prompt tool-call budget. Every non-transition call that passes the
+   * tool policy spends one call; once `max` calls are spent the next call is
+   * blocked with `TOOL_BUDGET_EXCEEDED` instead of running. The counter
+   * restarts on every new prompt of this runtime. Omit for an unbounded
+   * session.
+   */
+  maxToolCalls?: number;
+  /**
+   * Hard upper bound on the output tokens requested from the provider for
+   * this session, applied on top of the context-window clamp. Omit to keep
+   * the model's configured budget.
+   */
+  maxOutputTokens?: number;
   systemPrompt?: string;
   /** pi-compatible SYSTEM.md / APPEND_SYSTEM.md resolved for the session (issue #542). */
   customSystemPrompt?: CustomSystemPrompt;
@@ -1889,6 +1903,12 @@ export class DesktopAgentRuntime {
   private readonly modeState: RuntimeModeState;
   /** Session tool allowlist; `null` keeps the ordinary mode policy. */
   private readonly allowedTools: ReadonlySet<string> | null;
+  /** Per-prompt tool-call budget; `undefined` leaves the session unbounded. */
+  private readonly maxToolCalls?: number;
+  /** Hard output-token ceiling over every request of this session. */
+  private readonly maxOutputTokens?: number;
+  /** Non-transition tool calls attempted in the current prompt. */
+  private toolCallsThisTurn = 0;
   /** Gate commands CompleteStage runs through the Host Bash path, by tool-call id. */
   private readonly modeGateCalls = new Map<string, ModeGateCommand["modeGate"]>();
   private get mode(): Mode {
@@ -2157,6 +2177,8 @@ export class DesktopAgentRuntime {
     // The allowlist is consulted by the first `rebuildToolCatalog` below, so
     // it must be in place before any tool is built.
     this.allowedTools = opts.allowedTools ? new Set(opts.allowedTools) : null;
+    this.maxToolCalls = opts.maxToolCalls;
+    this.maxOutputTokens = opts.maxOutputTokens;
     this.planningState = proposalKindForMode(this.mode) ? "planning" : "inactive";
     this.provider = opts.provider;
     this.thinkingLevel = clampThinkingLevel(opts.provider, opts.thinkingLevel);
@@ -2382,7 +2404,8 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
           // max_tokens, but the low-level `stream` path used by
           // `thinkingLevel: "omit"` would otherwise send it untouched, and
           // both consume an estimate that under-counts CJK text (issue B).
-          maxTokens: clampOutputToContext(m, requestContext, hookedOptions.maxTokens),
+          // A session output ceiling bounds the request before that clamp.
+          maxTokens: clampSessionOutput(m, requestContext, hookedOptions.maxTokens, this.maxOutputTokens),
         };
         const usageTurnId = this.turnId;
         const readPluginContext = opts.readPluginModelContext;
@@ -2914,6 +2937,17 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
           block: true,
           reason: sessionToolDenial(context.toolCall.name, this.allowedTools)
             ?? modeToolDenial(context.toolCall.name, this.mode),
+        };
+      }
+      // The session's per-prompt budget counts every non-transition call that
+      // passed the policy checks, including calls a later extension hook
+      // blocks. A call rejected above never spends budget, and transition
+      // tools are mode mechanics, not session work, so they stay outside it.
+      this.toolCallsThisTurn += 1;
+      if (toolBudgetExceeded(this.toolCallsThisTurn, this.maxToolCalls)) {
+        return {
+          block: true,
+          reason: "TOOL_BUDGET_EXCEEDED: the session's tool-call budget is spent. Answer with what you have.",
         };
       }
       const blocked = await this.extensionToolCall(context);
@@ -9758,6 +9792,8 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
     this.gracefulStopRequested = false;
     this.runCancelled = false;
     this.resetRunRecoveryState();
+    // An approved plan runs as a fresh prompt with its own tool-call budget.
+    this.toolCallsThisTurn = 0;
     this.turnEpoch += 1;
     this.abortDelegationsFromPreviousTurns();
     this.currentAssistant = undefined;
@@ -9977,6 +10013,8 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
     this.allowSilentCompletion = origin?.kind === "completion" &&
       origin.targetSessionId === this.sessionId &&
       Boolean(origin.messageId?.trim() && origin.replyToMessageId?.trim());
+    // The tool-call budget is per prompt: a new user turn starts fresh.
+    this.toolCallsThisTurn = 0;
     this.turnEpoch += 1;
     this.abortDelegationsFromPreviousTurns();
     this.requestStartedAt = Date.now();

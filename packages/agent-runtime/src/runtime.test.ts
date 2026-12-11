@@ -207,6 +207,8 @@ function createRuntime(
     jevApiKey: string;
     codemodeEnabled: boolean;
     allowedTools: string[];
+    maxToolCalls: number;
+    maxOutputTokens: number;
     turnId: string;
     host: { call: ReturnType<typeof vi.fn>; onNotification?: ReturnType<typeof vi.fn> };
     onEvent: (envelope: unknown) => void;
@@ -219,6 +221,8 @@ function createRuntime(
     jevApiKey: overrides.jevApiKey,
     codemodeEnabled: overrides.codemodeEnabled,
     allowedTools: overrides.allowedTools,
+    maxToolCalls: overrides.maxToolCalls,
+    maxOutputTokens: overrides.maxOutputTokens,
     turnId: overrides.turnId,
     provider: overrides.provider ?? provider,
     readPluginModelContext: overrides.readPluginModelContext,
@@ -606,9 +610,11 @@ function toolCall(id: string, name: string, args: Record<string, unknown>) {
 
 /**
  * pi stream that answers each request with the next scripted tool batch and,
- * once the script runs out, a final text reply. Records every request.
+ * once the script runs out, a final text reply. Records every request. An
+ * explicit `undefined` batch also answers with the final text reply, so one
+ * script can serve several sequential prompts.
  */
-function scriptedStream(batches: unknown[][], requests: AgentMessage[][] = []) {
+function scriptedStream(batches: Array<unknown[] | undefined>, requests: AgentMessage[][] = []) {
   let turn = 0;
   return (_model: unknown, context: { messages: AgentMessage[] }) => {
     requests.push([...context.messages]);
@@ -4954,6 +4960,97 @@ describe("DesktopAgentRuntime session tool allowlist", () => {
         block: true,
         reason: "Tool Bash is not available in this session. Continue with the tools you have and answer the user's request.",
       });
+    } finally {
+      await runtime.dispose();
+    }
+  });
+});
+
+describe("DesktopAgentRuntime session tool budget and output ceiling", () => {
+  const wechatCall = (index: number) =>
+    toolCall(`wx-${index}`, "wechat_get_messages", { sessionId: "wechat-session", limit: index });
+
+  const wechatHost = () => ({
+    call: vi.fn(async (method: string, _params: unknown) => {
+      if (method === "tools.fileBatchCapabilities") return { version: 1, supported: false };
+      if (method === "tools.execute") return { ok: true, content: "message body" };
+    }),
+  });
+
+  it("blocks the call after the per-prompt tool budget without executing it", async () => {
+    const requests: AgentMessage[][] = [];
+    const host = wechatHost();
+    const runtime = createRuntime({ host, allowedTools: ["wechat_get_messages"], maxToolCalls: 4 });
+    (runtime as any).models = { streamSimple: scriptedStream([[
+      wechatCall(1), wechatCall(2), wechatCall(3), wechatCall(4), wechatCall(5),
+    ]], requests) };
+    try {
+      await runtime.prompt("Draft a reply.", "budget-user", "budget-turn");
+      const executed = host.call.mock.calls
+        .filter(([method]) => method === "tools.execute")
+        .map(([, params]) => (params as { toolCallId: string }).toolCallId);
+      expect(executed).toEqual(["wx-1", "wx-2", "wx-3", "wx-4"]);
+      const results = toolResults(requests[1]);
+      expect(results.map(({ id, isError }) => [id, isError])).toEqual([
+        ["wx-1", false], ["wx-2", false], ["wx-3", false], ["wx-4", false], ["wx-5", true],
+      ]);
+      // The model is told why the fifth call did not run, not left to retry.
+      expect(results[4].text).toContain("TOOL_BUDGET_EXCEEDED");
+      expect(results[4].text).toContain("Answer with what you have.");
+    } finally {
+      await runtime.dispose();
+    }
+  });
+
+  it("resets the tool budget at the start of each prompt", async () => {
+    const requests: AgentMessage[][] = [];
+    const host = wechatHost();
+    const runtime = createRuntime({ host, allowedTools: ["wechat_get_messages"], maxToolCalls: 2 });
+    (runtime as any).models = { streamSimple: scriptedStream([
+      [wechatCall(1), wechatCall(2)], undefined,
+      [wechatCall(3), wechatCall(4)], undefined,
+    ], requests) };
+    try {
+      await runtime.prompt("Draft the first reply.", "budget-user-1", "budget-turn-1");
+      await runtime.prompt("Draft another reply.", "budget-user-2", "budget-turn-2");
+      const executed = host.call.mock.calls
+        .filter(([method]) => method === "tools.execute")
+        .map(([, params]) => (params as { toolCallId: string }).toolCallId);
+      expect(executed).toEqual(["wx-1", "wx-2", "wx-3", "wx-4"]);
+      expect(toolResults(requests[1]).map(({ id }) => id)).toEqual(["wx-1", "wx-2"]);
+      // The second prompt's requests carry the first prompt's results too;
+      // both of its own calls ran instead of being blocked by a stale budget.
+      expect(toolResults(requests[3]).map(({ id, isError }) => [id, isError]))
+        .toEqual([["wx-1", false], ["wx-2", false], ["wx-3", false], ["wx-4", false]]);
+    } finally {
+      await runtime.dispose();
+    }
+  });
+
+  it("caps the provider request at the session output ceiling", async () => {
+    const caps: Array<number | undefined> = [];
+    const runtime = createRuntime({ maxOutputTokens: 1_200 });
+    (runtime as any).models = {
+      streamSimple: (
+        _model: unknown,
+        _context: { messages: AgentMessage[] },
+        options?: { maxTokens?: number },
+      ) => {
+        caps.push(options?.maxTokens);
+        const message = assistantMessage({ content: [{ type: "text", text: "Draft ready." }] }) as AssistantMessage;
+        const stream = createAssistantMessageEventStream();
+        queueMicrotask(() => {
+          stream.push({ type: "start", partial: message });
+          stream.push({ type: "done", reason: "stop", message });
+          stream.end(message);
+        });
+        return stream;
+      },
+    };
+    try {
+      await runtime.prompt("Draft a reply.", "cap-user", "cap-turn");
+      // The model default is 32k tokens; the session ceiling is the bound.
+      expect(caps).toEqual([1_200]);
     } finally {
       await runtime.dispose();
     }
