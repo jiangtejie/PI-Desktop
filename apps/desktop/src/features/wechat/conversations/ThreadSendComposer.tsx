@@ -15,6 +15,33 @@ import {
 export type SendDisabledReason = "off" | "paused";
 
 /**
+ * The injector's failure phase → the actionable catalog line. A failed send
+ * used to collapse to the bare "Send failed"; the phase tells the operator
+ * whether WeChat itself, the search, the opened conversation, or the paste
+ * needs attention.
+ */
+export function sendPhaseCopyKey(phase: string | null | undefined): string | null {
+  switch (phase) {
+    case "window":
+      return "privateDomain.send.phase.window";
+    case "search":
+      return "privateDomain.send.phase.search";
+    case "dropdown":
+      return "privateDomain.send.phase.dropdown";
+    case "target":
+      return "privateDomain.send.phase.target";
+    case "header":
+      return "privateDomain.send.phase.header";
+    case "paste":
+      return "privateDomain.send.phase.paste";
+    case "process":
+      return "privateDomain.send.phase.process";
+    default:
+      return null;
+  }
+}
+
+/**
  * Stable suggest failure codes → the catalog line that explains them, or
  * `null` when the code has no specific line (the view then falls back to the
  * generic copy instead of leaving a raw `WECHAT_*` string on screen).
@@ -69,6 +96,7 @@ export function ThreadSendComposerView({
   busy,
   status,
   errorCode = null,
+  phase = null,
   auditFailed = false,
   disabledReason = null,
   enterToSend = true,
@@ -86,6 +114,7 @@ export function ThreadSendComposerView({
   busy: boolean;
   status: SendComposerStatus;
   errorCode?: string | null;
+  phase?: string | null;
   auditFailed?: boolean;
   disabledReason?: SendDisabledReason | null;
   enterToSend?: boolean;
@@ -112,9 +141,10 @@ export function ThreadSendComposerView({
   }
   const disabled = busy || text.trim().length === 0;
   const reasonKey = sendReasonCopyKey(errorCode);
+  const phaseKey = sendPhaseCopyKey(phase);
   const verdictKey =
-    status === "failed" && reasonKey !== null
-      ? reasonKey
+    status === "failed"
+      ? (reasonKey ?? phaseKey ?? "privateDomain.send.failed")
       : status === null
         ? null
         : `privateDomain.send.${status}`;
@@ -300,6 +330,7 @@ export function ThreadSendComposer({
       busy={entry.busy}
       status={entry.status}
       errorCode={entry.errorCode}
+      phase={entry.phase}
       auditFailed={entry.auditFailed}
       disabledReason={disabledReason}
       enterToSend={enterToSend}

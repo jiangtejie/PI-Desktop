@@ -298,3 +298,11 @@ test("Insert hands the preview to its callback and focuses the input, never send
   assert.ok(handler.length > 0, "the Insert handler is found in the view");
   assert.doesNotMatch(handler, /onSend/, "inserting a draft never sends it");
 });
+
+test("a failed injector phase names the stage instead of a bare failure", async () => {
+  await withComposer(({ render }) => {
+    const html = render({ text: "hello", status: "failed", phase: "target" });
+    assert.match(html, /Conversation not found in WeChat search/);
+    assert.doesNotMatch(html, /Send failed/, "the phase replaces the generic copy");
+  });
+});

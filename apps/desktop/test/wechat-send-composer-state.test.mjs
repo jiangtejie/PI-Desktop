@@ -244,6 +244,7 @@ const EMPTY_ENTRY = {
   busy: false,
   status: null,
   errorCode: null,
+  phase: null,
   auditFailed: false,
   suggestBusy: false,
   suggestError: null,
@@ -498,4 +499,15 @@ test("a store without the suggestion channel ignores the suggestion actions", as
   assert.equal(store.get("a").suggestBusy, false);
   assert.equal(store.get("a").suggestion, null);
   assert.equal(store.get("a").suggestError, null);
+});
+
+test("a failed injector phase is kept for the send row's reason", async () => {
+  const store = createSendComposerStore({
+    send: async () => ({ status: "failed", phase: "target" }),
+  });
+  store.setText("a", "hello");
+  await store.submit("a", "Alpha");
+  assert.equal(store.get("a").status, "failed");
+  assert.equal(store.get("a").phase, "target");
+  assert.equal(store.get("a").busy, false);
 });

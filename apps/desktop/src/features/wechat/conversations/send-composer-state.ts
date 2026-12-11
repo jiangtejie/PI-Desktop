@@ -32,6 +32,8 @@ export type SendComposerEntry = {
   status: SendComposerStatus;
   /** Stable Main error code for a thrown send (pause, limit, breaker, …). */
   errorCode: string | null;
+  /** The injector phase that failed (window, target, header, paste, …). */
+  phase: string | null;
   /** The message was sent but its audit row could not be written. */
   auditFailed: boolean;
   /** A reply-suggestion run for this conversation is in flight. */
@@ -73,6 +75,7 @@ const EMPTY: SendComposerEntry = Object.freeze({
   busy: false,
   status: null,
   errorCode: null,
+  phase: null,
   auditFailed: false,
   suggestBusy: false,
   suggestError: null,
@@ -218,6 +221,7 @@ export function createSendComposerStore(deps: {
         busy: false,
         status: result.status,
         errorCode: null,
+        phase: result.phase ?? null,
         auditFailed: result.auditFailed === true,
         // The textarea is disabled while busy, so this body is still the
         // draft that was sent; a verified verdict clears it.
@@ -229,6 +233,7 @@ export function createSendComposerStore(deps: {
         busy: false,
         status: "failed",
         errorCode: readWechatErrorCode(error),
+        phase: null,
         auditFailed: false,
       };
     }
