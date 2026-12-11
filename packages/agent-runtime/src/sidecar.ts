@@ -27,6 +27,7 @@ import {
   normalizeThinkingLevel,
 } from "./sidecar-config.js";
 import { matchesExpectedTurnId } from "./turn-target.js";
+import { parseSessionToolPolicy } from "./runtime-tool-policy.js";
 import { applyNodeNetworkProxy } from "./node-proxy.js";
 import { applyAdditiveDefaultCaCertificates } from "./system-ca.js";
 import { NATIVE_PI_SESSION_PREFIX } from "./native-pi-session-id.js";
@@ -131,6 +132,16 @@ type RuntimeParams = {
   computerUseEnabled?: boolean;
   /** Set by main only for Agent sessions with codemode switched on. */
   codemodeEnabled?: boolean;
+  /**
+   * Main-only session tool policy for a hidden session (reply-suggest).
+   * Validated by `parseSessionToolPolicy`; a malformed value rejects the
+   * prompt before any runtime is touched. Never forwarded from a renderer
+   * request.
+   */
+  toolAllowlist?: unknown;
+  maxToolCalls?: unknown;
+  maxOutputTokens?: unknown;
+  systemPrompt?: unknown;
   provider: RuntimeProviderConfig;
   commandShell: CommandShellOption;
   pluginTools?: PluginToolDef[];
@@ -203,6 +214,9 @@ async function runtimeFor(
   modeTurn?: ModeTurnContext,
 ): Promise<DesktopAgentRuntime> {
   const sessionId = String(params.sessionId);
+  // Main-only tool policy: validated before a runtime is looked up, so a
+  // malformed value can neither rebuild nor bypass a cached runtime.
+  const toolPolicy = parseSessionToolPolicy(params);
   const { mode, modeDefinition } = parseModeLaunchParams(params);
   if (!isCommandShellOption(params.commandShell) || !params.commandShell.available) {
     throw Object.assign(new Error("active command shell is invalid or unavailable"), {
@@ -270,6 +284,7 @@ async function runtimeFor(
     remoteWorkspace: params.remoteWorkspace,
     workspaceRoot: params.workspaceRoot,
     commandShell: params.commandShell,
+    ...toolPolicy,
   };
   // Name the first field that disagrees so a cache-invalidating rebuild can be
   // attributed to its cause (#1948) instead of surfacing only as a reset.
@@ -324,6 +339,7 @@ async function runtimeFor(
     jevApiKey: params.jevApiKey,
     computerUseEnabled: config.computerUseEnabled,
     codemodeEnabled: config.codemodeEnabled,
+    ...toolPolicy,
     history,
     compaction,
     checkpointAnchorIndex,

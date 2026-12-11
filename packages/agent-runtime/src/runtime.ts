@@ -1257,6 +1257,14 @@ export type RuntimeMatchConfig = {
   jevApiKey?: string;
   computerUseEnabled?: boolean;
   codemodeEnabled?: boolean;
+  /** Session tool allowlist; the cached runtime must carry the same one. */
+  allowedTools?: readonly string[];
+  /** Per-prompt tool-call budget of the launch. */
+  maxToolCalls?: number;
+  /** Session output-token ceiling of the launch. */
+  maxOutputTokens?: number;
+  /** Main-only persona override of the launch. */
+  systemPrompt?: string;
   pluginTools?: PluginToolDef[];
   pluginSkills?: PluginSkillDef[];
   trustedExtensions?: TrustedExtensionSpec[];
@@ -1907,6 +1915,8 @@ export class DesktopAgentRuntime {
   private readonly maxToolCalls?: number;
   /** Hard output-token ceiling over every request of this session. */
   private readonly maxOutputTokens?: number;
+  /** Main-only persona override; participates in reuse matching. */
+  private readonly sessionSystemPrompt?: string;
   /** Non-transition tool calls attempted in the current prompt. */
   private toolCallsThisTurn = 0;
   /** Gate commands CompleteStage runs through the Host Bash path, by tool-call id. */
@@ -2179,6 +2189,7 @@ export class DesktopAgentRuntime {
     this.allowedTools = opts.allowedTools ? new Set(opts.allowedTools) : null;
     this.maxToolCalls = opts.maxToolCalls;
     this.maxOutputTokens = opts.maxOutputTokens;
+    this.sessionSystemPrompt = opts.systemPrompt;
     this.planningState = proposalKindForMode(this.mode) ? "planning" : "inactive";
     this.provider = opts.provider;
     this.thinkingLevel = clampThinkingLevel(opts.provider, opts.thinkingLevel);
@@ -3055,6 +3066,13 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
         if (!ok) return field;
       }
     }
+    // The session tool policy narrows what this runtime may declare, execute
+    // and spend; a launch with a different policy must not be served by the
+    // cached runtime. `null` (no allowlist) is distinct from an empty list.
+    const currentAllowedTools = this.allowedTools === null ? null : [...this.allowedTools].sort();
+    const nextAllowedTools = config.allowedTools === undefined
+      ? null
+      : [...new Set(config.allowedTools)].sort();
     const checks: Array<[string, boolean]> = [
       ["disposed", !this.disposed],
       ["mode", this.mode === config.mode],
@@ -3064,6 +3082,10 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
       ["computerUseEnabled", this.computerUseEnabled === (config.computerUseEnabled === true)],
       // Codemode changes the tool list as well.
       ["codemodeEnabled", this.codemodeEnabled === (config.codemodeEnabled === true)],
+      ["allowedTools", safeJson(currentAllowedTools) === safeJson(nextAllowedTools)],
+      ["maxToolCalls", this.maxToolCalls === config.maxToolCalls],
+      ["maxOutputTokens", this.maxOutputTokens === config.maxOutputTokens],
+      ["systemPrompt", (this.sessionSystemPrompt ?? "") === (config.systemPrompt ?? "")],
       ["thinkingLevel", this.thinkingLevel === clampThinkingLevel(config.provider, config.thinkingLevel)],
       ["pluginTools", current === next],
       ["commandShell", safeJson(this.commandShell) === safeJson(config.commandShell)],

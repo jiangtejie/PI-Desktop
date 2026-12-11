@@ -193,6 +193,7 @@ function createRuntime(
     workspaceRoot: string;
     scratchDir: string;
     visualizationsDir: string;
+    systemPrompt: string;
     customSystemPrompt: import("./custom-system-prompt.js").CustomSystemPrompt;
     projectInstructions: import("./project-instructions.js").ProjectInstructions;
     projectMemory: string;
@@ -238,6 +239,7 @@ function createRuntime(
     workspaceRoot: overrides.workspaceRoot,
     scratchDir: overrides.scratchDir,
     visualizationsDir: overrides.visualizationsDir,
+    systemPrompt: overrides.systemPrompt,
     customSystemPrompt: overrides.customSystemPrompt,
     pluginTools: overrides.pluginTools,
     subagents: overrides.subagents,
@@ -1722,6 +1724,12 @@ function runtimeFirstMismatch(
     projectPath: (runtime as any).projectPath,
     workspaceRoot: (runtime as any).workspaceRoot,
     commandShell: (runtime as any).commandShell,
+    allowedTools: (runtime as any).allowedTools === null
+      ? undefined
+      : [...(runtime as any).allowedTools],
+    maxToolCalls: (runtime as any).maxToolCalls,
+    maxOutputTokens: (runtime as any).maxOutputTokens,
+    systemPrompt: (runtime as any).sessionSystemPrompt,
     subagents: (runtime as any).subagents,
     subagentProviders: (runtime as any).subagentProviders,
     subagentModelKeys: [...(runtime as any).subagentModelKeys],
@@ -1974,6 +1982,35 @@ describe("DesktopAgentRuntime configuration matching", () => {
       "provider.modelId",
     );
     await runtime.dispose();
+  });
+
+  it("firstMismatch names the session tool policy field that changed", async () => {
+    const policy = {
+      allowedTools: ["wechat_get_messages"],
+      maxToolCalls: 4,
+      maxOutputTokens: 1_200,
+      systemPrompt: "Reply task.",
+    };
+    const runtime = createRuntime(policy);
+    expect(runtimeFirstMismatch(runtime)).toBeNull();
+    expect(
+      runtimeFirstMismatch(runtime, {
+        ...policy,
+        allowedTools: ["wechat_get_messages", "wechat_search"],
+      }),
+    ).toBe("allowedTools");
+    expect(runtimeFirstMismatch(runtime, { ...policy, maxToolCalls: 5 })).toBe("maxToolCalls");
+    expect(runtimeFirstMismatch(runtime, { ...policy, maxOutputTokens: 1_500 })).toBe("maxOutputTokens");
+    expect(runtimeFirstMismatch(runtime, { ...policy, systemPrompt: "Rewrite the reply." })).toBe("systemPrompt");
+    // Dropping the policy from the request also retires the runtime: an
+    // ordinary prompt must not inherit the hidden session's narrow surface.
+    expect(runtimeFirstMismatch(runtime, { allowedTools: undefined, maxToolCalls: 4, maxOutputTokens: 1_200, systemPrompt: "Reply task." })).toBe("allowedTools");
+    await runtime.dispose();
+
+    const ordinary = createRuntime();
+    expect(runtimeFirstMismatch(ordinary, { allowedTools: ["wechat_get_messages"] })).toBe("allowedTools");
+    expect(runtimeFirstMismatch(ordinary, { systemPrompt: "Reply task." })).toBe("systemPrompt");
+    await ordinary.dispose();
   });
 
   it("a disposed runtime reports itself instead of a field", async () => {
