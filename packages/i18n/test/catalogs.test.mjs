@@ -85,20 +85,15 @@ test("MCP OAuth no-DCR recovery guidance is localized in every shipped catalog",
   }
 });
 
-test("the private-domain shell rail and placeholders are cataloged in every locale", () => {
+test("the private-domain shell rail is cataloged in every locale", () => {
   const keys = [
     "privateDomain.nav.label",
     "privateDomain.nav.conversations",
-    "privateDomain.nav.monitor",
     "privateDomain.nav.customers",
     "privateDomain.nav.data",
     "privateDomain.more.assistant",
     "privateDomain.onboarding.title",
     "privateDomain.onboarding.body",
-    "privateDomain.placeholders.monitorTitle",
-    "privateDomain.placeholders.monitorBody",
-    "privateDomain.placeholders.dataTitle",
-    "privateDomain.placeholders.dataBody",
   ];
 
   for (const [id, catalog] of Object.entries(catalogs)) {

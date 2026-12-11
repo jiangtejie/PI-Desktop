@@ -90,11 +90,25 @@ export const tr = {
       missing: "Not found in WeChat after sending",
       failed: "Send failed",
       rejected: "Send was not started",
+      disabled: {
+        off: "Manuel gönderim kapalı. Bir yönetici Ayarlar > WeChat bölümünden açabilir.",
+        paused: "Tüm gönderimler duraklatıldı. Bir yönetici Ayarlar > WeChat bölümünden devam ettirebilir.",
+      },
+      auditFailed: "Gönderildi, ancak denetim kaydı yazılamadı.",
+      reason: {
+        paused: "Gönderim tüm iş istasyonunda duraklatıldı.",
+        disabled: "Manuel gönderim devre dışı.",
+        limit: "Günlük gönderim sınırına ulaşıldı.",
+        burst: "Bu sohbete kısa sürede çok fazla gönderim yapıldı.",
+        duplicate: "Bu içerik bugün çok fazla sohbete gönderildi.",
+        halted: "Doğrulanamayan gönderimler nedeniyle gönderim duraklatıldı. Bir yönetici kesiciyi sıfırlayabilir.",
+        restarting: "WeChat hizmeti yeniden başlatılıyor. Birazdan tekrar deneyin.",
+        permission: "Göndermek için vardiyadaki operatör oturumu gerekir.",
+      },
     },
     nav: {
       label: "Özel alan gezinmesi",
       conversations: "Sohbetler",
-      monitor: "İzleme",
       customers: "Müşteriler",
       data: "Veriler",
     },
@@ -104,12 +118,6 @@ export const tr = {
     onboarding: {
       title: "WeChat hesabınızı bağlayın",
       body: "Asistanla yerel WeChat sohbetlerinizi okuyun. WeChat verileri salt okunur kalır.",
-    },
-    placeholders: {
-      monitorTitle: "İzleme henüz kullanılamıyor",
-      monitorBody: "Sorun takibi ve takip işlemleri daha sonraki bir aşamada eklenecek.",
-      dataTitle: "Veriler henüz kullanılamıyor",
-      dataBody: "Dışa aktarma ve arşivleme araçları daha sonraki bir aşamada eklenecek.",
     },
     data: {
       title: "Veriler",

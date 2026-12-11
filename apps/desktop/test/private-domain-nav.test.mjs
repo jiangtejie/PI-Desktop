@@ -50,14 +50,13 @@ const handlers = {
   onOpenSettings: () => undefined,
 };
 
-test("renders the four product destinations in order", async () => {
+test("renders the three product destinations in order", async () => {
   await renderNav((render) => {
     const html = render({ page: "conversations", ...handlers });
-    const order = [...html.matchAll(/data-nav="(conversations|monitor|customers|data)"/g)]
+    const order = [...html.matchAll(/data-nav="(conversations|customers|data)"/g)]
       .map((match) => match[1]);
-    assert.deepEqual(order, ["conversations", "monitor", "customers", "data"]);
+    assert.deepEqual(order, ["conversations", "customers", "data"]);
     assert.match(html, /aria-label="Conversations"/);
-    assert.match(html, /aria-label="Monitor"/);
     assert.match(html, /aria-label="Customers"/);
     assert.match(html, /aria-label="Data"/);
     assert.match(html, /Private-Domain Assistant/);

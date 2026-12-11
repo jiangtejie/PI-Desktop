@@ -90,11 +90,25 @@ export const zhTW = {
       missing: "傳送後在微信中未找到該訊息",
       failed: "傳送失敗",
       rejected: "傳送未開始",
+      disabled: {
+        off: "手動傳送已關閉，管理員可在「設定 > 微信」中開啟。",
+        paused: "所有傳送已暫停，管理員可在「設定 > 微信」中恢復。",
+      },
+      auditFailed: "已傳送，但審計記錄寫入失敗。",
+      reason: {
+        paused: "全站傳送已暫停。",
+        disabled: "手動傳送未啟用。",
+        limit: "已達到今日傳送上限。",
+        burst: "短時間內向該會話傳送過多。",
+        duplicate: "相同內容今天已傳送到過多會話。",
+        halted: "連續傳送未通過校驗，傳送已自動暫停，管理員可重設斷路器。",
+        restarting: "微信服務正在重新啟動，請稍後再試。",
+        permission: "傳送需要當班操作員工作階段。",
+      },
     },
     nav: {
       label: "私域導覽",
       conversations: "對話",
-      monitor: "監控",
       customers: "客戶",
       data: "資料",
     },
@@ -104,12 +118,6 @@ export const zhTW = {
     onboarding: {
       title: "連接你的微信帳號",
       body: "用助理讀取本機微信對話，微信資料保持唯讀。",
-    },
-    placeholders: {
-      monitorTitle: "監控功能尚未開放",
-      monitorBody: "問題追蹤與跟進將在後續版本提供。",
-      dataTitle: "資料功能尚未開放",
-      dataBody: "匯出與封存工具將在後續版本提供。",
     },
     data: {
       title: "資料",

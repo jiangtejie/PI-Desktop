@@ -268,14 +268,8 @@
   flex: 1;
 }
 
-/*
-  Centered single-card page. Conversations' onboarding and the remaining
-  product placeholders (Monitor, Data) share this column, so a destination
-  that has not shipped reads as one settings card, not a mock dashboard.
-*/
-
-.conversations-onboarding,
-.product-placeholder {
+/* Centered onboarding column for the Conversations surface. */
+.conversations-onboarding {
   display: flex;
   width: 100%;
   max-width: 640px;
@@ -283,25 +277,6 @@
   margin: 0 auto;
   padding: 48px 24px;
   gap: 20px;
-}
-
-.product-placeholder {
-  align-items: center;
-  text-align: center;
-}
-
-/* One brand plate above the card marks the surface as a product page that has
-   not shipped yet without growing a mock dashboard. */
-.product-placeholder-glyph {
-  display: grid;
-  width: 52px;
-  height: 52px;
-  place-items: center;
-  margin-bottom: 4px;
-  border: 1px solid var(--pd-brand-line);
-  border-radius: var(--radius-lg);
-  background: var(--pd-brand-soft);
-  color: var(--pd-brand);
 }
 
 .conversations-onboarding-intro h1 {

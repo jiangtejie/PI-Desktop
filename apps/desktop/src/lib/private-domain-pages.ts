@@ -1,6 +1,5 @@
 export const PRIVATE_DOMAIN_PAGES = [
   "conversations",
-  "monitor",
   "customers",
   "data",
 ] as const;

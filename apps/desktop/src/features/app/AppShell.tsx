@@ -42,7 +42,6 @@ import { AppOverlayHost } from "../startup/AppOverlayHost";
 import { ConversationsSurface } from "../wechat/conversations/ConversationsSurface";
 import { CustomersSurface } from "../wechat/customers/CustomersSurface";
 import { WechatDataPage } from "../wechat/data/WechatDataPage";
-import { MonitorPlaceholder } from "../wechat/placeholders/MonitorPlaceholder";
 import { PrivateDomainNav } from "../wechat/shell/PrivateDomainNav";
 import { ProductTitlebar } from "../wechat/shell/ProductTitlebar";
 import { CollapsedTitlebarActions, RoutePending } from "./chrome";
@@ -366,8 +365,6 @@ export function AppShell() {
                 ) : productPage ? (
                   page === "conversations" ? (
                     <ConversationsSurface settingsOpen={settingsOpen} />
-                  ) : page === "monitor" ? (
-                    <MonitorPlaceholder />
                   ) : page === "customers" ? (
                     <CustomersSurface settingsOpen={settingsOpen} />
                   ) : (

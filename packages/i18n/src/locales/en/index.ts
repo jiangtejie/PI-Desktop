@@ -88,11 +88,25 @@ export const en = {
       missing: "Not found in WeChat after sending",
       failed: "Send failed",
       rejected: "Send was not started",
+      disabled: {
+        off: "Manual sending is off. An administrator can enable it in Settings > WeChat.",
+        paused: "All sending is paused. An administrator can resume it in Settings > WeChat.",
+      },
+      auditFailed: "Sent, but the audit record could not be written.",
+      reason: {
+        paused: "Sending is paused workstation-wide.",
+        disabled: "Manual sending is disabled.",
+        limit: "The daily send limit has been reached.",
+        burst: "Too many sends to this conversation in a short time.",
+        duplicate: "This exact message has reached too many conversations today.",
+        halted: "Sending is paused after repeated unverified sends. An administrator can reset the breaker.",
+        restarting: "The WeChat service is restarting. Try again in a moment.",
+        permission: "The on-shift operator session is required to send.",
+      },
     },
     nav: {
       label: "Private-domain navigation",
       conversations: "Conversations",
-      monitor: "Monitor",
       customers: "Customers",
       data: "Data",
     },
@@ -102,12 +116,6 @@ export const en = {
     onboarding: {
       title: "Connect your WeChat account",
       body: "Read your local WeChat conversations with the assistant. WeChat data stays read-only.",
-    },
-    placeholders: {
-      monitorTitle: "Monitor is not available yet",
-      monitorBody: "Issue tracking and follow-up will be added in a later phase.",
-      dataTitle: "Data is not available yet",
-      dataBody: "Export and archive tools will be added in a later phase.",
     },
     data: {
       title: "Data",

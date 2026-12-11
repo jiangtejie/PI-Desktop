@@ -26,7 +26,6 @@ test("only the two shell destinations produce a remembered shell", () => {
   assert.equal(lastShellForPage("chat"), "chat");
   assert.equal(lastShellForPage("conversations"), "conversations");
   assert.equal(lastShellForPage("customers"), "conversations");
-  assert.equal(lastShellForPage("monitor"), "conversations");
   assert.equal(lastShellForPage("data"), "conversations");
   assert.equal(lastShellForPage("scheduled"), null);
   assert.equal(lastShellForPage("plugins"), null);

@@ -90,11 +90,25 @@ export const zhCN = {
       missing: "发送后在微信中未找到该消息",
       failed: "发送失败",
       rejected: "发送未开始",
+      disabled: {
+        off: "手动发送已关闭，管理员可在“设置 > 微信”中开启。",
+        paused: "所有发送已暂停，管理员可在“设置 > 微信”中恢复。",
+      },
+      auditFailed: "已发送，但审计记录写入失败。",
+      reason: {
+        paused: "全站发送已暂停。",
+        disabled: "手动发送未启用。",
+        limit: "已达到今日发送上限。",
+        burst: "短时间内向该会话发送过多。",
+        duplicate: "相同内容今天已发送到过多会话。",
+        halted: "连续发送未通过校验，发送已自动暂停，管理员可重置断路器。",
+        restarting: "微信服务正在重启，请稍后再试。",
+        permission: "发送需要当班操作员会话。",
+      },
     },
     nav: {
       label: "私域导航",
       conversations: "对话",
-      monitor: "监控",
       customers: "客户",
       data: "数据",
     },
@@ -104,12 +118,6 @@ export const zhCN = {
     onboarding: {
       title: "连接你的微信账号",
       body: "用助手读取本地微信对话，微信数据保持只读。",
-    },
-    placeholders: {
-      monitorTitle: "监控功能尚未开放",
-      monitorBody: "问题跟踪与跟进将在后续版本提供。",
-      dataTitle: "数据功能尚未开放",
-      dataBody: "导出与归档工具将在后续版本提供。",
     },
     data: {
       title: "数据",

@@ -90,11 +90,25 @@ export const ko = {
       missing: "Not found in WeChat after sending",
       failed: "Send failed",
       rejected: "Send was not started",
+      disabled: {
+        off: "수동 전송이 꺼져 있습니다. 관리자가 설정 > WeChat에서 켤 수 있습니다.",
+        paused: "모든 전송이 일시중지되었습니다. 관리자가 설정 > WeChat에서 재개할 수 있습니다.",
+      },
+      auditFailed: "전송되었지만 감사 기록을 작성하지 못했습니다.",
+      reason: {
+        paused: "워크스테이션 전체 전송이 일시중지되었습니다.",
+        disabled: "수동 전송이 비활성화되어 있습니다.",
+        limit: "일일 전송 한도에 도달했습니다.",
+        burst: "짧은 시간에 이 대화에 너무 많이 전송했습니다.",
+        duplicate: "동일한 내용이 오늘 너무 많은 대화에 전송되었습니다.",
+        halted: "검증되지 않은 전송이 반복되어 전송이 일시중지되었습니다. 관리자가 차단기를 재설정할 수 있습니다.",
+        restarting: "WeChat 서비스가 다시 시작 중입니다. 잠시 후 다시 시도하세요.",
+        permission: "전송하려면 교대 중인 운영자 세션이 필요합니다.",
+      },
     },
     nav: {
       label: "프라이빗 도메인 탐색",
       conversations: "대화",
-      monitor: "모니터",
       customers: "고객",
       data: "데이터",
     },
@@ -104,12 +118,6 @@ export const ko = {
     onboarding: {
       title: "WeChat 계정 연결",
       body: "어시스턴트로 로컬 WeChat 대화를 읽어 보세요. WeChat 데이터는 읽기 전용으로 유지됩니다.",
-    },
-    placeholders: {
-      monitorTitle: "모니터는 아직 사용할 수 없습니다",
-      monitorBody: "이슈 추적과 후속 관리는 이후 단계에서 추가됩니다.",
-      dataTitle: "데이터는 아직 사용할 수 없습니다",
-      dataBody: "내보내기 및 보관 도구는 이후 단계에서 추가됩니다.",
     },
     data: {
       title: "데이터",

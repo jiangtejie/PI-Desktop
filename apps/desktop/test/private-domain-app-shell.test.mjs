@@ -1,8 +1,8 @@
 /**
  * Private-domain shell integration.
  *
- * AppShell decides between the product rail (Conversations, Monitor,
- * Customers, Data) and the legacy PI session sidebar. AppShell itself owns
+ * AppShell decides between the product rail (Conversations, Customers,
+ * Data) and the legacy PI session sidebar. AppShell itself owns
  * runtime hooks and cannot be server-rendered, so the route split is pinned as
  * a source contract; the presentational ProductTitlebar renders through the
  * real Vite SSR graph, like the rail.
@@ -95,8 +95,8 @@ test("AppShell separates the product rail from the More shell", () => {
   );
 });
 
-test("product pages route to the Conversations, Customers and Data surfaces and the Monitor placeholder", () => {
-  assert.match(appShell, /import \{ MonitorPlaceholder \} from "\.\.\/wechat\/placeholders\/MonitorPlaceholder"/);
+test("product pages route only to the shipped Conversations, Customers and Data surfaces", () => {
+  assert.doesNotMatch(appShell, /MonitorPlaceholder|page === "monitor"/);
   assert.match(appShell, /import \{ WechatDataPage \} from "\.\.\/wechat\/data\/WechatDataPage"/);
   assert.match(appShell, /import \{ CustomersSurface \} from "\.\.\/wechat\/customers\/CustomersSurface"/);
   assert.doesNotMatch(
@@ -116,7 +116,6 @@ test("product pages route to the Conversations, Customers and Data surfaces and 
     appShell,
     /page === "conversations" \? \(\s*<ConversationsSurface settingsOpen=\{settingsOpen\} \/>/,
   );
-  assert.match(appShell, /page === "monitor" \? \(\s*<MonitorPlaceholder \/>/);
   assert.match(
     appShell,
     /page === "customers" \? \(\s*<CustomersSurface settingsOpen=\{settingsOpen\} \/>/,
@@ -201,13 +200,13 @@ test("the macOS rail starts below the native traffic lights", () => {
 
 test("the product titlebar shows only the page label", async () => {
   await withShell(({ render, ProductTitlebar }) => {
-    const html = render(ProductTitlebar, { page: "monitor" });
+    const html = render(ProductTitlebar, { page: "customers" });
     assert.match(html, /class="main-titlebar product-titlebar"/);
     // The rail already owns the destinations; the bar repeats no brand or
     // second home button.
     assert.doesNotMatch(html, /data-nav="product-home"/);
     assert.doesNotMatch(html, /product-titlebar-brand/);
-    assert.match(html, /class="product-titlebar-title"[^>]*>Monitor</);
+    assert.match(html, /class="product-titlebar-title"[^>]*>Customers</);
     assert.match(html, /class="window-chrome-drag"/);
     // Window controls stay in WindowControls; the product bar never copies
     // them.

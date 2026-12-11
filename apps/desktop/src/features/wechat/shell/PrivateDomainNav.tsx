@@ -3,7 +3,6 @@ import type { WechatOperatorSession } from "@pi-desktop/shared";
 import {
   IconChat,
   IconDatabase,
-  IconMonitor,
   IconSettings,
   IconUser,
 } from "../../../components/icons";
@@ -33,7 +32,6 @@ export type PrivateDomainNavProps = {
 
 const items = [
   { page: "conversations", label: "privateDomain.nav.conversations", Icon: IconChat },
-  { page: "monitor", label: "privateDomain.nav.monitor", Icon: IconMonitor },
   { page: "customers", label: "privateDomain.nav.customers", Icon: IconUser },
   { page: "data", label: "privateDomain.nav.data", Icon: IconDatabase },
 ] as const;

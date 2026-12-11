@@ -3,7 +3,6 @@ import type { AppState } from "../../../stores/app-state";
 
 const TITLE_KEYS: Partial<Record<AppState["page"], string>> = {
   conversations: "privateDomain.nav.conversations",
-  monitor: "privateDomain.nav.monitor",
   customers: "privateDomain.nav.customers",
   data: "privateDomain.nav.data",
 };

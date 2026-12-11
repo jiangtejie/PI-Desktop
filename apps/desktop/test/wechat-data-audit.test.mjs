@@ -410,7 +410,7 @@ test("the page reads the 50-row ledger on mount and resets on an operator change
   assert.doesNotMatch(source, /localStorage|sessionStorage/, "nothing is persisted");
 });
 
-test("AppShell routes Data to the audit page and keeps Monitor on its placeholder", async () => {
+test("AppShell routes only to the shipped Data and Conversations surfaces", async () => {
   const shell = await readFile(
     new URL("../src/features/app/AppShell.tsx", import.meta.url),
     "utf8",
@@ -421,5 +421,9 @@ test("AppShell routes Data to the audit page and keeps Monitor on its placeholde
   );
   assert.match(shell, /<WechatDataPage \/>/);
   assert.doesNotMatch(shell, /DataPlaceholder/, "the Data route no longer lands on the placeholder");
-  assert.match(shell, /<MonitorPlaceholder \/>/, "Monitor keeps its placeholder");
+  assert.doesNotMatch(
+    shell,
+    /MonitorPlaceholder|page === "monitor"/,
+    "Monitor is no longer a destination",
+  );
 });

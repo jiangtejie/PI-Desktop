@@ -90,11 +90,25 @@ export const es = {
       missing: "Not found in WeChat after sending",
       failed: "Send failed",
       rejected: "Send was not started",
+      disabled: {
+        off: "El envío manual está desactivado. Un administrador puede activarlo en Ajustes > WeChat.",
+        paused: "Todos los envíos están en pausa. Un administrador puede reanudarlos en Ajustes > WeChat.",
+      },
+      auditFailed: "Enviado, pero no se pudo escribir el registro de auditoría.",
+      reason: {
+        paused: "El envío está en pausa en toda la estación de trabajo.",
+        disabled: "El envío manual está desactivado.",
+        limit: "Se alcanzó el límite diario de envíos.",
+        burst: "Demasiados envíos a esta conversación en poco tiempo.",
+        duplicate: "Este mensaje exacto llegó hoy a demasiadas conversaciones.",
+        halted: "El envío se pausó tras varios envíos sin verificar. Un administrador puede restablecer el bloqueo.",
+        restarting: "El servicio de WeChat se está reiniciando. Inténtalo de nuevo en un momento.",
+        permission: "Se requiere una sesión de operador en turno para enviar.",
+      },
     },
     nav: {
       label: "Navegación del dominio privado",
       conversations: "Conversaciones",
-      monitor: "Monitor",
       customers: "Clientes",
       data: "Datos",
     },
@@ -104,12 +118,6 @@ export const es = {
     onboarding: {
       title: "Conecta tu cuenta de WeChat",
       body: "Lee tus conversaciones locales de WeChat con el asistente. Los datos de WeChat permanecen en solo lectura.",
-    },
-    placeholders: {
-      monitorTitle: "El monitor aún no está disponible",
-      monitorBody: "El seguimiento de incidencias y las tareas de seguimiento se añadirán en una fase posterior.",
-      dataTitle: "Los datos aún no están disponibles",
-      dataBody: "Las herramientas de exportación y archivo se añadirán en una fase posterior.",
     },
     data: {
       title: "Datos",

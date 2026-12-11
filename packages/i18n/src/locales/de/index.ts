@@ -90,11 +90,25 @@ export const de = {
       missing: "Not found in WeChat after sending",
       failed: "Send failed",
       rejected: "Send was not started",
+      disabled: {
+        off: "Manuelles Senden ist ausgeschaltet. Ein Administrator kann es unter Einstellungen > WeChat aktivieren.",
+        paused: "Alle Sendungen sind pausiert. Ein Administrator kann sie unter Einstellungen > WeChat fortsetzen.",
+      },
+      auditFailed: "Gesendet, aber der Audit-Eintrag konnte nicht geschrieben werden.",
+      reason: {
+        paused: "Das Senden ist arbeitsplatzweit pausiert.",
+        disabled: "Manuelles Senden ist deaktiviert.",
+        limit: "Das tägliche Sendelimit ist erreicht.",
+        burst: "Zu viele Nachrichten an diese Unterhaltung in kurzer Zeit.",
+        duplicate: "Diese Nachricht wurde heute an zu viele Unterhaltungen gesendet.",
+        halted: "Das Senden wurde nach wiederholten unbestätigten Sendungen pausiert. Ein Administrator kann die Sperre zurücksetzen.",
+        restarting: "Der WeChat-Dienst startet neu. Bitte gleich erneut versuchen.",
+        permission: "Zum Senden ist eine aktive Operator-Schicht erforderlich.",
+      },
     },
     nav: {
       label: "Navigation im privaten Bereich",
       conversations: "Unterhaltungen",
-      monitor: "Monitor",
       customers: "Kunden",
       data: "Daten",
     },
@@ -104,12 +118,6 @@ export const de = {
     onboarding: {
       title: "Verbinden Sie Ihr WeChat-Konto",
       body: "Lesen Sie Ihre lokalen WeChat-Unterhaltungen mit dem Assistenten. WeChat-Daten bleiben schreibgeschützt.",
-    },
-    placeholders: {
-      monitorTitle: "Der Monitor ist noch nicht verfügbar",
-      monitorBody: "Die Verfolgung von Problemen und das Nachfassen werden in einer späteren Phase hinzugefügt.",
-      dataTitle: "Daten sind noch nicht verfügbar",
-      dataBody: "Export- und Archivierungswerkzeuge werden in einer späteren Phase hinzugefügt.",
     },
     data: {
       title: "Daten",

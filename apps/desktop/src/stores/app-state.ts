@@ -205,7 +205,6 @@ export type AppState = {
   unreadNotificationCount: number;
   page:
     | "conversations"
-    | "monitor"
     | "customers"
     | "data"
     | "chat"
