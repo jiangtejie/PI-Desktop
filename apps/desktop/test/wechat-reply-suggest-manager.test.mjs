@@ -43,17 +43,25 @@ function harness({
   targetTitle = TARGET_TITLE,
   issues = TARGET_ISSUES,
   deleteFails = false,
+  createFails = false,
+  promptFails = false,
+  reapFails = false,
+  hostAvailable = true,
+  sidecarAvailable = true,
   resolveProvider,
 } = {}) {
   const calls = [];
   const events = [];
   const timers = [];
+  const logs = [];
+  const clock = { value: NOW };
   let hiddenCount = 0;
   const host = {
     async call(method, params) {
       calls.push([method, params]);
       if (method === "session.get") return { session: { title: targetTitle, messages: [] } };
       if (method === "session.create") {
+        if (createFails) throw new Error("create failed");
         hiddenCount += 1;
         return { session: { id: `hidden-${hiddenCount}` } };
       }
@@ -61,7 +69,10 @@ function harness({
         if (deleteFails) throw new Error("delete failed");
         return { ok: true };
       }
-      if (method === "session.reapStale") return { deleted: 0 };
+      if (method === "session.reapStale") {
+        if (reapFails) throw new Error("reap failed");
+        return { deleted: 0 };
+      }
       throw new Error(`unexpected host method ${method}`);
     },
   };
@@ -69,6 +80,7 @@ function harness({
     call(method, params) {
       calls.push(["sidecar:" + method, params]);
       if (method !== "agent.prompt") return Promise.resolve({ ok: true });
+      if (promptFails) return Promise.reject(new Error("prompt rejected"));
       const turn = turns.length > 1 ? turns.shift() : turns[0];
       if (Array.isArray(turn)) {
         queueMicrotask(() => {
@@ -95,18 +107,22 @@ function harness({
           });
         });
       }
-      // "hold": the turn never emits; the test cancels or fires the timer.
+      // "hold": the turn never emits; the test cancels, aborts, or fires the timer.
       return Promise.resolve({ accepted: true, turnId: "t1" });
     },
   };
   const manager = createWechatReplySuggestManager({
-    host: () => host,
-    sidecar: () => sidecar,
+    host: () => (hostAvailable ? host : null),
+    sidecar: () => (sidecarAvailable ? sidecar : null),
     resolveProvider: resolveProvider ?? (async () => provider),
     commandShell: () => COMMAND_SHELL,
     readIssues: async () => issues,
     ensureConnected: async () => connected,
-    now: () => NOW,
+    dropSession: async (sessionId) => {
+      calls.push(["outbox:dropSession", { id: sessionId }]);
+    },
+    log: (record) => logs.push(record),
+    now: () => clock.value,
     setTimeout: (fn, ms) => {
       timers.push({ fn, ms, cleared: false });
       return timers.length;
@@ -116,7 +132,7 @@ function harness({
       if (entry) entry.cleared = true;
     },
   });
-  return { manager, calls, events, timers };
+  return { manager, calls, events, timers, logs, clock };
 }
 
 const callsOf = (h, method) => h.calls.filter(([name]) => name === method);
@@ -163,7 +179,8 @@ test("a run creates a hidden session, prompts with the allowlist, and deletes it
   assert.equal(prompt.systemPrompt, expected.systemPrompt);
   assert.equal(prompt.content, expected.userMessage);
 
-  // Dispose the runtime, then delete the hidden transcript, before resolving.
+  // Dispose the runtime, delete the hidden transcript, then drop its queued
+  // outbox appends — the renderer session-delete contract — before resolving.
   const ordered = h.calls
     .map(([name]) => name)
     .filter((name) => name !== "session.get");
@@ -172,7 +189,9 @@ test("a run creates a hidden session, prompts with the allowlist, and deletes it
     "sidecar:agent.prompt",
     "sidecar:agent.disposeSession",
     "session.delete",
+    "outbox:dropSession",
   ]);
+  assert.deepEqual(callsOf(h, "outbox:dropSession")[0][1], { id: "hidden-1" });
 
   assert.equal(h.timers.length, 1);
   assert.equal(h.timers[0].ms, 60_000);
@@ -417,6 +436,11 @@ test("a failed hidden-session delete does not replace the draft", async () => {
   const h = harness({ deleteFails: true });
   const result = await runTurn(h);
   assert.equal(result.draft, OK_TEXT);
+  // The outbox drop runs after the failed delete so a queued append cannot
+  // recreate the row the delete could not remove.
+  assert.deepEqual(callsOf(h, "outbox:dropSession").map(([, params]) => params), [
+    { id: "hidden-1" },
+  ]);
 });
 
 test("observe reports hidden membership so the sidecar can suppress its fan-out", async () => {
@@ -446,11 +470,133 @@ test("observe reports hidden membership so the sidecar can suppress its fan-out"
   );
 });
 
-test("reapStale sweeps hidden transcripts older than 24 hours", async () => {
+test("reapStale sweeps hidden transcripts older than 24 hours and reports success", async () => {
   const h = harness();
-  await h.manager.reapStale();
+  assert.equal(await h.manager.reapStale(), true);
   assert.deepEqual(callsOf(h, "session.reapStale")[0][1], {
     kind: "reply_suggest",
     beforeMs: NOW - DAY_MS,
   });
+});
+
+test("reapStale reports failure so the startup sweep can retry", async () => {
+  const failing = harness({ reapFails: true });
+  assert.equal(await failing.manager.reapStale(), false);
+
+  const down = harness({ hostAvailable: false });
+  assert.equal(await down.manager.reapStale(), false);
+  assert.equal(callsOf(down, "session.reapStale").length, 0);
+});
+
+test("abortActive ends the running suggestion, aborts the turn, and cleans up", async () => {
+  const h = harness({ turns: ["hold"] });
+  const resultPromise = h.manager.suggest({ sessionId: "s1", operatorId: "op1" });
+  await nextTask();
+
+  await h.manager.abortActive("app-quit");
+  const result = await resultPromise;
+  assert.equal(result.errorCode, "WECHAT_SUGGEST_CANCELLED");
+  assert.deepEqual(callsOf(h, "sidecar:agent.abort").map(([, params]) => params), [
+    { sessionId: "hidden-1" },
+  ]);
+  assert.ok(h.calls.some(([name]) => name === "sidecar:agent.disposeSession"));
+  assert.ok(h.calls.some(([name]) => name === "session.delete"));
+  assert.ok(h.calls.some(([name]) => name === "outbox:dropSession"));
+  assert.equal(h.logs.length, 1);
+  assert.equal(h.logs[0].outcome, "WECHAT_SUGGEST_CANCELLED");
+  assert.equal(h.logs[0].abortReason, "app-quit");
+});
+
+test("abortActive supersedes a request still in setup before any hidden session", async () => {
+  let release;
+  const gate = new Promise((resolve) => {
+    release = resolve;
+  });
+  const h = harness({
+    resolveProvider: async () => {
+      await gate;
+      return PROVIDER;
+    },
+  });
+  const resultPromise = h.manager.suggest({ sessionId: "s1", operatorId: "op1" });
+  await nextTask();
+  await h.manager.abortActive("wechat-disconnect");
+  release();
+
+  const result = await resultPromise;
+  assert.equal(result.errorCode, "WECHAT_SUGGEST_CANCELLED");
+  assert.equal(callsOf(h, "session.create").length, 0);
+  assert.equal(callsOf(h, "sidecar:agent.prompt").length, 0);
+  assert.equal(h.logs.length, 1);
+  assert.equal(h.logs[0].outcome, "WECHAT_SUGGEST_CANCELLED");
+});
+
+test("a failed hidden-session create resolves FAILED without prompting", async () => {
+  const h = harness({ createFails: true });
+  const result = await h.manager.suggest({ sessionId: "s1", operatorId: "op1" });
+  assert.equal(result.errorCode, "WECHAT_SUGGEST_FAILED");
+  assert.equal(callsOf(h, "sidecar:agent.prompt").length, 0);
+  assert.equal(callsOf(h, "session.delete").length, 0);
+  assert.equal(h.logs.length, 1);
+  assert.equal(h.logs[0].outcome, "WECHAT_SUGGEST_FAILED");
+});
+
+test("a rejected prompt resolves FAILED after cleaning up the hidden session", async () => {
+  const h = harness({ promptFails: true });
+  const result = await h.manager.suggest({ sessionId: "s1", operatorId: "op1" });
+  assert.equal(result.errorCode, "WECHAT_SUGGEST_FAILED");
+  assert.ok(h.calls.some(([name]) => name === "sidecar:agent.disposeSession"));
+  assert.ok(
+    h.calls.some(([name, params]) => name === "session.delete" && params.id === "hidden-1"),
+  );
+  assert.deepEqual(callsOf(h, "outbox:dropSession").map(([, params]) => params), [
+    { id: "hidden-1" },
+  ]);
+});
+
+test("a missing host or sidecar reports WECHAT_RESTARTING before creating a session", async () => {
+  const noHost = harness({ hostAvailable: false });
+  const hostResult = await noHost.manager.suggest({ sessionId: "s1", operatorId: "op1" });
+  assert.equal(hostResult.errorCode, "WECHAT_RESTARTING");
+  assert.equal(callsOf(noHost, "session.create").length, 0);
+
+  const noSidecar = harness({ sidecarAvailable: false });
+  const sidecarResult = await noSidecar.manager.suggest({ sessionId: "s1", operatorId: "op1" });
+  assert.equal(sidecarResult.errorCode, "WECHAT_RESTARTING");
+  assert.equal(callsOf(noSidecar, "session.create").length, 0);
+});
+
+test("a completed run logs one fixed, content-free diagnostics record", async () => {
+  const h = harness({
+    turns: [
+      [
+        { type: "tool_start", toolCallId: "c1", toolName: "wechat_get_messages", args: {} },
+        {
+          type: "message_end",
+          message: { role: "assistant", content: [{ type: "text", text: "内部草稿内容" }] },
+        },
+        { type: "agent_end", messageIds: [] },
+      ],
+    ],
+  });
+  const resultPromise = h.manager.suggest({ sessionId: "secret-conversation", operatorId: "op7" });
+  h.clock.value = NOW + 1_500;
+  await nextTask();
+  h.events.forEach((event) => h.manager.observe(event));
+  await resultPromise;
+
+  assert.equal(h.logs.length, 1);
+  assert.deepEqual(h.logs[0], {
+    requestId: "reply-suggest-1",
+    operatorId: "op7",
+    providerId: "p",
+    modelId: "m",
+    toolCalls: 1,
+    durationMs: 1_500,
+    outcome: "ok",
+  });
+  const serialized = JSON.stringify(h.logs[0]);
+  assert.equal(serialized.includes("内部草稿内容"), false);
+  assert.equal(serialized.includes("secret-conversation"), false);
+  assert.equal(serialized.includes("op1"), false);
 });

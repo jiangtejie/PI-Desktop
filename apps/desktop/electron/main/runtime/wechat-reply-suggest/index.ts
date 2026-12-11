@@ -5,14 +5,21 @@
  * hidden transcript through the host, prompts the sidecar with the Main-only
  * tool policy, collects the final assistant text from `agent.event`
  * envelopes, enforces the wall-clock deadline, and removes the hidden session
- * on every exit path. Cleanup never replaces the run's outcome; a leftover
- * transcript is swept by `reapStale` on the next startup.
+ * on every exit path. Cleanup drops the persistence outbox's queued appends
+ * for the deleted row, mirroring the renderer session-delete contract, so an
+ * in-flight flush cannot recreate a visible "Recovered session" from hidden
+ * tool rows or customer content. Cleanup never replaces the run's outcome; a
+ * leftover transcript is swept by `reapStale` on the next startup.
+ *
+ * `abortActive` ends the live run (or supersedes one still in setup) when the
+ * app quits or the WeChat account disconnects. One fixed diagnostics record
+ * per request carries identifiers, counters, and the outcome — never message
+ * content.
  *
  * All I/O edges — host, sidecar, provider resolution, issue summaries,
- * connection state, clock, timers — are injected, so the whole flow is unit
- * testable. Task 7b wires the real sidecar observer, register, and startup
- * sweep. Hidden sessions and their ids stay Main-only; no message content is
- * logged here.
+ * connection state, clock, timers, logging — are injected, so the whole flow
+ * is unit testable. Task 7b wires the real sidecar observer, register, and
+ * startup sweep. Hidden sessions and their ids stay Main-only.
  */
 import type { RuntimeProviderConfig } from "@pi-desktop/agent-runtime";
 import type { AgentEventEnvelope, CommandShellOption } from "@pi-desktop/shared";
@@ -68,6 +75,23 @@ export type ReplySuggestResult = {
   toolCalls: number;
 };
 
+/**
+ * One fixed diagnostics record per suggestion request. It carries identifiers,
+ * counters, and the outcome only — never the target conversation, the draft,
+ * or any message content.
+ */
+export type ReplySuggestRunDiagnostics = {
+  requestId: string;
+  operatorId: string;
+  providerId: string;
+  modelId: string;
+  toolCalls: number;
+  durationMs: number;
+  outcome: "ok" | ReplySuggestErrorCode;
+  /** Present only when a lifecycle event (quit, disconnect) aborted the run. */
+  abortReason?: string;
+};
+
 /** The host RPC surface the manager needs; `HostProcess` satisfies it. */
 export type HostLike = {
   call<T = unknown>(method: string, params?: unknown): Promise<T>;
@@ -94,7 +118,16 @@ export type WechatReplySuggestManagerDeps = {
   readIssues: (sessionId: string) => Promise<ReplySuggestIssue[]>;
   /** Whether the WeChat service is connected for the acting account. */
   ensureConnected: () => Promise<boolean>;
-  /** Clock for sweep arithmetic (injectable for tests). */
+  /**
+   * Drop queued transcript appends for a deleted session (the renderer's
+   * session-delete contract, D318). Without it a flush that lands after the
+   * hidden row is deleted recreates a visible `normal` session that carries
+   * hidden tool rows and customer content.
+   */
+  dropSession: (sessionId: string) => Promise<void>;
+  /** One fixed, content-free diagnostics record per suggestion request. */
+  log?: (record: ReplySuggestRunDiagnostics) => void;
+  /** Clock for sweep arithmetic and run durations (injectable for tests). */
   now: () => number;
   setTimeout: (callback: () => void, delayMs: number) => ReturnType<typeof setTimeout>;
   clearTimeout: (handle: ReturnType<typeof setTimeout>) => void;
@@ -106,7 +139,18 @@ export type WechatReplySuggestManager = {
     operatorId: string;
   }): Promise<ReplySuggestResult | ReplySuggestError>;
   cancel(sessionId: string): void;
-  reapStale(): Promise<void>;
+  /**
+   * End the live suggestion, or supersede one still in setup so it can never
+   * register a turn, then clean up. `reason` lands in the run's diagnostics
+   * record; it is a fixed token such as "app-quit", never content.
+   */
+  abortActive(reason?: string): Promise<void>;
+  /**
+   * Sweep crash-leftover hidden transcripts. Reports whether the sweep
+   * actually reached the host so the startup caller can retry a failed or
+   * not-yet-booted attempt instead of losing the only sweep of the launch.
+   */
+  reapStale(): Promise<boolean>;
   /**
    * Hand one sidecar envelope to the manager and report whether it belongs to
    * a hidden suggestion session. The sidecar uses that answer to skip its
@@ -132,16 +176,29 @@ const SUGGEST_ERROR_MESSAGES: Record<ReplySuggestErrorCode, string> = {
 
 type ReplySuggestOutcome = ReplySuggestResult | ReplySuggestError;
 
+/**
+ * Per-request diagnostic fields, shared between the request flow and the
+ * registered run so the one record emitted at settlement sees the final
+ * counters and provider binding.
+ */
+type RunStats = {
+  requestId: string;
+  operatorId: string;
+  startedAt: number;
+  providerId: string;
+  modelId: string;
+  toolCalls: number;
+  abortReason: string | undefined;
+};
+
 /** One in-flight suggestion; the manager holds at most one at a time. */
 type ActiveRun = {
   /** The WeChat conversation this run belongs to (the renderer-facing id). */
   requestSessionId: string;
   /** Hidden transcript id; Main-only. */
   hiddenId: string;
-  providerId: string;
-  modelId: string;
+  stats: RunStats;
   latestAssistantText: string;
-  toolCalls: number;
   timer: ReturnType<typeof setTimeout> | undefined;
   /** Set synchronously on settlement; later terminal events are ignored. */
   settled: boolean;
@@ -207,8 +264,11 @@ export function createWechatReplySuggestManager(
   // One global run: a newer request always replaces the older suggestion.
   let activeRun: ActiveRun | null = null;
   // Monotonic request token; a request that loses the race settles CANCELLED
-  // instead of creating a second hidden session.
+  // instead of creating a second hidden session. `abortActive` bumps it too,
+  // so a request still resolving provider/title/shell/creation never registers.
   let requestToken = 0;
+  // Diagnostics correlation only; never a session or conversation id.
+  let requestSeq = 0;
   // Hidden transcript ids that still exist. The id leaves the set with the
   // transcript, so late envelopes of a deleted session are not reported hidden.
   const hiddenIds = new Set<string>();
@@ -244,9 +304,9 @@ export function createWechatReplySuggestManager(
 
   /**
    * Remove one hidden session. Failures are swallowed on purpose: a missed
-   * dispose leaves a runtime that the next prompt rebuilds, and a missed
-   * delete is a hidden transcript the startup sweep reaps, so neither may
-   * replace the run's outcome.
+   * dispose leaves a runtime that the next prompt rebuilds, a missed delete is
+   * a hidden transcript the startup sweep reaps, and a missed outbox drop is
+   * covered by the same sweep, so none may replace the run's outcome.
    */
   const cleanupHiddenSession = async (hiddenId: string, abort: boolean): Promise<void> => {
     try {
@@ -261,8 +321,19 @@ export function createWechatReplySuggestManager(
       if (host) {
         await host.call("session.delete", { id: hiddenId }).catch(() => undefined);
       }
+      // Mirror the renderer session-delete contract (session-ipc.ts): after the
+      // row is gone, drop every queued append for it. A transcript append that
+      // flushed after the delete would otherwise recreate a visible `normal`
+      // "Recovered session" carrying hidden tool rows and customer content.
+      try {
+        await deps.dropSession(hiddenId);
+      } catch {
+        // A missed drop is covered by the startup sweep, like a missed delete.
+      }
     } finally {
-      // The transcript is gone (or will be swept); stop claiming the id.
+      // Late envelopes of the deleted session arrive after this point and are
+      // classified visible again: the transcript row is already gone (or will
+      // be swept), so that one-hop window cannot reopen it for the user.
       hiddenIds.delete(hiddenId);
     }
   };
@@ -274,12 +345,13 @@ export function createWechatReplySuggestManager(
   const finishRun = async (
     run: ActiveRun,
     outcome: ReplySuggestOutcome,
-    options: { abort?: boolean } = {},
+    options: { abort?: boolean; reason?: string } = {},
   ): Promise<void> => {
     if (run.settled) return;
     run.settled = true;
     if (activeRun === run) activeRun = null;
     if (run.timer !== undefined) deps.clearTimeout(run.timer);
+    if (options.reason !== undefined) run.stats.abortReason = options.reason;
     await cleanupHiddenSession(run.hiddenId, options.abort === true);
     run.resolve(outcome);
   };
@@ -290,9 +362,9 @@ export function createWechatReplySuggestManager(
     if (!cleaned.ok) return failure(cleaned.errorCode);
     return {
       draft: cleaned.draft,
-      providerId: run.providerId,
-      modelId: run.modelId,
-      toolCalls: run.toolCalls,
+      providerId: run.stats.providerId,
+      modelId: run.stats.modelId,
+      toolCalls: run.stats.toolCalls,
     };
   };
 
@@ -307,7 +379,7 @@ export function createWechatReplySuggestManager(
       return hidden;
     }
     if (event.type === "tool_start") {
-      run.toolCalls += 1;
+      run.stats.toolCalls += 1;
       return hidden;
     }
     if (event.type === "agent_end") {
@@ -328,24 +400,62 @@ export function createWechatReplySuggestManager(
     void finishRun(run, failure("WECHAT_SUGGEST_CANCELLED"), { abort: true });
   };
 
-  const reapStale = async (): Promise<void> => {
+  /**
+   * End the live suggestion from a lifecycle event. A run still in setup never
+   * registers: the token bump makes every later checkpoint settle CANCELLED
+   * and dispose any session it managed to create as an orphan.
+   */
+  const abortActive = async (reason?: string): Promise<void> => {
+    requestToken += 1;
+    const run = activeRun;
+    if (run) {
+      await finishRun(run, failure("WECHAT_SUGGEST_CANCELLED"), { abort: true, reason });
+    }
+  };
+
+  /**
+   * Sweep crash-leftover hidden transcripts. Returns whether the sweep reached
+   * the host so the startup caller can retry a failed or not-yet-booted
+   * attempt; a missed sweep only defers to the next launch.
+   */
+  const reapStale = async (): Promise<boolean> => {
     const host = deps.host();
-    if (!host) return;
+    if (!host) return false;
     try {
       await host.call("session.reapStale", {
         kind: "reply_suggest",
         beforeMs: deps.now() - REPLY_SUGGEST_STALE_AFTER_MS,
       });
+      return true;
     } catch {
-      // A missed sweep only leaves a hidden transcript on disk; the next
-      // startup retries and nothing user-visible depends on it.
+      return false;
     }
   };
 
-  const suggest = async (input: {
-    sessionId: string;
-    operatorId: string;
-  }): Promise<ReplySuggestOutcome> => {
+  /** One fixed diagnostics record per request; a throwing logger never fails it. */
+  const logRun = (stats: RunStats, outcome: ReplySuggestOutcome): void => {
+    if (!deps.log) return;
+    const record: ReplySuggestRunDiagnostics = {
+      requestId: stats.requestId,
+      operatorId: stats.operatorId,
+      providerId: stats.providerId,
+      modelId: stats.modelId,
+      toolCalls: stats.toolCalls,
+      durationMs: Math.max(0, deps.now() - stats.startedAt),
+      outcome: "errorCode" in outcome ? outcome.errorCode : "ok",
+      ...(stats.abortReason === undefined ? {} : { abortReason: stats.abortReason }),
+    };
+    try {
+      deps.log(record);
+    } catch {
+      // Diagnostics are best-effort; they must not change the user's outcome.
+    }
+  };
+
+  const runSuggest = async (
+    input: { sessionId: string; operatorId: string },
+    stats: RunStats,
+  ): Promise<ReplySuggestOutcome> => {
     const target =
       typeof input?.sessionId === "string" ? input.sessionId.trim() : "";
     if (!target) {
@@ -361,6 +471,8 @@ export function createWechatReplySuggestManager(
     }
     if (token !== requestToken) return failure("WECHAT_SUGGEST_CANCELLED");
     if (!provider) return failure("WECHAT_SUGGEST_UNAVAILABLE");
+    stats.providerId = provider.id;
+    stats.modelId = provider.modelId;
 
     let connected = false;
     try {
@@ -419,8 +531,8 @@ export function createWechatReplySuggestManager(
       return failure("WECHAT_SUGGEST_FAILED");
     }
     if (token !== requestToken) {
-      // A newer request won while this one was creating its session: remove
-      // the orphan instead of starting a turn nobody waits for.
+      // A newer request (or abortActive) won while this one was creating its
+      // session: remove the orphan instead of starting a turn nobody waits for.
       await cleanupHiddenSession(hiddenId, false);
       return failure("WECHAT_SUGGEST_CANCELLED");
     }
@@ -429,10 +541,8 @@ export function createWechatReplySuggestManager(
     const run: ActiveRun = {
       requestSessionId: target,
       hiddenId,
-      providerId: provider.id,
-      modelId: provider.modelId,
+      stats,
       latestAssistantText: "",
-      toolCalls: 0,
       timer: undefined,
       settled: false,
       resolve: outcome.resolve,
@@ -461,9 +571,35 @@ export function createWechatReplySuggestManager(
     return outcome.promise;
   };
 
+  const suggest = async (input: {
+    sessionId: string;
+    operatorId: string;
+  }): Promise<ReplySuggestOutcome> => {
+    const stats: RunStats = {
+      requestId: `reply-suggest-${++requestSeq}`,
+      operatorId: typeof input?.operatorId === "string" ? input.operatorId : "",
+      startedAt: deps.now(),
+      providerId: "",
+      modelId: "",
+      toolCalls: 0,
+      abortReason: undefined,
+    };
+    let outcome: ReplySuggestOutcome;
+    try {
+      outcome = await runSuggest(input, stats);
+    } catch {
+      // Every expected failure is typed; this only keeps an unforeseen throw
+      // from rejecting the renderer-facing request.
+      outcome = failure("WECHAT_SUGGEST_FAILED");
+    }
+    logRun(stats, outcome);
+    return outcome;
+  };
+
   return {
     suggest,
     cancel,
+    abortActive,
     reapStale,
     observe,
     isHiddenSession: (sessionId: string) => hiddenIds.has(sessionId),

@@ -27,6 +27,7 @@ export function registerWechatIpc({
   getMainWindow,
   controller,
   requireAdmin,
+  onDisconnected,
 }: {
   registrar: IpcRegistrar;
   getMainWindow: () => BrowserWindow | null;
@@ -38,6 +39,11 @@ export function registerWechatIpc({
    * operator so the page can explain what is locked.
    */
   requireAdmin: () => Promise<unknown>;
+  /**
+   * Runs after a requested disconnect replaced the account. Main-owned work
+   * that reads the previous account (the hidden reply-suggest turn) ends here.
+   */
+  onDisconnected?: () => void;
 }) {
   /**
    * Every WeChat channel is pinned to the trusted main window. Renderer
@@ -141,7 +147,9 @@ export function registerWechatIpc({
     IPC.invoke.wechatConnectionDisconnect,
     async () => {
       try {
-        return await controller.disconnect();
+        const status = await controller.disconnect();
+        onDisconnected?.();
+        return status;
       } finally {
         clearWechatMediaTokens();
       }
