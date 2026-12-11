@@ -343,6 +343,14 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
     // dropped too, so an outbox flush cannot recreate a visible session from
     // hidden tool rows or customer content.
     dropSession: (sessionId) => persistenceOutbox.dropSession(sessionId),
+    // The hidden path bypasses the renderer prompt lifecycle; register its
+    // turn here so host.ts's dispatch guard accepts the WeChat read tools.
+    setActiveTurn: (sessionId, turnId) => {
+      activeTurns.set(sessionId, turnId);
+    },
+    clearActiveTurn: (sessionId, turnId) => {
+      if (activeTurns.get(sessionId) === turnId) activeTurns.delete(sessionId);
+    },
     setObserver: setReplySuggestObserver,
     logger,
   });

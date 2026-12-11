@@ -25,6 +25,7 @@
  * is unit testable. Task 7b wires the real sidecar observer, register, and
  * startup sweep. Hidden sessions and their ids stay Main-only.
  */
+import { randomUUID } from "node:crypto";
 import type { RuntimeProviderConfig } from "@pi-desktop/agent-runtime";
 import type { AgentEventEnvelope, CommandShellOption } from "@pi-desktop/shared";
 import {
@@ -90,6 +91,7 @@ export type ReplySuggestRunDiagnostics = {
   providerId: string;
   modelId: string;
   toolCalls: number;
+  toolFailures: number;
   durationMs: number;
   outcome: "ok" | ReplySuggestErrorCode;
   /** Present only when a lifecycle event (quit, disconnect) aborted the run. */
@@ -129,6 +131,14 @@ export type WechatReplySuggestManagerDeps = {
    * hidden tool rows and customer content.
    */
   dropSession: (sessionId: string) => Promise<void>;
+  /**
+   * Register the hidden turn in Main's dispatch guard before the sidecar
+   * starts it. The hidden path bypasses the renderer prompt lifecycle, so
+   * without this the WeChat tools are refused as no-longer-dispatchable.
+   */
+  setActiveTurn: (sessionId: string, turnId: string) => void;
+  /** Release the hidden turn after settlement (value-guarded by the caller). */
+  clearActiveTurn: (sessionId: string, turnId: string) => void;
   /** One fixed, content-free diagnostics record per suggestion request. */
   log?: (record: ReplySuggestRunDiagnostics) => void;
   /** Clock for sweep arithmetic and run durations (injectable for tests). */
@@ -203,6 +213,7 @@ type RunStats = {
   providerId: string;
   modelId: string;
   toolCalls: number;
+  toolFailures: number;
   abortReason: string | undefined;
 };
 
@@ -212,6 +223,8 @@ type ActiveRun = {
   requestSessionId: string;
   /** Hidden transcript id; Main-only. Null until `session.create` returns. */
   hiddenId: string | null;
+  /** Turn id registered in Main's dispatch guard; null until the prompt starts. */
+  turnId: string | null;
   stats: RunStats;
   latestAssistantText: string;
   timer: ReturnType<typeof setTimeout> | undefined;
@@ -372,6 +385,9 @@ export function createWechatReplySuggestManager(
     if (pendingRun === run) pendingRun = null;
     if (run.timer !== undefined) deps.clearTimeout(run.timer);
     if (options.reason !== undefined) run.stats.abortReason = options.reason;
+    if (run.hiddenId !== null && run.turnId !== null) {
+      deps.clearActiveTurn(run.hiddenId, run.turnId);
+    }
     if (run.hiddenId !== null) {
       await cleanupHiddenSession(run.hiddenId, options.abort === true);
     }
@@ -380,6 +396,11 @@ export function createWechatReplySuggestManager(
 
   /** Turn the captured text into the typed draft or cleanup failure. */
   const draftOutcome = (run: ActiveRun): ReplySuggestOutcome => {
+    if (run.stats.toolCalls > 0 && run.stats.toolFailures >= run.stats.toolCalls) {
+      // Every tool call failed; the final text is the model explaining the
+      // failure, not a grounded draft. Return the typed failure instead.
+      return failure("WECHAT_SUGGEST_FAILED");
+    }
     const cleaned = cleanReplyDraft(run.latestAssistantText);
     if (!cleaned.ok) return failure(cleaned.errorCode);
     return {
@@ -402,6 +423,10 @@ export function createWechatReplySuggestManager(
     }
     if (event.type === "tool_start") {
       run.stats.toolCalls += 1;
+      return hidden;
+    }
+    if (event.type === "tool_end") {
+      if (event.isError) run.stats.toolFailures += 1;
       return hidden;
     }
     if (event.type === "agent_end") {
@@ -480,6 +505,7 @@ export function createWechatReplySuggestManager(
       providerId: stats.providerId,
       modelId: stats.modelId,
       toolCalls: stats.toolCalls,
+      toolFailures: stats.toolFailures,
       durationMs: Math.max(0, deps.now() - stats.startedAt),
       outcome: "errorCode" in outcome ? outcome.errorCode : "ok",
       ...(stats.abortReason === undefined ? {} : { abortReason: stats.abortReason }),
@@ -602,9 +628,17 @@ export function createWechatReplySuggestManager(
       run.hiddenId = hiddenId;
       activeRun = run;
 
+      // The hidden path bypasses the renderer prompt lifecycle: generate the
+      // turn identity here, register it in Main's dispatch guard, and hand it
+      // to the sidecar so tool requests carry the same id.
+      const turnId = randomUUID();
+      run.turnId = turnId;
+      deps.setActiveTurn(hiddenId, turnId);
+
       try {
         await sidecar.call("agent.prompt", {
           sessionId: hiddenId,
+          turnId,
           content: userMessage,
           toolAllowlist: WECHAT_REPLY_SUGGEST_TOOL_ALLOWLIST,
           maxToolCalls: REPLY_SUGGEST_MAX_TOOL_CALLS,
@@ -648,6 +682,7 @@ export function createWechatReplySuggestManager(
     const run: ActiveRun = {
       requestSessionId: target,
       hiddenId: null,
+      turnId: null,
       stats,
       latestAssistantText: "",
       timer: undefined,
@@ -686,6 +721,7 @@ export function createWechatReplySuggestManager(
       providerId: "",
       modelId: "",
       toolCalls: 0,
+      toolFailures: 0,
       abortReason: undefined,
     };
     let outcome: ReplySuggestOutcome;

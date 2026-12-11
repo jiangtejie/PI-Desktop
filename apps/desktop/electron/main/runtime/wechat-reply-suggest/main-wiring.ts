@@ -100,6 +100,10 @@ export type WechatReplySuggestWiringDeps = {
   resolveAuth: (providerId: string) => Promise<unknown>;
   /** Delete-time outbox drop; mirrors the renderer session-delete contract. */
   dropSession: (sessionId: string) => Promise<void>;
+  /** Register the hidden turn in Main's dispatch guard before the prompt. */
+  setActiveTurn: (sessionId: string, turnId: string) => void;
+  /** Release the hidden turn after settlement. */
+  clearActiveTurn: (sessionId: string, turnId: string) => void;
   /** Installs the sidecar observer that suppresses hidden envelope fan-out. */
   setObserver: (observer: ReplySuggestEventObserver | undefined) => void;
   logger: Pick<Logger, "app">;
@@ -215,6 +219,8 @@ export function installWechatReplySuggestManager(
     readIssues,
     ensureConnected: deps.ensureConnected,
     dropSession: deps.dropSession,
+    setActiveTurn: deps.setActiveTurn,
+    clearActiveTurn: deps.clearActiveTurn,
     log: (record) =>
       deps.logger.app("runtime", record.outcome === "ok" ? "info" : "warn", "reply suggestion run", {
         data: record,

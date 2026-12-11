@@ -124,6 +124,12 @@ function harness({
     dropSession: async (sessionId) => {
       calls.push(["outbox:dropSession", { id: sessionId }]);
     },
+    setActiveTurn: (sessionId, turnId) => {
+      calls.push(["active:set", { sessionId, turnId }]);
+    },
+    clearActiveTurn: (sessionId, turnId) => {
+      calls.push(["active:clear", { sessionId, turnId }]);
+    },
     log: (record) => logs.push(record),
     now: () => clock.value,
     setTimeout: (fn, ms) => {
@@ -168,6 +174,11 @@ test("a run creates a hidden session, prompts with the allowlist, and deletes it
 
   const prompt = callsOf(h, "sidecar:agent.prompt")[0][1];
   assert.equal(prompt.sessionId, "hidden-1");
+  const activeSet = callsOf(h, "active:set")[0][1];
+  assert.equal(activeSet.sessionId, "hidden-1");
+  assert.equal(typeof activeSet.turnId, "string");
+  assert.equal(prompt.turnId, activeSet.turnId, "the sidecar gets the registered turn id");
+  assert.deepEqual(callsOf(h, "active:clear")[0][1], activeSet);
   assert.deepEqual(prompt.toolAllowlist, WECHAT_REPLY_SUGGEST_TOOL_ALLOWLIST);
   assert.equal(prompt.maxToolCalls, 4);
   assert.equal(prompt.maxOutputTokens, 1200);
@@ -189,7 +200,9 @@ test("a run creates a hidden session, prompts with the allowlist, and deletes it
     .filter((name) => name !== "session.get");
   assert.deepEqual(ordered, [
     "session.create",
+    "active:set",
     "sidecar:agent.prompt",
+    "active:clear",
     "sidecar:agent.disposeSession",
     "session.delete",
     "outbox:dropSession",
@@ -770,6 +783,36 @@ test("a missing host or sidecar reports WECHAT_RESTARTING before creating a sess
   assert.equal(callsOf(noSidecar, "session.create").length, 0);
 });
 
+test("all failed tool calls map to a typed failure instead of the error prose", async () => {
+  const h = harness({
+    turns: [
+      [
+        { type: "tool_start", toolCallId: "c1", toolName: "wechat_get_messages", args: {} },
+        { type: "tool_end", toolCallId: "c1", result: {}, isError: true },
+        { type: "tool_start", toolCallId: "c2", toolName: "wechat_list_sessions", args: {} },
+        { type: "tool_end", toolCallId: "c2", result: {}, isError: true },
+        {
+          type: "message_end",
+          message: {
+            role: "assistant",
+            content: [{ type: "text", text: "I couldn't complete the draft: all calls failed." }],
+          },
+        },
+        { type: "agent_end", messageIds: [] },
+      ],
+    ],
+  });
+  const resultPromise = h.manager.suggest({ sessionId: "s1", operatorId: "op1" });
+  await nextTask();
+  h.events.forEach((event) => h.manager.observe(event));
+  const result = await resultPromise;
+
+  assert.equal(result.errorCode, "WECHAT_SUGGEST_FAILED");
+  assert.equal(Object.hasOwn(result, "draft"), false);
+  assert.equal(h.logs[0].toolCalls, 2);
+  assert.equal(h.logs[0].toolFailures, 2);
+});
+
 test("a completed run logs one fixed, content-free diagnostics record", async () => {
   const h = harness({
     turns: [
@@ -796,6 +839,7 @@ test("a completed run logs one fixed, content-free diagnostics record", async ()
     providerId: "p",
     modelId: "m",
     toolCalls: 1,
+    toolFailures: 0,
     durationMs: 1_500,
     outcome: "ok",
   });
