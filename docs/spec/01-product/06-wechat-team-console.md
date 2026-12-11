@@ -231,7 +231,8 @@ the sender.
   write tool, and no shell, filesystem, plugin, or browser tools.
 - **Hidden, bounded session.** Each request creates one hidden
   `reply_suggest` host session that never appears in any user-facing list or
-  search and is reachable only by Main. Bounds: 60 s wall clock, at most 4
+  search, does not count toward the onboarding session count, and is
+  reachable only by Main. Bounds: 60 s wall clock, at most 4
   executed tool calls, 1200 output tokens, and a 2000-character final draft.
   The session is deleted after the run; a startup sweep removes crash
   leftovers older than 24 h. Hidden events persist to the transcript but are

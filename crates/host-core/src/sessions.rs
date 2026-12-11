@@ -4197,10 +4197,15 @@ pub fn import_session(
     Ok(true)
 }
 
+/// Counts ordinary sessions only. Onboarding treats `count > 0` as "sent your
+/// first prompt", so hidden host-managed rows (`reply_suggest`) — one mid-run
+/// or a crash leftover before the reaper — must not satisfy it.
 pub fn session_count(db: &Database) -> Result<i64> {
-    Ok(db
-        .conn()
-        .query_row("SELECT COUNT(*) FROM sessions", [], |row| row.get(0))?)
+    Ok(db.conn().query_row(
+        "SELECT COUNT(*) FROM sessions WHERE session_kind = 'normal'",
+        [],
+        |row| row.get(0),
+    )?)
 }
 
 // ---- turns ------------------------------------------------------------------
@@ -5481,6 +5486,27 @@ mod tests {
         let short = search_messages(&db, "ne", 10).unwrap();
         assert!(short.iter().all(|hit| hit.session_id != hidden.id));
         assert!(short.iter().any(|hit| hit.session_id == visible.id));
+    }
+
+    /// Onboarding's "sent your first prompt" step compares the session count
+    /// against zero, so a hidden reply-suggest row — mid-run or a crash
+    /// leftover before the reaper — must not satisfy it.
+    #[test]
+    fn session_count_ignores_hidden_sessions() {
+        let db = test_db();
+        assert_eq!(session_count(&db).unwrap(), 0);
+
+        let hidden = create_hidden_session(&db, "reply_suggest");
+        assert!(session_exists(&db, &hidden.id).unwrap());
+        assert_eq!(
+            session_count(&db).unwrap(),
+            0,
+            "a lone hidden row must not count as a user prompt"
+        );
+
+        let visible = create_hidden_session(&db, "normal");
+        assert!(session_exists(&db, &visible.id).unwrap());
+        assert_eq!(session_count(&db).unwrap(), 1);
     }
 
     #[test]

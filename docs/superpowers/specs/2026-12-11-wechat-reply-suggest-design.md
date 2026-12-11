@@ -100,13 +100,13 @@ Host core tool policy → Main wechat-tools → WeChat data service (read-only)
   with `INVALID_ARGUMENT`; only Main creates `reply_suggest`.
 - Session list, search, project session lists, global session search,
   collaboration peer discovery, and "recent sessions" queries filter
-  `session_kind = 'normal'`. `session.get` by id still resolves a hidden
+  `session_kind = 'normal'`, and the onboarding `session_count` filters the
+  same way, so a hidden suggestion neither appears to a user nor satisfies
+  "sent your first prompt". `session.get` by id still resolves a hidden
   session (the runtime needs it). Two surfaces stay deliberately unfiltered:
   the shared `SUMMARY_SELECT` behind `session_summary` (by-id runtime loads)
-  and the onboarding `session_count`, so a hidden suggestion neither breaks
-  the runtime nor counts as a user prompt; the plugin-scoped All-sessions
-  list is also a deliberate exception because an All-sessions plugin can
-  already read any session by id.
+  and the plugin-scoped All-sessions list, which can already read any session
+  by id.
 - Cleanup runs on every exit path: abort the turn when needed,
   `agent.disposeSession` (dispose the runtime), `session.delete` (delete the
   transcript), then drop the queued persistence-outbox appends for the id —
@@ -364,7 +364,7 @@ manual real-account read-only run in B5 has not been performed.
 - 2026-12-11: initial design; route B (runtime allowlist + hidden session)
   chosen over a Main-side loop and a context-only one-shot.
 - 2026-12-11: shipped. Reconciled this document with the delivered behavior
-  (budget-blocked drafts still return, count-filtering exceptions, hidden
+  (budget-blocked drafts still return, onboarding count filtering, hidden
   event suppression, outbox-drop cleanup with a retried startup sweep,
   abort on quit/disconnect/account replacement, content-free diagnostics);
   status set to Current. The real-account read-only acceptance has not run.
