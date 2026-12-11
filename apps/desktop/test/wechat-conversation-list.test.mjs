@@ -54,6 +54,13 @@ const OFFICIAL = {
   unread: 12,
   lastMessageAt: Date.UTC(2026, 11, 3, 8, 45),
 };
+const OFFICIAL_MORE = {
+  id: "official-2",
+  title: "Shipping news",
+  kind: "official",
+  unread: 5,
+  lastMessageAt: Date.UTC(2026, 11, 5, 11, 30),
+};
 const UNKNOWN_TIME = {
   id: "unknown-time-1",
   title: "Archived chat",
@@ -149,6 +156,9 @@ function listProps(overrides = {}) {
     messageSearchLoading: false,
     messageSearchErrorCode: null,
     onSelectMessageHit: () => undefined,
+    officialFolderOpen: false,
+    onOpenOfficialFolder: () => undefined,
+    onCloseOfficialFolder: () => undefined,
     ...overrides,
   };
 }
@@ -564,19 +574,25 @@ test("rows render title, kind label, unread count, and the last-activity time in
     assert.match(html, /aria-labelledby="wechat-conversation-list-title"/);
     assert.match(html, /<h2[^>]*>Conversations<\/h2>/);
 
-    // One list, service order preserved: a regroup by kind would be
-    // Group/Direct/Official, but the service put the direct chat first.
+    // One list, service order preserved: the official account collapses into
+    // a folder row at its latest message, so it never renders as its own row.
     assert.equal((html.match(/<ul/g) ?? []).length, 1);
     const direct = html.indexOf("Li Wei");
     const group = html.indexOf("Studio group");
-    const official = html.indexOf("Product updates");
-    assert.ok(direct !== -1 && direct < group && group < official, "rows keep service order");
+    const folder = html.indexOf("Official accounts");
+    assert.ok(direct !== -1 && direct < group && group < folder, "rows keep service order");
+    assert.doesNotMatch(html, /Product updates/, "the official row is folded away");
+    assert.match(html, /conversation-folder-row/);
+    assert.match(html, /1 in this folder/);
 
-    // Groups and official accounts carry a small kind tag beside the title;
-    // a direct chat needs none. Without a retained preview the kind label
-    // still fills the second line, so the row never reads as blank.
+    // Groups carry a small kind tag beside the title; a direct chat needs
+    // none, and the folded official row is gone.
     assert.match(html, /class="conversation-row-kind">Group<\/span>/);
-    assert.match(html, /class="conversation-row-kind">Official<\/span>/);
+    assert.doesNotMatch(
+      html,
+      /class="conversation-row-kind">Official<\/span>/,
+      "the folded official row carries no kind tag",
+    );
     assert.doesNotMatch(
       html,
       /class="conversation-row-kind">Direct<\/span>/,
@@ -624,6 +640,84 @@ test("rows render title, kind label, unread count, and the last-activity time in
       "the row uses the relative list label",
     );
     assert.equal(time[1], new Date(GROUP.lastMessageAt).toISOString());
+  });
+});
+
+test("official accounts collapse into one folder row with aggregate unread and latest time", async () => {
+  await withListModules(({ render, ConversationList, wechatListTimeLabel }) => {
+    const html = render(
+      ConversationList,
+      listProps({ sessions: [DIRECT, GROUP, OFFICIAL, OFFICIAL_MORE] }),
+    );
+
+    // The folder sorts at the latest official moment (newer than both normal
+    // rows), carries the two accounts' unread count, and hides both rows.
+    assert.ok(html.indexOf("Official accounts") < html.indexOf("Li Wei"));
+    assert.match(html, /conversation-folder-row/);
+    assert.match(html, /2 in this folder/);
+    assert.match(html, /class="conversation-unread-label">Unread<\/span>17/);
+    assert.doesNotMatch(html, /Product updates/);
+    assert.doesNotMatch(html, /Shipping news/);
+
+    const folderItem = [...html.matchAll(/<li>([\s\S]*?)<\/li>/g)]
+      .map((match) => match[1])
+      .find((item) => item.includes("conversation-folder-row"));
+    assert.ok(folderItem, "the folder row renders as its own list item");
+    const time = folderItem.match(
+      /<time class="conversation-row-time" dateTime="([^"]*)">([^<]*)<\/time>/i,
+    );
+    assert.ok(time, "the folder row carries the latest official moment");
+    assert.equal(
+      time[2],
+      wechatListTimeLabel(OFFICIAL_MORE.lastMessageAt, "en", { yesterday: "Yesterday" }),
+    );
+    assert.equal(time[1], new Date(OFFICIAL_MORE.lastMessageAt).toISOString());
+  });
+});
+
+test("a query shows official accounts individually and bypasses the folder", async () => {
+  await withListModules(({ render, ConversationList }) => {
+    const html = render(
+      ConversationList,
+      listProps({ sessions: [DIRECT, GROUP, OFFICIAL], query: "Product" }),
+    );
+    assert.match(
+      html,
+      /Product<\/mark> updates/,
+      "the official account stays searchable",
+    );
+    assert.match(html, /class="conversation-row-kind">Official/);
+    assert.doesNotMatch(html, /conversation-folder-row/);
+  });
+});
+
+test("the open official folder lists accounts with a back action", async () => {
+  await withListModules(({ render, ConversationList }) => {
+    const html = render(
+      ConversationList,
+      listProps({
+        sessions: [DIRECT, GROUP, OFFICIAL, OFFICIAL_MORE],
+        officialFolderOpen: true,
+        activeSessionId: OFFICIAL.id,
+      }),
+    );
+
+    assert.match(html, /Back to conversations/);
+    assert.match(
+      html,
+      /class="conversation-folder-title"[^>]*>Official accounts/,
+    );
+    assert.match(html, /Product updates/, "the folder lists its accounts");
+    assert.match(html, /Shipping news/);
+    assert.doesNotMatch(html, /Li Wei/, "non-official rows leave the folder view");
+    assert.doesNotMatch(html, /Studio group/);
+    assert.doesNotMatch(html, /conversation-folder-row/, "the folder row is not repeated");
+    assert.doesNotMatch(
+      html,
+      /class="conversation-row-kind">Official/,
+      "the folder title already labels the rows",
+    );
+    assert.match(html, /aria-current="true"/, "the open account stays current");
   });
 });
 
@@ -879,6 +973,11 @@ test("waiting mode lists only waiting sessions, longest wait first", async () =>
     assert.doesNotMatch(html, /Answered chat/, "our own last word is not waiting");
     assert.doesNotMatch(html, /Inbound official/, "official accounts never wait");
     assert.doesNotMatch(html, /Quiet group/, "a read, unwatched group is not waiting");
+    assert.doesNotMatch(
+      html,
+      /conversation-folder-row/,
+      "the official folder belongs to the All view, not the waiting queue",
+    );
     assert.ok(
       html.indexOf("Older wait chat") < html.indexOf("Newer wait chat"),
       "the longest wait comes first",
@@ -958,6 +1057,16 @@ test("the source wires row selection, typing, and the empty action to the caller
     "utf8",
   );
   assert.match(source, /onClick=\{\(\) => onSelect\(session\.id\)\}/);
+  assert.match(
+    source,
+    /onClick=\{onOpenOfficialFolder\}/,
+    "the collapsed folder row opens the folder",
+  );
+  assert.match(
+    source,
+    /onClick=\{onCloseOfficialFolder\}/,
+    "the folder back action returns to the list",
+  );
   assert.match(
     source,
     /onClick=\{\(\) => onSelectMessageHit\(hit\)\}/,

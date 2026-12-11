@@ -190,6 +190,39 @@
   list-style: none;
 }
 
+/* The official-account folder swaps the column body, not the head: the
+   search field still scopes it, while the back action, title, and loaded
+   count head the session rows below. */
+.conversation-folder-view {
+  display: flex;
+  min-height: 0;
+  flex: 1;
+  flex-direction: column;
+}
+
+.conversation-folder-head {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--ds-border-subtle);
+}
+
+.conversation-folder-title {
+  margin: 0;
+  color: var(--ds-text-primary);
+  font-size: var(--text-md);
+  font-weight: var(--font-weight-semibold);
+}
+
+.conversation-folder-count {
+  margin-left: auto;
+  color: var(--ds-text-muted);
+  font-size: var(--text-xs);
+}
+
 /* One row: the monogram plate beside a two-line body (title + moment, then
    preview + unread count). The fill carries selection; the body never
    reflows between kinds because the trailing column is fixed. */

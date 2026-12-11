@@ -1317,3 +1317,35 @@ test("the surface mounts the workbench keyed by the connection identity", async 
   );
   assert.doesNotMatch(surface, /ConversationsReadyPlaceholder/, "the placeholder is gone");
 });
+
+test("the workbench owns and resets the official-account folder state", async () => {
+  const source = await readFile(
+    new URL(
+      "../src/features/wechat/conversations/ConversationsWorkbench.tsx",
+      import.meta.url,
+    ),
+    "utf8",
+  );
+  assert.match(
+    source,
+    /const \[officialFolderOpen, setOfficialFolderOpen\] = useState\(false\)/,
+    "the folder is a column navigation state",
+  );
+  assert.match(
+    source,
+    /setOfficialFolderOpen\(false\);\s*\}, \[connectionKey\]\);/,
+    "a new connection starts at the normal conversation list",
+  );
+  assert.match(
+    source,
+    /officialFolderOpen=\{officialFolderOpen\}\s+onOpenOfficialFolder=\{onOpenOfficialFolder\}\s+onCloseOfficialFolder=\{onCloseOfficialFolder\}/,
+    "the view forwards the folder state and both actions to the list",
+  );
+  assert.match(source, /onOpenOfficialFolder=\{\(\) => setOfficialFolderOpen\(true\)\}/);
+  assert.match(source, /onCloseOfficialFolder=\{\(\) => setOfficialFolderOpen\(false\)\}/);
+  assert.match(
+    source,
+    /state\.activeSessionId === null \|\| activeWechat\?\.kind === "official"/,
+    "official-account threads never render the reply composer",
+  );
+});

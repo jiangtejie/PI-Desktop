@@ -234,6 +234,10 @@ export type ConversationsWorkbenchViewProps = {
    */
   listFilter?: ConversationListFilter;
   onListFilterChange?: (filter: ConversationListFilter) => void;
+  /** The session column shows the official-account folder. */
+  officialFolderOpen?: boolean;
+  onOpenOfficialFolder?: () => void;
+  onCloseOfficialFolder?: () => void;
   /**
    * Watched session ids from the issue hook; the waiting rule lets a watched
    * group wait on an inbound last message even when it is read.
@@ -283,6 +287,9 @@ export function ConversationsWorkbenchView({
   threadIssueCount = 0,
   listFilter = "all",
   onListFilterChange = () => undefined,
+  officialFolderOpen = false,
+  onOpenOfficialFolder = () => undefined,
+  onCloseOfficialFolder = () => undefined,
   watchedSessionIds,
   sidePanelOpen = false,
   onToggleSidePanel,
@@ -327,6 +334,9 @@ export function ConversationsWorkbenchView({
           allIssuesAction={allIssuesAction}
           listFilter={listFilter}
           onListFilterChange={onListFilterChange}
+          officialFolderOpen={officialFolderOpen}
+          onOpenOfficialFolder={onOpenOfficialFolder}
+          onCloseOfficialFolder={onCloseOfficialFolder}
           watchedSessionIds={watchedSessionIds}
         />
         <ConversationThread
@@ -489,6 +499,12 @@ export function ConversationsWorkbench({
   // reaches the controller (the list only re-orders and narrows the rows it
   // already has), and it survives refreshes and selections.
   const [listFilter, setListFilter] = useState<ConversationListFilter>("all");
+  // The official-account folder is a column navigation state, not data: a new
+  // account/connection starts at the normal conversation list.
+  const [officialFolderOpen, setOfficialFolderOpen] = useState(false);
+  useEffect(() => {
+    setOfficialFolderOpen(false);
+  }, [connectionKey]);
   const lastRequested = useRef("");
   // The hook's mount load already asked for the empty query, so the effect
   // tracks the last query it requested instead of skipping the first frame: a
@@ -658,11 +674,14 @@ export function ConversationsWorkbench({
       }
       listFilter={listFilter}
       onListFilterChange={setListFilter}
+      officialFolderOpen={officialFolderOpen}
+      onOpenOfficialFolder={() => setOfficialFolderOpen(true)}
+      onCloseOfficialFolder={() => setOfficialFolderOpen(false)}
       watchedSessionIds={watchedSessionIds}
       sidePanelOpen={sidePanelOpen}
       onToggleSidePanel={toggleSidePanel}
       sendComposer={
-        state.activeSessionId === null
+        state.activeSessionId === null || activeWechat?.kind === "official"
           ? undefined
           : {
               entry: sendEntry,

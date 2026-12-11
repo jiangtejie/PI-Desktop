@@ -141,9 +141,15 @@ copy it decoded:
 Conversations, media (image/video/voice/file cards), search with focus jumps,
 the read-only issue ledger, the scoped assistant panel, and the Customers
 directory keep the behavior documented in
-[05](05-wechat-assistant-p1a-data-path.md) and the product changelog. Outbound
-sending lives behind the guards in §5; the send row can also request an
-operator-reviewed draft (§5.4).
+[05](05-wechat-assistant-p1a-data-path.md) and the product changelog. Official
+accounts stay folded into one "Official accounts" row in the All view, placed
+at the latest official moment and carrying their aggregate unread count;
+opening it switches the column to the official-account sublist with a back
+action. Official-account threads are read-only and do not render the reply
+composer. A query or the Waiting filter keeps the normal rows so accounts stay
+searchable and the waiting queue stays customer-only. Outbound sending lives
+behind the guards in §5; the send row can also request an operator-reviewed
+draft (§5.4).
 
 ### 4.4 Background refresh [Shipped]
 

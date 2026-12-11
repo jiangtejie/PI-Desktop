@@ -6,7 +6,7 @@ import type {
   WechatSessionSummary,
 } from "@pi-desktop/shared";
 import { Badge, Button, Input, SegmentedControl, TooltipButton } from "../../../components/ui";
-import { IconListChecks, IconRefresh } from "../../../components/icons";
+import { IconChevronLeft, IconListChecks, IconRefresh } from "../../../components/icons";
 import { WechatActionErrorNotice } from "../WechatActionErrorNotice";
 import { wechatErrorCopyKey } from "../wechat-api";
 import { isWaitingForReply, sortWaitingFirst } from "./conversation-waiting";
@@ -75,6 +75,12 @@ import { wechatListTimeLabel, wechatTimeLabel } from "./wechat-time";
  * empty state. Rows stay the same selectable buttons in both modes, and a
  * query keeps its dedicated sections — the filter is a view of the unqueried
  * column, never a second search.
+ *
+ * Official accounts are not rows of their own in the unqueried All column: one
+ * folder row stands at the latest official message, aggregates their unread
+ * count, and opens a scoped official-account sublist with a back action. A
+ * query or the waiting queue keeps the normal rows so an account stays
+ * findable and the reply queue stays customer-only.
  */
 export type ConversationListProps = {
   sessions: WechatSessionSummary[];
@@ -121,6 +127,12 @@ export type ConversationListProps = {
    * toggles the panel because the panel itself carries no close control.
    */
   allIssuesAction?: { count: number; pressed: boolean; onToggle: () => void };
+  /** True while the column shows the official-account folder instead of the list. */
+  officialFolderOpen?: boolean;
+  /** Opens the official-account folder from its collapsed row. */
+  onOpenOfficialFolder?: () => void;
+  /** Returns from the official-account folder to the conversation list. */
+  onCloseOfficialFolder?: () => void;
 };
 
 /** Literal catalog keys per kind, so the parity scan sees every key. */
@@ -141,6 +153,7 @@ const MEDIA_PREVIEW_KEYS: Partial<Record<WechatMessageKind, string>> = {
 const TITLE_ID = "wechat-conversation-list-title";
 const SESSIONS_SECTION_ID = "wechat-conversation-list-sessions-title";
 const MESSAGES_SECTION_ID = "wechat-conversation-list-messages-title";
+const FOLDER_TITLE_ID = "wechat-official-folder-title";
 
 /** One shared empty set, so an unwatched list never allocates per render. */
 const NO_WATCHED: ReadonlySet<string> = new Set();
@@ -164,6 +177,9 @@ export function ConversationList({
   onSelectMessageHit,
   issueCounts,
   allIssuesAction,
+  officialFolderOpen = false,
+  onOpenOfficialFolder = () => undefined,
+  onCloseOfficialFolder = () => undefined,
 }: ConversationListProps) {
   const { t, i18n } = useTranslation();
   const locale = i18n.resolvedLanguage ?? i18n.language;
@@ -194,14 +210,57 @@ export function ConversationList({
     isWaitingForReply(session, watchedSessionIds),
   );
   const waitingCount = waitingSessions.length;
+  // Official accounts collapse into one folder row so subscription traffic does
+  // not push customer conversations down the column. The folder is only for
+  // the unqueried All view; a search or the waiting queue keeps its own rows.
+  const officialSessions = sessions.filter((session) => session.kind === "official");
+  const officialLatest = officialSessions.reduce<WechatSessionSummary | null>(
+    (latest, session) =>
+      latest === null || session.lastMessageAt > latest.lastMessageAt
+        ? session
+        : latest,
+    null,
+  );
+  const officialUnread = officialSessions.reduce(
+    (sum, session) => sum + session.unread,
+    0,
+  );
+  const officialFolderAvailable =
+    !searching && listFilter === "all" && officialSessions.length > 0;
+  const officialFolderView = officialFolderAvailable && officialFolderOpen;
+  const mainSessions = sessions.filter((session) => session.kind !== "official");
+  type PlainEntry =
+    | { kind: "session"; session: WechatSessionSummary }
+    | { kind: "official-folder" };
   // All keeps the service's last-activity order; Waiting is the reply queue,
   // longest wait first. The filter row itself lives in the plain-column body
   // below, so a query's dedicated sections never stack with it.
-  const visibleSessions =
-    listFilter === "waiting" ? sortWaitingFirst(waitingSessions) : sessions;
+  const plainEntries: PlainEntry[] =
+    listFilter === "waiting"
+      ? sortWaitingFirst(waitingSessions).map((session) => ({
+          kind: "session",
+          session,
+        }))
+      : mainSessions.map((session) => ({ kind: "session", session }));
+  if (officialFolderAvailable && !officialFolderOpen && officialLatest !== null) {
+    const folderAt = officialLatest.lastMessageAt;
+    const index = plainEntries.findIndex(
+      (entry) => entry.kind === "session" && entry.session.lastMessageAt < folderAt,
+    );
+    plainEntries.splice(index === -1 ? plainEntries.length : index, 0, {
+      kind: "official-folder",
+    });
+  }
+  const folderActive =
+    activeSessionId !== null &&
+    officialSessions.some((session) => session.id === activeSessionId);
   // One row renderer for both bodies: the plain column and the searching
   // session section must never drift on markup, badges, or the time label.
-  const renderSessionRow = (session: WechatSessionSummary) => {
+  const renderSessionRow = (
+    session: WechatSessionSummary,
+    options: { showKind?: boolean } = {},
+  ) => {
+    const showKind = options.showKind !== false;
     const active = session.id === activeSessionId;
     // Today shows the clock and yesterday the localized word; anything older
     // stays a short date, so the trailing column never crowds the title.
@@ -233,7 +292,9 @@ export function ConversationList({
               preview,
             })
           : preview
-        : kindLabel;
+        : showKind
+          ? kindLabel
+          : "";
     return (
       <li key={session.id}>
         <button
@@ -251,7 +312,7 @@ export function ConversationList({
           <span className="conversation-row-main">
             <span className="conversation-row-top">
               <span className="conversation-row-title">
-                {session.kind === "direct" ? null : (
+                {session.kind === "direct" || !showKind ? null : (
                   <span className="conversation-row-kind">{kindLabel}</span>
                 )}
                 <span className="conversation-row-title-text">
@@ -270,9 +331,11 @@ export function ConversationList({
               </time>
             </span>
             <span className="conversation-row-bottom">
-              <span className="conversation-row-summary" title={summary}>
-                {summary}
-              </span>
+              {summary.length === 0 ? null : (
+                <span className="conversation-row-summary" title={summary}>
+                  {summary}
+                </span>
+              )}
               {issueCount > 0 ? (
                 <span className="conversation-row-issue-count">
                   <span className="conversation-issue-label">
@@ -289,6 +352,64 @@ export function ConversationList({
                     {t("privateDomain.conversations.unread")}
                   </span>
                   {session.unread}
+                </Badge>
+              ) : null}
+            </span>
+          </span>
+        </button>
+      </li>
+    );
+  };
+  const renderOfficialFolderRow = () => {
+    if (officialLatest === null) return null;
+    const time = wechatListTimeLabel(officialLatest.lastMessageAt, locale, {
+      yesterday: t("privateDomain.conversations.timeYesterday"),
+    });
+    const summary = t("privateDomain.conversations.officialFolderSummary", {
+      count: officialSessions.length,
+    });
+    return (
+      <li key="official-folder">
+        <button
+          type="button"
+          className="conversation-row conversation-folder-row"
+          aria-current={folderActive ? "true" : undefined}
+          onClick={onOpenOfficialFolder}
+        >
+          <ConversationAvatar
+            className="conversation-row-avatar"
+            username={officialLatest.id}
+            title={officialLatest.title}
+            lazy
+          />
+          <span className="conversation-row-main">
+            <span className="conversation-row-top">
+              <span className="conversation-row-title">
+                <span className="conversation-row-title-text">
+                  {t("privateDomain.conversations.officialFolderTitle")}
+                </span>
+              </span>
+              <time
+                className="conversation-row-time"
+                dateTime={
+                  time === null
+                    ? undefined
+                    : new Date(officialLatest.lastMessageAt).toISOString()
+                }
+              >
+                {time ?? t("privateDomain.conversations.messageTimeUnknown")}
+              </time>
+            </span>
+            <span className="conversation-row-bottom">
+              <span className="conversation-row-summary" title={summary}>
+                {summary}
+              </span>
+              {officialUnread > 0 ? (
+                <Badge className="conversation-row-unread">
+                  <span className="conversation-unread-label">
+                    {t("privateDomain.conversations.unread")}
+                  </span>
+                  {officialUnread}
                 </Badge>
               ) : null}
             </span>
@@ -361,7 +482,7 @@ export function ConversationList({
                   className="conversation-list-items"
                   aria-busy={loading || undefined}
                 >
-                  {sessions.map(renderSessionRow)}
+                  {sessions.map((session) => renderSessionRow(session))}
                 </ul>
               )}
             </section>
@@ -440,7 +561,39 @@ export function ConversationList({
           <h3>{t("privateDomain.conversations.searchEmptyTitle")}</h3>
           <p>{t("privateDomain.conversations.searchEmptyBody")}</p>
         </div>
-      ) : searching ? null : sessions.length > 0 ? (
+      ) : searching ? null : officialFolderView ? (
+        <div className="conversation-folder-view">
+          <div className="conversation-folder-head">
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              className="conversation-folder-back"
+              onClick={onCloseOfficialFolder}
+            >
+              <IconChevronLeft size={14} aria-hidden />
+              {t("privateDomain.conversations.officialFolderBack")}
+            </Button>
+            <h3 className="conversation-folder-title" id={FOLDER_TITLE_ID}>
+              {t("privateDomain.conversations.officialFolderTitle")}
+            </h3>
+            <span className="conversation-folder-count">
+              {t("privateDomain.conversations.officialFolderSummary", {
+                count: officialSessions.length,
+              })}
+            </span>
+          </div>
+          <ul
+            className="conversation-list-items"
+            aria-labelledby={FOLDER_TITLE_ID}
+            aria-busy={loading || undefined}
+          >
+            {officialSessions.map((session) =>
+              renderSessionRow(session, { showKind: false }),
+            )}
+          </ul>
+        </div>
+      ) : sessions.length > 0 ? (
         <>
           <SegmentedControl
             className="conversation-list-filter"
@@ -468,7 +621,11 @@ export function ConversationList({
               aria-labelledby={TITLE_ID}
               aria-busy={loading || undefined}
             >
-              {visibleSessions.map(renderSessionRow)}
+              {plainEntries.map((entry) =>
+                entry.kind === "official-folder"
+                  ? renderOfficialFolderRow()
+                  : renderSessionRow(entry.session),
+              )}
             </ul>
           )}
           {sessionsCapped ? (
