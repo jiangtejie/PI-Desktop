@@ -4,6 +4,7 @@ import { WechatFileCard } from "./WechatFileCard";
 import { WechatMedia } from "./WechatMedia";
 import { WechatVideo } from "./WechatVideo";
 import { ConversationAvatar } from "./conversation-avatar";
+import { isMediaPlaceholderText } from "./wechat-media-text";
 import { wechatClockLabel } from "./wechat-time";
 
 /**
@@ -12,8 +13,10 @@ import { wechatClockLabel } from "./wechat-time";
  * The row paints a WeChat-style entry: a monogram avatar, the sender and moment
  * on a quiet head line, and the message itself inside a bubble. Text bodies
  * render as text, system/`other` notices collapse to one centered notice
- * instead of a sender row, and media kinds render the message text (a file
- * name) first. An image or voice row that carries a media id mounts the
+ * instead of a sender row, and a media row renders its real caption only:
+ * WeChat's fallback label plus cached file name (`[图片] bd3f…`) is suppressed
+ * because the media boundary itself is the content. An image or voice row
+ * that carries a media id mounts the
  * per-row media boundary (`WechatMedia`), and a video row with a media id
  * mounts the video boundary (`WechatVideo`); both own the visibility-armed
  * read and paint the loading, ready (image preview, voice player, or cached
@@ -76,6 +79,9 @@ export function WechatMessage({
   // already carries the date.
   const timeLabel = providedTime || wechatClockLabel(message.createdAt, locale);
   const hasText = message.text.trim().length > 0;
+  // The bubble shows the media itself; WeChat's `[图片] <cached name>` fallback
+  // is not a caption and must not leak into the conversation.
+  const showText = hasText && !isMediaPlaceholderText(message.text, message.kind);
   // A system notice is a centered row of its own: it has no sender row to
   // speak of and no bubble to reply into.
   const isSystem = message.kind === "other";
@@ -95,7 +101,7 @@ export function WechatMessage({
       message.kind === "voice" ||
       message.kind === "video" ? (
       <>
-        {hasText ? <p className="wechat-message-text">{message.text}</p> : null}
+        {showText ? <p className="wechat-message-text">{message.text}</p> : null}
         {message.mediaId ? (
           message.kind === "video" ? (
             <WechatVideo message={message} />
@@ -112,7 +118,7 @@ export function WechatMessage({
       <WechatFileCard file={message.file} />
     ) : MEDIA_KINDS.has(message.kind) ? (
       <>
-        {hasText ? <p className="wechat-message-text">{message.text}</p> : null}
+        {showText ? <p className="wechat-message-text">{message.text}</p> : null}
         <p className="wechat-message-pending">
           {t("privateDomain.conversations.mediaPending")}
         </p>

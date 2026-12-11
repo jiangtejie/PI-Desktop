@@ -351,6 +351,56 @@ test("image and voice rows with a media id mount the media boundary below the me
   });
 });
 
+test("the WeChat media placeholder never renders as a caption", async () => {
+  await withThreadModules(({ render, ConversationThread }) => {
+    const hash = "bd3f84a751aa8864c5fea0083380e8ea";
+    const html = render(
+      ConversationThread,
+      threadProps({
+        messages: [
+          message({
+            id: "media-hash",
+            kind: "image",
+            text: `[图片] ${hash}`,
+            mediaId: "media-3",
+            mediaKind: "image",
+          }),
+          message({
+            id: "media-duration",
+            kind: "voice",
+            text: "[语音] 0:12",
+            mediaId: "media-4",
+            mediaKind: "voice",
+          }),
+          message({
+            id: "media-file",
+            kind: "file",
+            text: "设备清单.pdf",
+            file: { name: "设备清单.pdf", extension: "pdf", sizeBytes: 1024 },
+            mediaKind: "file",
+          }),
+        ],
+      }),
+    );
+    const items = [...html.matchAll(/<li[^>]*class="wechat-message[^"]*"[^>]*>([\s\S]*?)<\/li>/g)].map((match) => match[1]);
+    assert.equal(items.length, 3);
+
+    assert.doesNotMatch(items[0], new RegExp(hash), "the cached hash is not user copy");
+    assert.doesNotMatch(items[0], /\[图片\]/, "the media label is not repeated");
+    assert.match(items[0], /data-media-kind="image"/);
+
+    assert.doesNotMatch(items[1], /\[语音\]|0:12/, "the voice fallback is not a caption");
+    assert.match(items[1], /data-media-kind="voice"/);
+
+    assert.match(items[2], /设备清单\.pdf/, "the file card keeps the name once");
+    assert.doesNotMatch(
+      items[2],
+      /wechat-message-text/,
+      "the file name is not duplicated as a message caption",
+    );
+  });
+});
+
 test("image and voice rows without a usable media id keep the pending copy", async () => {
   await withThreadModules(({ render, ConversationThread }) => {
     const html = render(

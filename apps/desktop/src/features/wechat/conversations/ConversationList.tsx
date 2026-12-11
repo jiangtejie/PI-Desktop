@@ -1,5 +1,6 @@
 import { useTranslation } from "react-i18next";
 import type {
+  WechatMessageKind,
   WechatMessageSearchHit,
   WechatSessionKind,
   WechatSessionSummary,
@@ -10,6 +11,7 @@ import { WechatActionErrorNotice } from "../WechatActionErrorNotice";
 import { wechatErrorCopyKey } from "../wechat-api";
 import { isWaitingForReply, sortWaitingFirst } from "./conversation-waiting";
 import type { ConversationListFilter } from "./conversation-waiting";
+import { isMediaPlaceholderText } from "./wechat-media-text";
 import { HighlightedText } from "./conversation-highlight";
 import { ConversationAvatar } from "./conversation-avatar";
 import { wechatListTimeLabel, wechatTimeLabel } from "./wechat-time";
@@ -128,6 +130,14 @@ const KIND_LABEL_KEYS: Record<WechatSessionKind, string> = {
   official: "privateDomain.conversations.official",
 };
 
+/** Literal preview labels for a media last message. */
+const MEDIA_PREVIEW_KEYS: Partial<Record<WechatMessageKind, string>> = {
+  image: "privateDomain.conversations.previewImage",
+  voice: "privateDomain.conversations.previewVoice",
+  video: "privateDomain.conversations.previewVideo",
+  file: "privateDomain.conversations.previewFile",
+};
+
 const TITLE_ID = "wechat-conversation-list-title";
 const SESSIONS_SECTION_ID = "wechat-conversation-list-sessions-title";
 const MESSAGES_SECTION_ID = "wechat-conversation-list-messages-title";
@@ -199,7 +209,17 @@ export function ConversationList({
       yesterday: t("privateDomain.conversations.timeYesterday"),
     });
     const kindLabel = t(KIND_LABEL_KEYS[session.kind]);
-    const preview = session.lastMessagePreview?.trim();
+    const rawPreview = session.lastMessagePreview?.trim();
+    // WeChat's media preview is `[图片] <cached name>`; the list shows the kind
+    // instead, while a real caption still reads as the preview.
+    const previewKind = session.lastMessageKind;
+    const mediaPreviewKey =
+      previewKind !== undefined &&
+      rawPreview !== undefined &&
+      isMediaPlaceholderText(rawPreview, previewKind)
+        ? MEDIA_PREVIEW_KEYS[previewKind]
+        : undefined;
+    const preview = mediaPreviewKey !== undefined ? t(mediaPreviewKey) : rawPreview;
     // Open smart issues from the issue hook; zero stays off the row.
     const issueCount = issueCounts?.[session.id] ?? 0;
     // The second line prefers the retained last-message preview; a group row

@@ -652,6 +652,40 @@ test("retained previews label the second line and groups prefix their sender", a
   });
 });
 
+test("a media last message shows its kind, not the cached file name", async () => {
+  await withListModules(({ render, ConversationList }) => {
+    const hash = "bd3f84a751aa8864c5fea0083380e8ea";
+    const image = {
+      ...DIRECT,
+      id: "media-preview-image",
+      lastMessagePreview: `[图片] ${hash}`,
+      lastMessageKind: "image",
+    };
+    const caption = {
+      ...DIRECT,
+      id: "media-preview-caption",
+      lastMessagePreview: "Look at this.",
+      lastMessageKind: "image",
+    };
+    const html = render(
+      ConversationList,
+      listProps({ sessions: [image, caption] }),
+    );
+    assert.doesNotMatch(html, new RegExp(hash), "the cached hash never reaches the row");
+    assert.doesNotMatch(html, /\[图片\]/, "the media label is not repeated");
+    assert.match(
+      html,
+      /class="conversation-row-summary" title="Image">Image<\/span>/,
+      "an image preview reads as its kind",
+    );
+    assert.match(
+      html,
+      /class="conversation-row-summary" title="Look at this\.">Look at this\.<\/span>/,
+      "a real caption still reads as the preview",
+    );
+  });
+});
+
 test("an open-issue count rides the row before the unread badge", async () => {
   await withListModules(({ render, ConversationList }) => {
     const html = render(
