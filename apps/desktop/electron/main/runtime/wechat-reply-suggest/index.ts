@@ -137,6 +137,12 @@ export type WechatReplySuggestManager = {
   suggest(input: {
     sessionId: string;
     operatorId: string;
+    /**
+     * The renderer-visible conversation title. It is only a display name for
+     * the hidden row and the prompt's target line; the id stays authoritative.
+     * When absent, the manager probes the transcript for a title instead.
+     */
+    sessionTitle?: string;
   }): Promise<ReplySuggestResult | ReplySuggestError>;
   cancel(sessionId: string): void;
   /**
@@ -453,7 +459,7 @@ export function createWechatReplySuggestManager(
   };
 
   const runSuggest = async (
-    input: { sessionId: string; operatorId: string },
+    input: { sessionId: string; operatorId: string; sessionTitle?: string },
     stats: RunStats,
   ): Promise<ReplySuggestOutcome> => {
     const target =
@@ -495,8 +501,13 @@ export function createWechatReplySuggestManager(
       if (token !== requestToken) return failure("WECHAT_SUGGEST_CANCELLED");
     }
 
+    // A title supplied by the renderer is the conversation's display name and
+    // skips the probe; the probe is only the fallback for callers that have no
+    // title (it names the hidden row and the prompt's target line).
+    const suppliedTitle =
+      typeof input?.sessionTitle === "string" ? input.sessionTitle.trim() : "";
     const [sessionTitle, issues] = await Promise.all([
-      readSessionTitle(host, target),
+      suppliedTitle !== "" ? Promise.resolve(suppliedTitle) : readSessionTitle(host, target),
       readIssuesSafe(target),
     ]);
     if (token !== requestToken) return failure("WECHAT_SUGGEST_CANCELLED");
@@ -574,6 +585,7 @@ export function createWechatReplySuggestManager(
   const suggest = async (input: {
     sessionId: string;
     operatorId: string;
+    sessionTitle?: string;
   }): Promise<ReplySuggestOutcome> => {
     const stats: RunStats = {
       requestId: `reply-suggest-${++requestSeq}`,

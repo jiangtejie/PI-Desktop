@@ -19,6 +19,7 @@ import type { Logger } from "../logger";
 import type { PersistenceOutbox } from "../persistence-outbox";
 import type { ComposerCommandService } from "./composer-ipc";
 import type { IpcRegistrar } from "./types";
+import { getInstalledWechatReplySuggestManager } from "../runtime/wechat-reply-suggest/main-wiring";
 import { isAutomationRequest } from "../runtime/user-message-provenance";
 import type { PluginSessionUserMessagePersisted } from "@pi-desktop/plugin-sdk";
 
@@ -67,6 +68,20 @@ function rejectNativeAgentOperation(sessionId: string): void {
   if (sessionId.startsWith("native-pi:")) {
     throw Object.assign(new Error("Operation is unsupported for native Pi sessions"), { errorCode: "NATIVE_PI_UNSUPPORTED" });
   }
+}
+
+/**
+ * Hidden reply-suggest sessions are Main-only: the renderer can neither see
+ * nor drive them. A renderer turn naming a known hidden id is refused outright,
+ * so a leaked id cannot reopen the hidden transcript through the ordinary
+ * agent channels (defense in depth behind the session-list filters).
+ */
+function rejectHiddenReplySuggestSession(sessionId: unknown): void {
+  if (typeof sessionId !== "string") return;
+  if (!getInstalledWechatReplySuggestManager()?.isHiddenSession(sessionId)) return;
+  throw Object.assign(new Error("Hidden reply-suggest sessions are Main-only"), {
+    errorCode: ErrorCodes.PERMISSION_DENIED,
+  });
 }
 
 function parseVoiceOrigin(value: unknown): VoiceOrigin | undefined {
@@ -139,6 +154,7 @@ export function registerAgentIpc({
     });
   };
   handle(IPC.invoke.agentSteer, async (req: AgentSteerRequest) => {
+    rejectHiddenReplySuggestSession(req?.sessionId);
     if (!host || !sidecar) throw new Error("backend unavailable");
     if (
       !req?.sessionId || typeof req.content !== "string" || !req.expectedTurnId ||
@@ -215,6 +231,7 @@ export function registerAgentIpc({
   }
 
   handle(IPC.invoke.agentPrompt, async (req: AgentPromptRequest) => {
+    rejectHiddenReplySuggestSession(req?.sessionId);
     // Set only on an in-process request built by the Agent Host bridge for a
     // Host-started mode run turn; a renderer or plugin request never has it.
     const modeOrigin = modeContinuationOrigin(req);
@@ -739,6 +756,7 @@ export function registerAgentIpc({
   });
 
   handle(IPC.invoke.agentCompact, async (req: { sessionId: string }) => {
+    rejectHiddenReplySuggestSession(req?.sessionId);
     rejectNativeAgentOperation(req.sessionId);
     if (!host || !sidecar) throw new Error("backend unavailable");
     // Hold the session operation across admission (busy check, settings,

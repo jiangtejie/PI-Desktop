@@ -97,6 +97,9 @@ function buildHarness({ hostCall, sidecarCall }) {
     "../session-references": { resolveSessionReferences: async () => [] },
     "../agent-mentions": { resolvePromptAgentMentions: async () => [] },
     "../runtime/user-message-provenance": { isAutomationRequest: () => false },
+    "../runtime/wechat-reply-suggest/main-wiring": {
+      getInstalledWechatReplySuggestManager: () => null,
+    },
     "@pi-desktop/host-runtime": hostRuntime,
   });
   agentIpc.registerAgentIpc({

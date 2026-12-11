@@ -208,6 +208,42 @@ test("the prompt names the conversation by its session id when no title exists",
   assert.match(prompt.content, /id: s1/);
 });
 
+test("a renderer-supplied title skips the probe and drives the hidden row and prompt", async () => {
+  // The harness's probe title differs on purpose: only the supplied title may
+  // reach the hidden session, and no session.get may be issued at all.
+  const h = harness({ targetTitle: "探针标题" });
+  const result = await runTurn(h, {
+    sessionId: "s1",
+    operatorId: "op1",
+    sessionTitle: "  渲染标题  ",
+  });
+  assert.equal(result.draft, OK_TEXT);
+  assert.equal(callsOf(h, "session.get").length, 0);
+
+  const create = callsOf(h, "session.create")[0][1];
+  assert.equal(create.title, "Reply suggestion · 渲染标题");
+  const prompt = callsOf(h, "sidecar:agent.prompt")[0][1];
+  const expected = buildReplySuggestPrompt({
+    sessionId: "s1",
+    sessionTitle: "渲染标题",
+    issues: TARGET_ISSUES,
+  });
+  assert.equal(prompt.systemPrompt, expected.systemPrompt);
+  assert.equal(prompt.content, expected.userMessage);
+  assert.match(prompt.content, /id: s1/);
+
+  // A blank supplied title is treated as absent and falls back to the probe.
+  const blank = harness({ targetTitle: "探针标题" });
+  const blankResult = await runTurn(blank, {
+    sessionId: "s1",
+    operatorId: "op1",
+    sessionTitle: "   ",
+  });
+  assert.equal(blankResult.draft, OK_TEXT);
+  assert.equal(callsOf(blank, "session.get").length, 1);
+  assert.equal(callsOf(blank, "session.create")[0][1].title, "Reply suggestion · 探针标题");
+});
+
 test("a new request cancels the running suggestion with WECHAT_SUGGEST_CANCELLED", async () => {
   const h = harness({ turns: ["hold", "ok"] });
   const first = h.manager.suggest({ sessionId: "s1", operatorId: "op1" });

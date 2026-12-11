@@ -161,8 +161,25 @@ test("register builds the manager through the install function and wires the lif
     registerSource,
     /onDisconnected: \(\) => \{\s*void wechatReplySuggestManager\.abortActive\("wechat-disconnect"\);\s*\},/s,
   );
+  // A requested connect replaces the account too; the hidden turn ends first.
+  assert.match(
+    registerSource,
+    /onConnected: \(\) => \{\s*void wechatReplySuggestManager\.abortActive\("wechat-connect"\);\s*\},/s,
+  );
   // The renderer kind guard belongs to Task 8, not this wiring.
   assert.doesNotMatch(registerSource, /reply_suggest.*agentPrompt/s);
+});
+
+test("the connect channel aborts the previous account's suggestion", async () => {
+  const ipc = await readMainModule("ipc/wechat-ipc.ts");
+  const handler = ipc.indexOf("IPC.invoke.wechatConnectionConnect");
+  assert.ok(handler >= 0, "connect channel not found");
+  const body = ipc.slice(handler, ipc.indexOf("handleConnection(", handler + 1));
+  assert.match(body, /const status = await controller\.connect\(\);/);
+  assert.match(body, /onConnected\?\.\(\);/);
+  const statusCall = body.indexOf("await controller.connect()");
+  const callback = body.indexOf("onConnected?.()");
+  assert.ok(callback > statusCall, "the owner is notified after the connect completes");
 });
 
 test("the disconnect channel reports a completed disconnect to its owner", async () => {

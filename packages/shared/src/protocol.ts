@@ -150,6 +150,15 @@ export const IPC = {
     wechatOperatorsAdminUnlock: "pi-desktop/wechat/operators.adminUnlock",
     wechatAuditList: "pi-desktop/wechat/audit.list",
     wechatSendMessage: "pi-desktop/wechat/send.message",
+    /**
+     * Reply suggestions (stage B4): Main drives one hidden suggestion session
+     * per request behind these two channels, both main-window and
+     * on-shift-operator gated. The renderer supplies the target conversation
+     * (and its display title) only; the draft is returned for preview and is
+     * never sent automatically.
+     */
+    wechatSuggestReply: "pi-desktop/wechat/suggest.reply",
+    wechatSuggestReplyCancel: "pi-desktop/wechat/suggest.cancel",
     updatesGetState: "pi-desktop/updates/getState",
     updatesCheck: "pi-desktop/updates/check",
     updatesDownload: "pi-desktop/updates/download",

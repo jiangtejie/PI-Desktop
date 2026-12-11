@@ -23,11 +23,15 @@ import { registerWechatIpc } from "./wechat-ipc";
 import { registerWechatIssuesIpc } from "./wechat-issues-ipc";
 import { registerWechatOperatorsIpc } from "./wechat-operators-ipc";
 import { registerWechatSendIpc } from "./wechat-send-ipc";
+import { registerWechatSuggestIpc } from "./wechat-suggest-ipc";
 import { createWechatSendService } from "../wechat-send-service";
 import { createWechatInjector } from "../wechat-injector";
 import { wechatMessagesList, wechatSessionsList } from "../wechat-service";
 import { createWechatOperatorSession } from "../wechat-operator-session";
-import { installWechatReplySuggestManager } from "../runtime/wechat-reply-suggest/main-wiring";
+import {
+  getInstalledWechatReplySuggestManager,
+  installWechatReplySuggestManager,
+} from "../runtime/wechat-reply-suggest/main-wiring";
 import type { ReplySuggestEventObserver } from "../runtime/sidecar";
 import { registerDiagnosticsIpc } from "./diagnostics-ipc";
 import { registerStartupAnimationIpc } from "./startup-animation-ipc";
@@ -358,6 +362,11 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
     onDisconnected: () => {
       void wechatReplySuggestManager.abortActive("wechat-disconnect");
     },
+    // A connect replaces the account the same way. A suggestion started under
+    // the previous account must not finish against the new one.
+    onConnected: () => {
+      void wechatReplySuggestManager.abortActive("wechat-connect");
+    },
   });
   registerWechatIssuesIpc({
     registrar,
@@ -388,6 +397,15 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
     getHost,
     session: wechatOperatorSession,
     send: (request) => wechatSendService.send(request),
+  });
+  // The reply-suggest pair sits next to the send channel: both are
+  // main-window and on-shift-operator gated, and the renderer never supplies
+  // an operator, a model binding, or a hidden session id.
+  registerWechatSuggestIpc({
+    registrar,
+    getMainWindow,
+    session: wechatOperatorSession,
+    getManager: getInstalledWechatReplySuggestManager,
   });
   registerStorageIpc({ registrar, getMainWindow, restart: dependencies.restartForStorage });
   registerNotificationIpc({
