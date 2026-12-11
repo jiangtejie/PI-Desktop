@@ -44,11 +44,13 @@ function harness({
   issues = TARGET_ISSUES,
   deleteFails = false,
   createFails = false,
+  createGate,
   promptFails = false,
   reapFails = false,
   hostAvailable = true,
   sidecarAvailable = true,
   resolveProvider,
+  ensureConnected,
 } = {}) {
   const calls = [];
   const events = [];
@@ -62,6 +64,7 @@ function harness({
       if (method === "session.get") return { session: { title: targetTitle, messages: [] } };
       if (method === "session.create") {
         if (createFails) throw new Error("create failed");
+        if (createGate) await createGate;
         hiddenCount += 1;
         return { session: { id: `hidden-${hiddenCount}` } };
       }
@@ -117,7 +120,7 @@ function harness({
     resolveProvider: resolveProvider ?? (async () => provider),
     commandShell: () => COMMAND_SHELL,
     readIssues: async () => issues,
-    ensureConnected: async () => connected,
+    ensureConnected: ensureConnected ?? (async () => connected),
     dropSession: async (sessionId) => {
       calls.push(["outbox:dropSession", { id: sessionId }]);
     },
@@ -399,6 +402,136 @@ test("cancel(sessionId) aborts only its own conversation and ignores late events
   });
   h.manager.observe({ sessionId: "hidden-1", event: { type: "agent_end", messageIds: [] } });
   assert.ok(callsOf(h, "session.create").length === 1);
+});
+
+test("cancel during setup settles CANCELLED and no hidden session is created", async () => {
+  let release;
+  const gate = new Promise((resolve) => {
+    release = resolve;
+  });
+  const h = harness({
+    ensureConnected: async () => {
+      await gate;
+      return true;
+    },
+  });
+  const resultPromise = h.manager.suggest({ sessionId: "s1", operatorId: "op1" });
+  await nextTask();
+  assert.equal(callsOf(h, "session.create").length, 0);
+
+  // Another conversation's cancel must leave this request alone.
+  h.manager.cancel("s9");
+  const stillRunning = await Promise.race([resultPromise, nextTask().then(() => "pending")]);
+  assert.equal(stillRunning, "pending");
+
+  h.manager.cancel("s1");
+  const outcome = await Promise.race([resultPromise, nextTask().then(() => "pending")]);
+  release();
+  assert.notEqual(outcome, "pending", "cancel must settle a request still in setup");
+  assert.equal(outcome.errorCode, "WECHAT_SUGGEST_CANCELLED");
+
+  // The token bump fails every setup checkpoint this request has not passed.
+  await nextTask();
+  assert.equal(callsOf(h, "session.create").length, 0);
+  assert.equal(callsOf(h, "sidecar:agent.prompt").length, 0);
+  assert.equal(h.logs.length, 1);
+  assert.equal(h.logs[0].outcome, "WECHAT_SUGGEST_CANCELLED");
+  assert.equal(h.timers.length, 1);
+  assert.equal(h.timers[0].cleared, true);
+});
+
+test("cancel while the hidden session is being created removes the orphan row", async () => {
+  let releaseCreate;
+  const createGate = new Promise((resolve) => {
+    releaseCreate = resolve;
+  });
+  const h = harness({ createGate });
+  const resultPromise = h.manager.suggest({ sessionId: "s1", operatorId: "op1" });
+  await nextTask();
+  assert.equal(callsOf(h, "session.create").length, 1, "session.create is in flight");
+
+  h.manager.cancel("s1");
+  releaseCreate();
+  const outcome = await Promise.race([resultPromise, nextTask().then(() => "pending")]);
+  assert.notEqual(outcome, "pending", "cancel must settle while session.create is in flight");
+  assert.equal(outcome.errorCode, "WECHAT_SUGGEST_CANCELLED");
+
+  await nextTask();
+  assert.equal(callsOf(h, "sidecar:agent.prompt").length, 0);
+  assert.ok(
+    h.calls.some(([name, params]) => name === "session.delete" && params.id === "hidden-1"),
+    "the orphan hidden row is deleted",
+  );
+  assert.deepEqual(callsOf(h, "outbox:dropSession").map(([, params]) => params), [
+    { id: "hidden-1" },
+  ]);
+});
+
+test("the 60 s deadline covers setup, not only the turn", async () => {
+  let release;
+  const gate = new Promise((resolve) => {
+    release = resolve;
+  });
+  const h = harness({
+    resolveProvider: async () => {
+      await gate;
+      return PROVIDER;
+    },
+  });
+  const resultPromise = h.manager.suggest({ sessionId: "s1", operatorId: "op1" });
+  await nextTask();
+  assert.equal(h.timers.length, 1, "the deadline is armed before the first setup await");
+  assert.equal(h.timers[0].ms, 60_000);
+
+  h.timers[0].fn();
+  const result = await resultPromise;
+  assert.equal(result.errorCode, "WECHAT_SUGGEST_TIMEOUT");
+  assert.equal(h.timers[0].cleared, true);
+
+  // The timed-out request can no longer create a session or start a turn.
+  release();
+  await nextTask();
+  assert.equal(callsOf(h, "session.create").length, 0);
+  assert.equal(callsOf(h, "sidecar:agent.prompt").length, 0);
+});
+
+test("cancelling a live run leaves another conversation's setup request running", async () => {
+  let connectedCalls = 0;
+  let release;
+  const gate = new Promise((resolve) => {
+    release = resolve;
+  });
+  const h = harness({
+    turns: ["hold", "ok"],
+    ensureConnected: async () => {
+      connectedCalls += 1;
+      if (connectedCalls === 2) await gate;
+      return true;
+    },
+  });
+  const first = h.manager.suggest({ sessionId: "s1", operatorId: "op1" });
+  await nextTask();
+  const second = h.manager.suggest({ sessionId: "s2", operatorId: "op1" });
+  await nextTask();
+  assert.deepEqual(
+    callsOf(h, "sidecar:agent.prompt").map(([, params]) => params.sessionId),
+    ["hidden-1"],
+  );
+
+  // Cancel the older conversation: only its run ends; the newer request is
+  // still in setup and must not be failed by the same cancel.
+  h.manager.cancel("s1");
+  assert.equal((await first).errorCode, "WECHAT_SUGGEST_CANCELLED");
+
+  release();
+  await nextTask();
+  h.events.forEach((event) => h.manager.observe(event));
+  const secondResult = await second;
+  assert.equal(secondResult.draft, OK_TEXT);
+  assert.deepEqual(
+    callsOf(h, "sidecar:agent.prompt").map(([, params]) => params.sessionId),
+    ["hidden-1", "hidden-2"],
+  );
 });
 
 test("empty, overlong, and fenced drafts map to the typed outcomes", async () => {

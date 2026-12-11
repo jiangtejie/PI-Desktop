@@ -12,9 +12,13 @@
  * leftover transcript is swept by `reapStale` on the next startup.
  *
  * `abortActive` ends the live run (or supersedes one still in setup) when the
- * app quits or the WeChat account disconnects. One fixed diagnostics record
- * per request carries identifiers, counters, and the outcome — never message
- * content.
+ * app quits or the WeChat account disconnects. Cancel and the 60 s deadline
+ * cover the setup phase too: the request is registered before its first I/O,
+ * so a request still resolving the provider, the connection, the title, the
+ * shell, or session creation settles `WECHAT_SUGGEST_CANCELLED` (or
+ * `WECHAT_SUGGEST_TIMEOUT`), and any hidden session it managed to create is
+ * removed. One fixed diagnostics record per request carries identifiers,
+ * counters, and the outcome — never message content.
  *
  * All I/O edges — host, sidecar, provider resolution, issue summaries,
  * connection state, clock, timers, logging — are injected, so the whole flow
@@ -32,7 +36,7 @@ import { cleanReplyDraft } from "./result";
 
 export type { ReplySuggestIssue } from "./prompt";
 
-/** A suggestion turn is bounded end to end; the deadline aborts it. */
+/** A suggestion request is bounded end to end, setup included. */
 export const REPLY_SUGGEST_TIMEOUT_MS = 60_000;
 
 /** Crash-leftover hidden transcripts older than this are swept at startup. */
@@ -144,6 +148,11 @@ export type WechatReplySuggestManager = {
      */
     sessionTitle?: string;
   }): Promise<ReplySuggestResult | ReplySuggestError>;
+  /**
+   * End one conversation's suggestion whether it is driving a hidden turn or
+   * still in setup: a request cancelled before its hidden session exists can
+   * neither create one nor start a turn afterwards.
+   */
   cancel(sessionId: string): void;
   /**
    * End the live suggestion, or supersede one still in setup so it can never
@@ -197,12 +206,12 @@ type RunStats = {
   abortReason: string | undefined;
 };
 
-/** One in-flight suggestion; the manager holds at most one at a time. */
+/** One in-flight suggestion; the manager holds at most one active and one pending. */
 type ActiveRun = {
   /** The WeChat conversation this run belongs to (the renderer-facing id). */
   requestSessionId: string;
-  /** Hidden transcript id; Main-only. */
-  hiddenId: string;
+  /** Hidden transcript id; Main-only. Null until `session.create` returns. */
+  hiddenId: string | null;
   stats: RunStats;
   latestAssistantText: string;
   timer: ReturnType<typeof setTimeout> | undefined;
@@ -267,8 +276,12 @@ function deferred<T>(): { promise: Promise<T>; resolve: (value: T) => void } {
 export function createWechatReplySuggestManager(
   deps: WechatReplySuggestManagerDeps,
 ): WechatReplySuggestManager {
-  // One global run: a newer request always replaces the older suggestion.
+  // One registered run driving a hidden turn; at most one at a time.
   let activeRun: ActiveRun | null = null;
+  // One request still in setup (no hidden session yet). It can coexist with
+  // `activeRun` until it supersedes the older run; registration happens
+  // before the first I/O so Cancel and the deadline can end it.
+  let pendingRun: ActiveRun | null = null;
   // Monotonic request token; a request that loses the race settles CANCELLED
   // instead of creating a second hidden session. `abortActive` bumps it too,
   // so a request still resolving provider/title/shell/creation never registers.
@@ -356,9 +369,12 @@ export function createWechatReplySuggestManager(
     if (run.settled) return;
     run.settled = true;
     if (activeRun === run) activeRun = null;
+    if (pendingRun === run) pendingRun = null;
     if (run.timer !== undefined) deps.clearTimeout(run.timer);
     if (options.reason !== undefined) run.stats.abortReason = options.reason;
-    await cleanupHiddenSession(run.hiddenId, options.abort === true);
+    if (run.hiddenId !== null) {
+      await cleanupHiddenSession(run.hiddenId, options.abort === true);
+    }
     run.resolve(outcome);
   };
 
@@ -401,21 +417,38 @@ export function createWechatReplySuggestManager(
   };
 
   const cancel = (sessionId: string): void => {
+    // A request still in setup is reachable only through `pendingRun`; bump
+    // the token so a checkpoint it has not passed yet cannot create a session
+    // or start a turn after the cancel.
+    const pending = pendingRun;
+    if (pending && pending.requestSessionId === sessionId) {
+      requestToken += 1;
+      void finishRun(pending, failure("WECHAT_SUGGEST_CANCELLED"), { abort: true });
+    }
+    // A registered run has no setup checkpoint left, so it must not bump the
+    // token: that would fail an unrelated request still in setup.
     const run = activeRun;
-    if (!run || run.requestSessionId !== sessionId) return;
-    void finishRun(run, failure("WECHAT_SUGGEST_CANCELLED"), { abort: true });
+    if (run && run.requestSessionId === sessionId) {
+      void finishRun(run, failure("WECHAT_SUGGEST_CANCELLED"), { abort: true });
+    }
   };
 
   /**
-   * End the live suggestion from a lifecycle event. A run still in setup never
-   * registers: the token bump makes every later checkpoint settle CANCELLED
-   * and dispose any session it managed to create as an orphan.
+   * End the live suggestion, or supersede one still in setup so it can never
+   * register a turn, then clean up. A pending setup request can coexist with
+   * a registered run (the newer request registered while the older turn was
+   * still running), so both slots end. `reason` lands in the run's
+   * diagnostics record; it is a fixed token such as "app-quit", never content.
    */
   const abortActive = async (reason?: string): Promise<void> => {
     requestToken += 1;
-    const run = activeRun;
-    if (run) {
-      await finishRun(run, failure("WECHAT_SUGGEST_CANCELLED"), { abort: true, reason });
+    const active = activeRun;
+    if (active) {
+      await finishRun(active, failure("WECHAT_SUGGEST_CANCELLED"), { abort: true, reason });
+    }
+    const pending = pendingRun;
+    if (pending) {
+      await finishRun(pending, failure("WECHAT_SUGGEST_CANCELLED"), { abort: true, reason });
     }
   };
 
@@ -458,127 +491,186 @@ export function createWechatReplySuggestManager(
     }
   };
 
-  const runSuggest = async (
+  /**
+   * Continue one registered request through setup: provider, connection,
+   * backend, the older run, title/issues, the command shell, and hidden
+   * session creation, then hand the run to `activeRun` and start the turn.
+   * Every exit settles the run; the caller holds the deferred outcome rather
+   * than this setup, so Cancel, a lifecycle abort, or the deadline resolves
+   * the request even while one of these awaits is still pending.
+   */
+  const prepareRun = async (
+    run: ActiveRun,
+    token: number,
+    input: { sessionId: string; operatorId: string; sessionTitle?: string },
+    target: string,
+  ): Promise<void> => {
+    try {
+      let provider: RuntimeProviderConfig | null = null;
+      try {
+        provider = await deps.resolveProvider();
+      } catch {
+        provider = null;
+      }
+      if (token !== requestToken) {
+        return finishRun(run, failure("WECHAT_SUGGEST_CANCELLED"));
+      }
+      if (!provider) return finishRun(run, failure("WECHAT_SUGGEST_UNAVAILABLE"));
+      run.stats.providerId = provider.id;
+      run.stats.modelId = provider.modelId;
+
+      let connected = false;
+      try {
+        connected = await deps.ensureConnected();
+      } catch {
+        connected = false;
+      }
+      if (token !== requestToken) {
+        return finishRun(run, failure("WECHAT_SUGGEST_CANCELLED"));
+      }
+      if (!connected) return finishRun(run, failure("WECHAT_NOT_CONNECTED"));
+
+      const host = deps.host();
+      const sidecar = deps.sidecar();
+      if (!host || !sidecar) return finishRun(run, failure("WECHAT_RESTARTING"));
+
+      // One global run: the previous suggestion ends before this one starts, so
+      // at most one hidden session is ever live.
+      const previous = activeRun;
+      if (previous) {
+        await finishRun(previous, failure("WECHAT_SUGGEST_CANCELLED"), { abort: true });
+        if (token !== requestToken) {
+          return finishRun(run, failure("WECHAT_SUGGEST_CANCELLED"));
+        }
+      }
+
+      // A title supplied by the renderer is the conversation's display name and
+      // skips the probe; the probe is only the fallback for callers that have no
+      // title (it names the hidden row and the prompt's target line).
+      const suppliedTitle =
+        typeof input?.sessionTitle === "string" ? input.sessionTitle.trim() : "";
+      const [sessionTitle, issues] = await Promise.all([
+        suppliedTitle !== "" ? Promise.resolve(suppliedTitle) : readSessionTitle(host, target),
+        readIssuesSafe(target),
+      ]);
+      if (token !== requestToken) {
+        return finishRun(run, failure("WECHAT_SUGGEST_CANCELLED"));
+      }
+
+      const { systemPrompt, userMessage } = buildReplySuggestPrompt({
+        sessionId: target,
+        sessionTitle,
+        issues,
+      });
+
+      let commandShell: CommandShellOption;
+      try {
+        commandShell = await deps.commandShell();
+      } catch {
+        return finishRun(run, failure("WECHAT_SUGGEST_FAILED"));
+      }
+      if (token !== requestToken) {
+        return finishRun(run, failure("WECHAT_SUGGEST_CANCELLED"));
+      }
+
+      let hiddenId: string;
+      try {
+        const created = await host.call<{ session?: { id?: unknown } | null }>("session.create", {
+          title: hiddenSessionTitle(sessionTitle),
+          mode: "agent",
+          providerId: provider.id,
+          modelId: provider.modelId,
+          kind: "reply_suggest",
+        });
+        const id = typeof created?.session?.id === "string" ? created.session.id : "";
+        if (!id) return finishRun(run, failure("WECHAT_SUGGEST_FAILED"));
+        hiddenId = id;
+        hiddenIds.add(hiddenId);
+      } catch {
+        return finishRun(run, failure("WECHAT_SUGGEST_FAILED"));
+      }
+      if (token !== requestToken) {
+        // A newer request, Cancel, or the deadline won while this one was
+        // creating its session: remove the orphan instead of starting a turn
+        // nobody waits for. When Cancel or the deadline settled the request
+        // before the row existed, this is the only cleanup it can get.
+        await cleanupHiddenSession(hiddenId, false);
+        return finishRun(run, failure("WECHAT_SUGGEST_CANCELLED"));
+      }
+
+      if (pendingRun === run) pendingRun = null;
+      run.hiddenId = hiddenId;
+      activeRun = run;
+
+      try {
+        await sidecar.call("agent.prompt", {
+          sessionId: hiddenId,
+          content: userMessage,
+          toolAllowlist: WECHAT_REPLY_SUGGEST_TOOL_ALLOWLIST,
+          maxToolCalls: REPLY_SUGGEST_MAX_TOOL_CALLS,
+          maxOutputTokens: REPLY_SUGGEST_MAX_OUTPUT_TOKENS,
+          systemPrompt,
+          provider,
+          commandShell,
+        });
+      } catch {
+        // The turn never started (validation or transport failure); a terminal
+        // event that raced ahead has already settled the run.
+        await finishRun(run, failure("WECHAT_SUGGEST_FAILED"));
+      }
+    } catch {
+      // Every expected failure is typed; this only keeps an unforeseen throw
+      // from rejecting the detached request promise.
+      await finishRun(run, failure("WECHAT_SUGGEST_FAILED"));
+    }
+  };
+
+  /**
+   * Register one request and start its setup, returning the deferred outcome.
+   * Registration happens before the first I/O so Cancel and the deadline can
+   * end the request while setup is still awaiting provider, connection,
+   * title, shell, or session creation.
+   */
+  const runSuggest = (
     input: { sessionId: string; operatorId: string; sessionTitle?: string },
     stats: RunStats,
   ): Promise<ReplySuggestOutcome> => {
     const target =
       typeof input?.sessionId === "string" ? input.sessionId.trim() : "";
     if (!target) {
-      return failure("WECHAT_SUGGEST_FAILED", "A target conversation is required");
+      return Promise.resolve(
+        failure("WECHAT_SUGGEST_FAILED", "A target conversation is required"),
+      );
     }
     const token = ++requestToken;
-
-    let provider: RuntimeProviderConfig | null = null;
-    try {
-      provider = await deps.resolveProvider();
-    } catch {
-      provider = null;
-    }
-    if (token !== requestToken) return failure("WECHAT_SUGGEST_CANCELLED");
-    if (!provider) return failure("WECHAT_SUGGEST_UNAVAILABLE");
-    stats.providerId = provider.id;
-    stats.modelId = provider.modelId;
-
-    let connected = false;
-    try {
-      connected = await deps.ensureConnected();
-    } catch {
-      connected = false;
-    }
-    if (token !== requestToken) return failure("WECHAT_SUGGEST_CANCELLED");
-    if (!connected) return failure("WECHAT_NOT_CONNECTED");
-
-    const host = deps.host();
-    const sidecar = deps.sidecar();
-    if (!host || !sidecar) return failure("WECHAT_RESTARTING");
-
-    // One global run: the previous suggestion ends before this one starts, so
-    // at most one hidden session is ever live.
-    const previous = activeRun;
-    if (previous) {
-      await finishRun(previous, failure("WECHAT_SUGGEST_CANCELLED"), { abort: true });
-      if (token !== requestToken) return failure("WECHAT_SUGGEST_CANCELLED");
-    }
-
-    // A title supplied by the renderer is the conversation's display name and
-    // skips the probe; the probe is only the fallback for callers that have no
-    // title (it names the hidden row and the prompt's target line).
-    const suppliedTitle =
-      typeof input?.sessionTitle === "string" ? input.sessionTitle.trim() : "";
-    const [sessionTitle, issues] = await Promise.all([
-      suppliedTitle !== "" ? Promise.resolve(suppliedTitle) : readSessionTitle(host, target),
-      readIssuesSafe(target),
-    ]);
-    if (token !== requestToken) return failure("WECHAT_SUGGEST_CANCELLED");
-
-    const { systemPrompt, userMessage } = buildReplySuggestPrompt({
-      sessionId: target,
-      sessionTitle,
-      issues,
-    });
-
-    let commandShell: CommandShellOption;
-    try {
-      commandShell = await deps.commandShell();
-    } catch {
-      return failure("WECHAT_SUGGEST_FAILED");
-    }
-
-    let hiddenId: string;
-    try {
-      const created = await host.call<{ session?: { id?: unknown } | null }>("session.create", {
-        title: hiddenSessionTitle(sessionTitle),
-        mode: "agent",
-        providerId: provider.id,
-        modelId: provider.modelId,
-        kind: "reply_suggest",
-      });
-      const id = typeof created?.session?.id === "string" ? created.session.id : "";
-      if (!id) return failure("WECHAT_SUGGEST_FAILED");
-      hiddenId = id;
-      hiddenIds.add(hiddenId);
-    } catch {
-      return failure("WECHAT_SUGGEST_FAILED");
-    }
-    if (token !== requestToken) {
-      // A newer request (or abortActive) won while this one was creating its
-      // session: remove the orphan instead of starting a turn nobody waits for.
-      await cleanupHiddenSession(hiddenId, false);
-      return failure("WECHAT_SUGGEST_CANCELLED");
-    }
 
     const outcome = deferred<ReplySuggestOutcome>();
     const run: ActiveRun = {
       requestSessionId: target,
-      hiddenId,
+      hiddenId: null,
       stats,
       latestAssistantText: "",
       timer: undefined,
       settled: false,
       resolve: outcome.resolve,
     };
-    activeRun = run;
+    pendingRun = run;
     run.timer = deps.setTimeout(() => {
-      void finishRun(run, failure("WECHAT_SUGGEST_TIMEOUT"), { abort: true });
+      // A request still in setup must not create a session or start a turn
+      // after the deadline: the token bump fails its next checkpoint and the
+      // post-create check removes any orphan row. A request that a newer one
+      // already superseded settles CANCELLED, not TIMEOUT, and must not bump
+      // the token, which belongs to that newer request.
+      const superseded = token !== requestToken;
+      if (!superseded) requestToken += 1;
+      void finishRun(
+        run,
+        failure(superseded ? "WECHAT_SUGGEST_CANCELLED" : "WECHAT_SUGGEST_TIMEOUT"),
+        { abort: true },
+      );
     }, REPLY_SUGGEST_TIMEOUT_MS);
 
-    try {
-      await sidecar.call("agent.prompt", {
-        sessionId: hiddenId,
-        content: userMessage,
-        toolAllowlist: WECHAT_REPLY_SUGGEST_TOOL_ALLOWLIST,
-        maxToolCalls: REPLY_SUGGEST_MAX_TOOL_CALLS,
-        maxOutputTokens: REPLY_SUGGEST_MAX_OUTPUT_TOKENS,
-        systemPrompt,
-        provider,
-        commandShell,
-      });
-    } catch {
-      // The turn never started (validation or transport failure); a terminal
-      // event that raced ahead has already settled the run.
-      await finishRun(run, failure("WECHAT_SUGGEST_FAILED"));
-    }
+    void prepareRun(run, token, input, target);
     return outcome.promise;
   };
 
