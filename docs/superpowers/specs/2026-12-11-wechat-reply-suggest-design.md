@@ -13,8 +13,7 @@ Operators can ask the PI agent for a reply draft on the open conversation.
 The agent reads the conversation (and limited customer/issue context) through
 the four low-risk, read-only WeChat tools, then returns one draft. The
 operator reviews and edits it, then either uses the existing guarded send path
-or copies the draft into WeChat and sends it there. Nothing is sent
-automatically.
+or sends the reviewed draft in WeChat itself. Nothing is sent automatically.
 
 The feature is deliberately a **draft suggestion**, not Phase C auto-reply:
 the human remains the sender. A guarded send keeps its existing operator,
@@ -23,7 +22,7 @@ WeChat is outside those gates.
 
 > **Implementation note (2026-12-11).** The guarded send cannot drive
 > WeChat 4.x because the client ignores synthetic input (product spec §5).
-> The draft, suggestion, Insert, and Copy actions therefore stay available
+> The draft, suggestion, and Insert actions therefore stay available
 > while the guarded send is off or paused; only Send is disabled. The rest of
 > this design is unchanged.
 
@@ -268,10 +267,8 @@ Renderer:
 - During a run: a `role="status"` suggesting line and Cancel. On completion:
   a preview card above the input with the draft, model label, Insert,
   Regenerate, Dismiss. Insert replaces the draft (the operator explicitly
-  chose it) and focuses the textarea; a Copy action beside Send writes the
-  current draft — typed, inserted, or edited — to the clipboard for pasting
-  into WeChat. Neither action sends. A blank settled draft renders a
-  defensive empty line.
+  chose it) and focuses the textarea; it never sends. A blank settled draft
+  renders a defensive empty line.
 - Switching conversations or closing the workbench does not cancel the run
   by itself; the settled suggestion stays with its own conversation and a
   completed run for an inactive conversation raises a toast (a cancelled run
@@ -350,9 +347,8 @@ Renderer:
   persistence but skip the fan-out (wiring contract test); no content in
   diagnostics.
 - Renderer: store per-conversation suggestion state; the off/paused row keeps
-  the suggest and copy controls and a busy run toggles to Cancel; preview
-  Insert/Regenerate/Dismiss plus a row Copy, with neither Insert nor Copy
-  sending; the
+  the suggest controls and a busy run toggles to Cancel; preview
+  Insert/Regenerate/Dismiss with Insert never sending; the
   settled-suggestion toast (a cancelled run stays quiet); the session-create
   IPC guard rejects a renderer `kind`; i18n parity across the nine catalogs.
 - Manual: the real-account read-only suggestion acceptance has not run yet;

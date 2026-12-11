@@ -43,7 +43,6 @@ async function withComposer(run) {
             busy: false,
             onTextChange: () => undefined,
             onSend: () => undefined,
-            onCopyDraft: () => undefined,
             ...props,
           }),
         ),
@@ -167,22 +166,10 @@ test("an empty suggestion draft shows its own copy instead of a blank card", asy
   });
 });
 
-test("a typed or inserted draft can be copied for manual send", async () => {
+test("the send row has no separate copy action", async () => {
   await withComposer(({ render }) => {
-    const empty = render({ text: "   ", status: null });
-    assert.match(
-      empty,
-      /<button[^>]*disabled=""[^>]*>Copy<\/button>/,
-      "Copy waits for a draft",
-    );
-
-    const ready = render({ text: "edited draft", status: null });
-    assert.match(ready, /<button[^>]*>Copy<\/button>/, "Copy is offered");
-    assert.doesNotMatch(
-      ready,
-      /<button[^>]*disabled=""[^>]*>Copy<\/button>/,
-      "a non-empty draft can be copied",
-    );
+    const html = render({ text: "edited draft", status: null });
+    assert.doesNotMatch(html, />Copy<\/button>/);
   });
 });
 
@@ -282,7 +269,7 @@ test("a send in flight holds the Suggest actions but not Dismiss", async () => {
   });
 });
 
-test("the off/paused row keeps the draft, suggestion, and copy path", async () => {
+test("the off/paused row keeps the draft and suggestion path", async () => {
   await withComposer(({ render }) => {
     const off = render({
       text: "typed draft",
@@ -299,7 +286,6 @@ test("the off/paused row keeps the draft, suggestion, and copy path", async () =
     assert.match(off, /Manual sending is off/);
     assert.match(off, /Suggest reply/, "the draft request stays available");
     assert.match(off, /AI draft/, "the preview stays inside the composer");
-    assert.match(off, />Copy<\/button>/, "the manual copy path is offered");
     assert.match(
       off,
       /<button[^>]*disabled=""[^>]*>Send<\/button>/,
@@ -326,7 +312,6 @@ test("Insert hands the preview to its callback and focuses the input, never send
     /const handleInsertSuggestion = \(\) => \{\s*onInsertSuggestion\?\.\(\);\s*textareaRef\.current\?\.focus\(\);\s*\};/,
   );
   assert.match(source, /onClick=\{handleInsertSuggestion\}/);
-  assert.match(source, /onClick=\{onCopyDraft\}/, "Copy is wired to its callback");
   assert.match(source, /<Textarea\s+ref=\{textareaRef\}/);
   const handler =
     source.match(/const handleInsertSuggestion = \(\) => \{[\s\S]*?\n  \};/)?.[0] ?? "";

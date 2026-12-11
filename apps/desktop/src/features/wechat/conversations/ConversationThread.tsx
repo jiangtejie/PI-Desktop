@@ -139,7 +139,6 @@ export type ConversationThreadProps = {
     onSuggest: () => void;
     onCancelSuggest: () => void;
     onInsertSuggestion: () => void;
-    onCopyDraft: () => void;
     onDismissSuggestion: () => void;
   };
   /**
@@ -495,7 +494,6 @@ export function ConversationThread({
           onSuggest={sendComposer.onSuggest}
           onCancelSuggest={sendComposer.onCancelSuggest}
           onInsertSuggestion={sendComposer.onInsertSuggestion}
-          onCopyDraft={sendComposer.onCopyDraft}
           onDismissSuggestion={sendComposer.onDismissSuggestion}
         />
       )}

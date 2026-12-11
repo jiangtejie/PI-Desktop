@@ -185,12 +185,11 @@ keeps its separate 60-second poll.
 > localized `focus` reason when another window owns the foreground; the
 > search placeholder is matched by suffix because OCR reads its magnifier
 > icon as a leading glyph. The guarded send therefore stays default off and
-> experimental on this client; the supported path is the operator copying the
-> smart-reply draft and sending it in WeChat itself. Phase C remains blocked
-> on an input channel the client accepts. The draft, suggestion preview, and
-> Copy action stay available while the guarded send is off or paused; only
-> Send is disabled. A draft copied into WeChat is outside the §5 guards and
-> audit.
+> experimental on this client; the supported path is the operator sending the
+> smart-reply draft in WeChat itself. Phase C remains blocked on an input
+> channel the client accepts. The draft and suggestion preview stay available
+> while the guarded send is off or paused; only Send is disabled. A draft the
+> operator sends manually in WeChat is outside the §5 guards and audit.
 
 ### 5.1 Scope rules
 
@@ -261,13 +260,11 @@ the sender.
   accounting, so usage rollups omit it. Hidden events persist to the
   transcript but are not fanned out to the renderer or the LAN.
 - **Preview, never send.** A preview card offers Insert / Regenerate /
-  Dismiss; Insert fills the draft and focuses the composer, and a Copy action
-  beside Send puts the current draft — typed, inserted, or edited — on the
-  clipboard for pasting into WeChat. The same drafting and copy
+  Dismiss; Insert fills the draft and focuses the composer. The same drafting
   path stays available while the guarded send is off or paused; only Send is
   disabled. Nothing is sent automatically — a guarded send still goes through
-  the §5 guards, while a draft copied and sent in WeChat is outside the app's
-  send audit.
+  the §5 guards, while a draft the operator sends manually in WeChat is
+  outside the app's send audit.
 - **One global run.** A new request from any conversation cancels the older
   run, whose conversation resolves `WECHAT_SUGGEST_CANCELLED`. Drafts stay
   with their own conversation and never cross.
@@ -366,10 +363,9 @@ placeholder and is gated with the rest when it ships.
 
 Operator-initiated reply drafts through a hidden, bounded agent session: the
 four read-only WeChat tools, 60 s / 4 tool calls / 1200 output tokens,
-per-conversation drafts, Insert / Regenerate / Dismiss plus a Copy action
-beside Send, drafting and copying while the guarded send is off or paused,
-and no automatic send. The read-only real-account acceptance has not run
-yet; see §10.
+per-conversation drafts, Insert / Regenerate / Dismiss, drafting while the
+guarded send is off or paused, and no automatic send. The read-only
+real-account acceptance has not run yet; see §10.
 
 ### Phase C — controlled auto reply [Planned]
 
@@ -410,9 +406,9 @@ These are accepted deferrals and must not be read as implemented:
 - The real-account send acceptance ran on 2026-12-11 and failed at the client
   input boundary (§5); no message was sent. The guarded send remains
   default-off and experimental, and the supported operator path is copying
-  the smart-reply draft and sending it in WeChat itself. The Copy action is
-  implemented; a confirmation or audit row for the manual send is not, because
-  the actual message is observed in the synced thread instead.
+  the smart-reply draft and sending it in WeChat itself. Manual sending in
+  WeChat stays outside the app's audit; the actual message is observed in the
+  synced thread, so a separate confirmation row is not implemented.
 - Hidden smart-reply runs are not recorded in host token-usage accounting
   (no host turn; usage rows are dropped), so their provider spend is
   invisible in usage rollups. Recording it is deferred.
