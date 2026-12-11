@@ -4644,17 +4644,24 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
       catalog.set(tool.name, catalogTool);
     }
     this.toolCatalog = catalog;
-    this.deferredToolNames = new Set(
-      [...this.toolCatalog.keys()].filter(
-        (name) => !this.isCoreTool(name) && name !== TOOL_SEARCH_NAME,
-      ),
-    );
+    // An allowlist session declares each surviving entry directly: the catalog
+    // already holds only allowlisted names, so nothing is deferred and the
+    // on-demand path (`ToolSearch`) has no work to do and is never advertised.
+    this.deferredToolNames = this.allowedTools !== null
+      ? new Set<string>()
+      : new Set(
+          [...this.toolCatalog.keys()].filter(
+            (name) => !this.isCoreTool(name) && name !== TOOL_SEARCH_NAME,
+          ),
+        );
     for (const name of this.activeDeferredToolNames) {
       if (!this.deferredToolNames.has(name)) {
         this.activeDeferredToolNames.delete(name);
       }
     }
-    if (this.deferredToolNames.size > 0) {
+    // `ToolSearch` itself must not appear in an allowlist session: the option
+    // promises that only the listed names are declared.
+    if (this.allowedTools === null && this.deferredToolNames.size > 0) {
       this.toolCatalog.set(
         TOOL_SEARCH_NAME,
         this.guardSteeredTool(withExplicitRequired({
@@ -4738,7 +4745,11 @@ Do not invent objections or turn speculative risks into blockers. Stop when the 
         ([name]) =>
           this.isCoreTool(name) ||
           name === TOOL_SEARCH_NAME ||
-          this.activeDeferredToolNames.has(name),
+          this.activeDeferredToolNames.has(name) ||
+          // An allowlist session declares every allowlisted entry up front
+          // instead of deferring it; the catalog already dropped anything
+          // outside the allowlist during the rebuild.
+          (this.allowedTools !== null && sessionAllowsTool(name, this.allowedTools)),
       )
       .map(([, tool]) => tool);
   }

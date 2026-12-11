@@ -4964,6 +4964,88 @@ describe("DesktopAgentRuntime session tool allowlist", () => {
       await runtime.dispose();
     }
   });
+
+  it("declares an allowlisted plugin tool without ToolSearch", async () => {
+    const requests: string[][] = [];
+    const runtime = createRuntime({
+      allowedTools: ["plugin_demo_validate"],
+      pluginTools: [
+        {
+          name: "plugin_demo_validate",
+          description: "Validate a plugin package.",
+          parameters: {},
+        },
+      ],
+    });
+    const internal = runtime as any;
+    internal.models = {
+      streamSimple: (_model: unknown, context: { messages: AgentMessage[] }) => {
+        requests.push(getCurrentTools(context.messages).map((tool) => tool.name));
+        const message = assistantMessage({ content: [{ type: "text", text: "Draft ready." }] }) as AssistantMessage;
+        const stream = createAssistantMessageEventStream();
+        queueMicrotask(() => {
+          stream.push({ type: "start", partial: message });
+          stream.push({ type: "done", reason: "stop", message });
+          stream.end(message);
+        });
+        return stream;
+      },
+    };
+    try {
+      await runtime.prompt("Draft a reply.", "allowlist-plugin-user", "allowlist-plugin-turn");
+      // A non-core allowlisted tool is declared directly instead of being
+      // deferred behind ToolSearch. ToolSearch itself stays out of both the
+      // declaration and the catalog, so no unlisted schema is advertised and
+      // the plugin tool cannot be stranded on an activation that is denied.
+      expect(requests).toEqual([["plugin_demo_validate"]]);
+      for (const name of ["ToolSearch", "Bash", "Read", "Task"]) {
+        expect(requests[0]).not.toContain(name);
+      }
+      const exposed = (internal.agent.state.tools as AgentTool[]).map((tool) => tool.name);
+      expect(exposed).toEqual(["plugin_demo_validate"]);
+      expect([...internal.toolCatalog.keys()]).toEqual(["plugin_demo_validate"]);
+    } finally {
+      await runtime.dispose();
+    }
+  });
+
+  it("executes an allowlisted plugin tool without a ToolSearch activation", async () => {
+    const requests: AgentMessage[][] = [];
+    const host = {
+      call: vi.fn(async (method: string, _params: unknown) => {
+        if (method === "tools.fileBatchCapabilities") return { version: 1, supported: false };
+        if (method === "tools.execute") return { ok: true, content: "plugin validated" };
+      }),
+    };
+    const runtime = createRuntime({
+      host,
+      allowedTools: ["plugin_demo_validate"],
+      pluginTools: [
+        {
+          name: "plugin_demo_validate",
+          description: "Validate a plugin package.",
+          parameters: {},
+        },
+      ],
+    });
+    (runtime as any).models = { streamSimple: scriptedStream([[
+      toolCall("plugin-1", "plugin_demo_validate", {}),
+    ]], requests) };
+    try {
+      await runtime.prompt("Validate the plugin.", "allowlist-plugin-user", "allowlist-plugin-turn");
+      // The plugin tool runs directly: no ToolSearch round trip is needed, and
+      // the deferred-tool guard must not demand one.
+      const executed = host.call.mock.calls
+        .filter(([method]) => method === "tools.execute")
+        .map(([, params]) => (params as { toolName: string }).toolName);
+      expect(executed).toEqual(["plugin_demo_validate"]);
+      expect(toolResults(requests[1]).map(({ id, isError }) => [id, isError])).toEqual([
+        ["plugin-1", false],
+      ]);
+    } finally {
+      await runtime.dispose();
+    }
+  });
 });
 
 describe("DesktopAgentRuntime session tool budget and output ceiling", () => {
