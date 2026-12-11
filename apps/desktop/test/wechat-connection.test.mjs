@@ -1721,3 +1721,64 @@ test("shutdown cancels a pending crash restart and its subscription", async (t) 
   await new Promise((resolve) => setImmediate(resolve));
   assert.equal(supervisor.started, before, "the exit subscription is gone after shutdown");
 });
+
+test("a requested disconnect cancels a pending crash restart", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const host = createHost({
+    connection: structuredClone(PREVIOUS),
+    secrets: previousSecrets(),
+  });
+  const supervisor = createSupervisor();
+  const h = createHarness({ host, supervisor });
+  const connected = await h.controller.status();
+  assert.equal(connected.state, "connected");
+  const before = supervisor.started;
+
+  supervisor.crashLive();
+  await h.controller.disconnect();
+  t.mock.timers.tick(60_000);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(supervisor.started, before, "a user disconnect never restarts");
+});
+
+test("a successful restart resets the backoff", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  let failConnect = false;
+  const supervisor = createSupervisor({
+    connect: async () => {
+      if (failConnect) {
+        throw Object.assign(new Error("busy"), { code: "WECHAT_DB_BUSY" });
+      }
+      return { coverage: structuredClone(COVERAGE) };
+    },
+  });
+  const host = createHost({
+    connection: structuredClone(PREVIOUS),
+    secrets: previousSecrets(),
+  });
+  const h = createHarness({ host, supervisor });
+  await h.controller.status();
+  const before = supervisor.started;
+
+  failConnect = true;
+  supervisor.crashLive();
+  t.mock.timers.tick(2_000);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(supervisor.started, before + 1);
+
+  failConnect = false;
+  t.mock.timers.tick(10_000);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(supervisor.started, before + 2);
+  assert.equal(supervisor.live, true);
+  const afterSuccess = supervisor.started;
+
+  supervisor.crashLive();
+  t.mock.timers.tick(2_000);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(
+    supervisor.started,
+    afterSuccess + 1,
+    "the next crash starts from the first delay again",
+  );
+});

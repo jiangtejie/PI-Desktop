@@ -241,6 +241,7 @@ export function createWechatConnectionController(
   const restartRecovery = createWechatRestartRecovery({
     ensureConnected: () => ensureConnected(),
     canRestart: () => disconnectInFlight === null,
+    epoch: () => disconnectEpoch,
   });
 
   async function pickFile(
