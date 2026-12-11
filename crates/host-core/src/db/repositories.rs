@@ -230,7 +230,7 @@ impl Database {
             31 => {}
             32 => {}
             33 => {}
-            34 | 35 | 36 | 37 => {}
+            34 | 35 | 36 | 37 | 38 => {}
             legacy @ 1..=6 => {
                 let _ = conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);");
                 drop(conn);
@@ -337,6 +337,10 @@ impl Database {
         let version: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
         if version == 37 {
             super::wechat_team::migrate(&conn, path)?;
+        }
+        let version: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
+        if version == 38 {
+            super::session_kind_migration::migrate_v38_to_v39(&conn, path)?;
         }
         let db = Self { conn, data_dir };
         db.boot_maintenance()?;

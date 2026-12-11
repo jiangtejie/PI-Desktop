@@ -7,7 +7,7 @@ pub(crate) use serde_json::Value;
 pub(crate) use std::path::{Path, PathBuf};
 
 /// Current SQLite schema version.
-pub const SCHEMA_VERSION: i64 = 38;
+pub const SCHEMA_VERSION: i64 = 39;
 
 /// Absolute approval deadline for a newly submitted Plan or Goal proposal.
 pub const PLAN_APPROVAL_TIMEOUT_MS: i64 = 30 * 60 * 1000;
@@ -30,6 +30,7 @@ mod schema;
 mod schema_rebuild;
 mod session_collaboration_migration;
 mod session_fast_mode_migration;
+mod session_kind_migration;
 mod session_mode_migration;
 mod session_title_source_migration;
 mod tool_image_storage_migration;
@@ -58,6 +59,7 @@ pub(crate) use repositories::{
 };
 pub(crate) use schema::{PLAN_APPROVALS_SCHEMA, SCHEMA_LATEST, SESSION_TODO_DDL};
 pub(crate) use session_fast_mode_migration::migrate_v26_to_v27;
+pub(crate) use session_kind_migration::migrate_v38_to_v39;
 pub(crate) use session_title_source_migration::migrate_v22_to_v23;
 pub(crate) use wechat_issues::IssueUpsertInput;
 pub(crate) use wechat_issues::SCHEMA as WECHAT_ISSUES_SCHEMA;
@@ -93,3 +95,7 @@ mod project_path_tests;
 #[cfg(test)]
 #[path = "db/completion_report_migration_tests.rs"]
 mod completion_report_migration_tests;
+
+#[cfg(test)]
+#[path = "db/session_kind_migration_tests.rs"]
+mod session_kind_migration_tests;

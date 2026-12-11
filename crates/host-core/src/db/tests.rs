@@ -2788,3 +2788,50 @@ fn v24_model_discovery_upgrade_preserves_rows_and_reopens() {
         models
     );
 }
+
+/// A file stamped v38 upgrades through the real `Database::open` dispatch:
+/// the column is appended, the pre-migration backup keeps the old shape, and
+/// the existing row reads `normal`.
+#[test]
+fn a_v38_file_gains_the_session_kind_on_open() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("pi.sqlite");
+    {
+        let db = Database::open(&path).unwrap();
+        db.conn()
+            .execute_batch(
+                "INSERT INTO sessions (id, title, created_at, updated_at)
+                 VALUES ('s-old', 'old', 1, 1);
+                 ALTER TABLE sessions DROP COLUMN session_kind;
+                 PRAGMA user_version = 38;",
+            )
+            .unwrap();
+    }
+    let db = Database::open(&path).unwrap();
+    assert_eq!(schema_version(db.conn()), SCHEMA_VERSION);
+    assert_readable_migration_backup(&path, 38);
+    let backup = Connection::open(migration_backup_path(&path, 38)).unwrap();
+    let backup_has_column: bool = backup
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM pragma_table_info('sessions') WHERE name='session_kind')",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert!(!backup_has_column, "the backup keeps the v38 shape");
+    drop(backup);
+    let kind: String = db
+        .conn()
+        .query_row(
+            "SELECT session_kind FROM sessions WHERE id = 's-old'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(kind, "normal");
+    let rejected = db.conn().execute(
+        "UPDATE sessions SET session_kind = 'other' WHERE id = 's-old'",
+        [],
+    );
+    assert!(rejected.is_err(), "the CHECK rejects unknown kinds");
+}

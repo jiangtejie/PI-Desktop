@@ -101,6 +101,10 @@ CREATE TABLE sessions (
   permission_mode TEXT NOT NULL DEFAULT 'inherit'
                 CHECK (permission_mode IN ('inherit', 'ask', 'accept-edits', 'auto')),
   fast_mode   INTEGER NOT NULL DEFAULT 0 CHECK (fast_mode IN (0, 1)),
+  -- Hidden host-created sessions (schema v39) stay out of every session list;
+  -- all other sessions remain `normal`.
+  session_kind TEXT NOT NULL DEFAULT 'normal'
+               CHECK (session_kind IN ('normal', 'reply_suggest')),
   -- Definition snapshot of a custom or staged mode (schema v29); NULL for
   -- builtin modes configured without one.
   mode_snapshot_hash TEXT,
