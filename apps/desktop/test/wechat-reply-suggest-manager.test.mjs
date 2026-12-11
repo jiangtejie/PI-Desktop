@@ -244,6 +244,41 @@ test("a renderer-supplied title skips the probe and drives the hidden row and pr
   assert.equal(callsOf(blank, "session.create")[0][1].title, "Reply suggestion · 探针标题");
 });
 
+test("a long supplied title is clamped on the hidden row and kept whole in the prompt", async () => {
+  // The IPC bound admits titles up to 200 characters; the hidden row still
+  // respects the host's 80-code-point session-title limit.
+  const longTitle = "超长标题".repeat(50);
+  assert.equal(Array.from(longTitle).length, 200);
+  const h = harness();
+  const result = await runTurn(h, {
+    sessionId: "s1",
+    operatorId: "op1",
+    sessionTitle: longTitle,
+  });
+  assert.equal(result.draft, OK_TEXT);
+  assert.equal(callsOf(h, "session.get").length, 0);
+
+  const create = callsOf(h, "session.create")[0][1];
+  assert.equal(Array.from(create.title).length, 80, "the hidden row title is clamped");
+  assert.equal(
+    create.title,
+    Array.from(`Reply suggestion · ${longTitle}`).slice(0, 80).join(""),
+  );
+
+  const prompt = callsOf(h, "sidecar:agent.prompt")[0][1];
+  assert.ok(
+    prompt.content.startsWith(`Target conversation: ${longTitle} (id: s1)`),
+    "the prompt targets the conversation with its full supplied title",
+  );
+  const expected = buildReplySuggestPrompt({
+    sessionId: "s1",
+    sessionTitle: longTitle,
+    issues: TARGET_ISSUES,
+  });
+  assert.equal(prompt.systemPrompt, expected.systemPrompt);
+  assert.equal(prompt.content, expected.userMessage);
+});
+
 test("a new request cancels the running suggestion with WECHAT_SUGGEST_CANCELLED", async () => {
   const h = harness({ turns: ["hold", "ok"] });
   const first = h.manager.suggest({ sessionId: "s1", operatorId: "op1" });

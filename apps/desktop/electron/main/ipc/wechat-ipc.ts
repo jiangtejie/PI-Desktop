@@ -1,4 +1,4 @@
-import { IPC, type WechatVideoResult } from "@pi-desktop/shared";
+import { IPC, type WechatConnectionStatus, type WechatVideoResult } from "@pi-desktop/shared";
 import type { BrowserWindow, IpcMainInvokeEvent } from "electron";
 import type { WechatConnectionController } from "../wechat-connection";
 import { controllerError, toolErrorCode } from "../wechat-connection-contract";
@@ -22,6 +22,18 @@ import {
 } from "../wechat-service";
 import type { IpcRegistrar } from "./types";
 
+/**
+ * A requested connect replaced the account only when the controller reports a
+ * live connection and no error. Every expected failure — denied consent, the
+ * cancel/disconnect fence, invalid config or keys, and a failed switch that
+ * restored the still-live previous generation (which reports `connected` plus
+ * an `errorCode`) — keeps the previous account, so only this shape may end
+ * work that reads that account.
+ */
+export function connectReplacedAccount(status: WechatConnectionStatus): boolean {
+  return status.state === "connected" && status.errorCode === undefined;
+}
+
 export function registerWechatIpc({
   registrar,
   getMainWindow,
@@ -41,9 +53,10 @@ export function registerWechatIpc({
    */
   requireAdmin: () => Promise<unknown>;
   /**
-   * Runs after a requested connect replaced the account. Main-owned work that
-   * reads the previous account (the hidden reply-suggest turn) ends here, the
-   * same way it does on disconnect.
+   * Runs only after a requested connect actually replaced the account
+   * (`connectReplacedAccount`). Main-owned work that reads the previous
+   * account (the hidden reply-suggest turn) ends here, the same way it does
+   * on disconnect; a failed attempt keeps the previous account and its work.
    */
   onConnected?: () => void;
   /**
@@ -141,7 +154,9 @@ export function registerWechatIpc({
     async () => {
       try {
         const status = await controller.connect();
-        onConnected?.();
+        // `connect()` resolves with a status for every expected failure, so
+        // the owner is told only when the connect really replaced the account.
+        if (connectReplacedAccount(status)) onConnected?.();
         return status;
       } finally {
         clearWechatMediaTokens();

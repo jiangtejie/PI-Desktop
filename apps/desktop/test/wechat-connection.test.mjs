@@ -1550,6 +1550,75 @@ test("every connection channel asserts the main-window sender before work", asyn
   assert.equal(handlers.has("pi-desktop/wechat/pluginToolProbe"), false);
 });
 
+test("only a live connection without an error counts as a replaced account", () => {
+  const { connectReplacedAccount } = loadWechatIpc();
+  assert.equal(connectReplacedAccount({ state: "connected" }), true);
+  // A failed switch can restore the still-live previous generation, so the
+  // status reports `connected` together with the failure code.
+  assert.equal(
+    connectReplacedAccount({ state: "connected", errorCode: "WECHAT_RESTARTING" }),
+    false,
+  );
+  assert.equal(connectReplacedAccount({ state: "disconnected" }), false);
+  assert.equal(
+    connectReplacedAccount({ state: "error", errorCode: "WECHAT_PERMISSION_DENIED" }),
+    false,
+  );
+  assert.equal(connectReplacedAccount({ state: "verifying" }), false);
+});
+
+test("the connect handler notifies its owner only when the connect replaced the account", async () => {
+  // `connect()` resolves with a status for every expected failure — denied
+  // consent, the cancel/disconnect fence, invalid config or keys, and a failed
+  // switch that restored the live previous generation. None of those replaced
+  // the account, so none may end work that reads the previous one.
+  const cases = [
+    ["a live replacement", { state: "connected", configured: true, platformSupported: true }, 1],
+    [
+      "a failed switch that restored the live account",
+      {
+        state: "connected",
+        configured: true,
+        platformSupported: true,
+        errorCode: "WECHAT_RESTARTING",
+      },
+      0,
+    ],
+    [
+      "a denied consent",
+      { state: "error", configured: true, platformSupported: true, errorCode: "WECHAT_PERMISSION_DENIED" },
+      0,
+    ],
+    ["a cancelled attempt", { state: "disconnected", configured: false, platformSupported: true }, 0],
+    [
+      "an invalid config",
+      { state: "error", configured: false, platformSupported: true, errorCode: "WECHAT_CONNECTION_INVALID" },
+      0,
+    ],
+  ];
+  for (const [name, status, expected] of cases) {
+    const handlers = new Map();
+    const { registerWechatIpc } = loadWechatIpc();
+    let notified = 0;
+    registerWechatIpc({
+      registrar: {
+        handle: (channel, handler) => handlers.set(channel, handler),
+        handleWithEvent: (channel, handler) => handlers.set(channel, handler),
+        assertMainWindowSender: () => undefined,
+      },
+      getMainWindow: () => ({ isDestroyed: () => false }),
+      controller: { connect: async () => status },
+      requireAdmin: async () => undefined,
+      onConnected: () => {
+        notified += 1;
+      },
+    });
+
+    const result = await handlers.get(IPC.invoke.wechatConnectionConnect)({ sender: { id: 1 } });
+    assert.deepEqual(result, status, `${name}: the status still crosses unchanged`);
+    assert.equal(notified, expected, `${name}: the owner notification follows the replacement`);
+  }
+});
 
 test("acquires verified keys into the staged connection without exposing key values", async () => {
   const harness = createHarness();

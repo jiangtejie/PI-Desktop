@@ -170,13 +170,17 @@ test("register builds the manager through the install function and wires the lif
   assert.doesNotMatch(registerSource, /reply_suggest.*agentPrompt/s);
 });
 
-test("the connect channel aborts the previous account's suggestion", async () => {
+test("the connect channel notifies its owner only when the connect replaced the account", async () => {
   const ipc = await readMainModule("ipc/wechat-ipc.ts");
   const handler = ipc.indexOf("IPC.invoke.wechatConnectionConnect");
   assert.ok(handler >= 0, "connect channel not found");
   const body = ipc.slice(handler, ipc.indexOf("handleConnection(", handler + 1));
   assert.match(body, /const status = await controller\.connect\(\);/);
-  assert.match(body, /onConnected\?\.\(\);/);
+  // `connect()` resolves with a status for every expected failure, so the
+  // owner is told only after a live replacement without an error code.
+  // The predicate itself is unit-tested in `wechat-connection.test.mjs`,
+  // and the handler is driven behaviorally there through the same harness.
+  assert.match(body, /if \(connectReplacedAccount\(status\)\) onConnected\?\.\(\);/);
   const statusCall = body.indexOf("await controller.connect()");
   const callback = body.indexOf("onConnected?.()");
   assert.ok(callback > statusCall, "the owner is notified after the connect completes");

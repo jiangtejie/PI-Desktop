@@ -99,7 +99,7 @@ test("the suggestion channel requires the main window and the on-shift operator"
     requireSession: async () => {
       throw Object.assign(new Error("operator required"), {
         errorCode: "WECHAT_AUTH_REQUIRED",
-          code: "WECHAT_AUTH_REQUIRED",
+        code: "WECHAT_AUTH_REQUIRED",
       });
     },
   });
@@ -122,6 +122,7 @@ test("suggest forwards the conversation, the supplied title, and the acting oper
   assert.deepEqual(manager.suggestCalls, [
     { sessionId: "s1", operatorId: "op1", sessionTitle: "客户甲" },
   ]);
+  assert.equal(h.calls.requireSession, 1, "the operator check ran before the manager");
 
   // Without a title the manager's own probe is the only source; the renderer
   // must not fabricate one.
@@ -148,6 +149,7 @@ test("a missing manager reports WECHAT_RESTARTING after the operator check", asy
     h.suggest(h.event, { sessionId: "s1" }),
     (error) => error.errorCode === "WECHAT_RESTARTING",
   );
+  assert.equal(h.calls.requireSession, 1, "the operator check ran before the manager");
 });
 
 test("cancel forwards the session id and answers ok", async () => {

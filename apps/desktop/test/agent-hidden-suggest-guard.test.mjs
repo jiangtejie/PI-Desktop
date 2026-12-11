@@ -207,4 +207,28 @@ test("an ordinary session id still passes the hidden-session guard", async () =>
     1,
     "the ordinary prompt still reaches the sidecar",
   );
+
+  // Steering is not narrowed by the guard: an ordinary id still takes its
+  // normal path through the steering context and the sidecar call.
+  const steer = await h.handlers.get(IPC.invoke.agentSteer)({
+    sessionId: "s1",
+    content: "Steer it.",
+    expectedTurnId: "turn-1",
+  });
+  assert.equal(steer.accepted, true);
+  assert.equal(
+    h.sidecarCalls.filter((call) => call.method === "agent.steer").length,
+    1,
+    "the ordinary steer still reaches the sidecar",
+  );
+
+  // Compaction likewise: the guard only refuses known hidden ids. s2 avoids
+  // the active turn the ordinary prompt above started on s1.
+  const compact = await h.handlers.get(IPC.invoke.agentCompact)({ sessionId: "s2" });
+  assert.equal(compact.accepted, true);
+  assert.equal(
+    h.sidecarCalls.filter((call) => call.method === "agent.compact").length,
+    1,
+    "the ordinary compact still reaches the sidecar",
+  );
 });
