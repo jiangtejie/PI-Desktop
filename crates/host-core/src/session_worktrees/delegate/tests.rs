@@ -41,6 +41,7 @@ async fn env() -> Env {
                 thinking_level: None,
                 permission_mode: None,
                 fast_mode: false,
+                session_kind: None,
             },
         )
         .unwrap()

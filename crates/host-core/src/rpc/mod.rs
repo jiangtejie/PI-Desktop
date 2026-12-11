@@ -836,6 +836,22 @@ fn thinking_level_param(params: &Value) -> Result<Option<String>, JsonRpcError> 
     Ok(Some(level.to_string()))
 }
 
+/// Parse the optional session kind at the RPC boundary. Only Electron Main
+/// creates hidden `reply_suggest` sessions; the renderer IPC guard strips the
+/// field before reaching the host, so this is a trusted-input boundary that
+/// still rejects unknown values instead of coercing them to `normal`.
+fn session_kind_param(params: &Value) -> Result<&'static str, JsonRpcError> {
+    let value = match params.get("kind") {
+        None | Some(Value::Null) => None,
+        Some(Value::String(value)) => Some(value.as_str()),
+        Some(_) => {
+            return Err(rpc_err(1002, "kind must be a string", "INVALID_PARAMS"));
+        }
+    };
+    sessions::normalize_session_kind(value)
+        .map_err(|error| rpc_err(1002, error.to_string(), "INVALID_PARAMS"))
+}
+
 /// Parse the optional parent session used for permission inheritance. The
 /// caller supplies an existing session id, never an arbitrary permission mode;
 /// the host resolves the persisted mode while holding its state lock.
@@ -2797,6 +2813,7 @@ async fn handle_request(
         "session.create" => {
             let thinking_level = thinking_level_param(&params)?;
             let fast_mode = fast_mode_param(&params)?.unwrap_or(false);
+            let session_kind = session_kind_param(&params)?;
             let permission_parent = permission_parent_param(&params)?;
             // ADR 0329: an isolated session gets its own git worktree.
             let isolated = params
@@ -2860,6 +2877,7 @@ async fn handle_request(
                     thinking_level,
                     permission_mode,
                     fast_mode,
+                    session_kind: Some(session_kind.to_string()),
                 },
                 params.get("modeSnapshot"),
             )
@@ -7586,6 +7604,55 @@ mod tests {
         .await
         .unwrap_err();
         assert_eq!(malformed.data.unwrap()["errorCode"], "INVALID_PARAMS");
+    }
+
+    /// `kind` is an Electron-Main-only create input: a `reply_suggest` session
+    /// is created through the same RPC, stays out of `session.list`, and still
+    /// resolves by id for the runtime driving the hidden turn.
+    #[tokio::test]
+    async fn session_create_rpc_honors_hidden_session_kind() {
+        let data_dir = tempfile::tempdir().unwrap();
+        let mut app_state = AppState::open(data_dir.path()).unwrap();
+        app_state.handshook = true;
+        let state = Arc::new(Mutex::new(app_state));
+        let (tx, _rx) = mpsc::unbounded_channel();
+        let call = |method: &'static str, params: Value| {
+            handle_request(state.clone(), method, params, tx.clone())
+        };
+
+        let hidden = call(
+            "session.create",
+            json!({ "kind": "reply_suggest", "title": "Reply suggestion" }),
+        )
+        .await
+        .unwrap();
+        let hidden_id = hidden["session"]["id"].as_str().unwrap().to_string();
+        let visible = call("session.create", json!({ "mode": "agent" }))
+            .await
+            .unwrap();
+        let visible_id = visible["session"]["id"].as_str().unwrap().to_string();
+
+        let list = call("session.list", json!({})).await.unwrap();
+        let ids: Vec<&str> = list["sessions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|session| session["id"].as_str().unwrap())
+            .collect();
+        assert!(!ids.contains(&hidden_id.as_str()));
+        assert!(ids.contains(&visible_id.as_str()));
+
+        let fetched = call("session.get", json!({ "id": hidden_id }))
+            .await
+            .unwrap();
+        assert_eq!(fetched["session"]["id"], hidden_id.as_str());
+
+        for kind in [json!("other"), json!(7)] {
+            let error = call("session.create", json!({ "kind": kind }))
+                .await
+                .unwrap_err();
+            assert_eq!(error.data.unwrap()["errorCode"], "INVALID_PARAMS");
+        }
     }
 
     #[tokio::test]

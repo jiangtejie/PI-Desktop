@@ -111,7 +111,8 @@ pub fn search(db: &Database, query: &str, offset: i64, limit: i64) -> Result<Sea
                 s.fast_mode
          FROM sessions s LEFT JOIN projects p ON p.id = s.project_id
          LEFT JOIN matched ON matched.session_id = s.id
-         WHERE s.deleted_at IS NULL AND (matched.count > 0 OR metadata_match)
+         WHERE s.deleted_at IS NULL AND s.session_kind = 'normal'
+           AND (matched.count > 0 OR metadata_match)
          ORDER BY s.updated_at DESC, s.id ASC LIMIT ?4 OFFSET ?3"
     );
     let mut hits = db
@@ -685,6 +686,33 @@ mod tests {
         assert!(context(&db, &session.id, "one", "around", "中文")
             .unwrap()
             .is_none());
+    }
+
+    /// Hidden host-managed sessions are reachable by id but never surface in
+    /// global search, including through their title/project metadata.
+    #[test]
+    fn hidden_sessions_stay_out_of_global_search() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = Database::open(&dir.path().join("test.sqlite")).unwrap();
+        let hidden = sessions::create_session_with_options(
+            &db,
+            sessions::SessionCreateOptions {
+                title: Some("Reply suggestion needle".into()),
+                mode: Some("agent".into()),
+                session_kind: Some("reply_suggest".into()),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        sessions::append_message(&db, &hidden.id, &message("hidden", "needle"), None).unwrap();
+        let visible = sessions::create_session(&db, None, None, None, None, None).unwrap();
+        sessions::append_message(&db, &visible.id, &message("visible", "needle"), None).unwrap();
+
+        let page = search(&db, "needle", 0, SEARCH_PAGE_SIZE).unwrap();
+        assert_eq!(page.hits.len(), 1);
+        assert_eq!(page.hits[0].session.id, visible.id);
+        let metadata = search(&db, "Reply suggestion needle", 0, SEARCH_PAGE_SIZE).unwrap();
+        assert!(metadata.hits.is_empty(), "a hidden title is not searchable");
     }
 
     #[test]

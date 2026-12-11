@@ -62,6 +62,18 @@ pub fn normalize_builtin_mode(mode: Option<&str>) -> String {
     }
 }
 
+/// The persisted session kind (schema v39). `reply_suggest` marks a hidden,
+/// host-managed conversation; everything else is an ordinary `normal` session.
+/// Unknown kinds are rejected rather than silently coerced, so a typo cannot
+/// create a session that no list will ever show again.
+pub(crate) fn normalize_session_kind(value: Option<&str>) -> Result<&'static str> {
+    match value.unwrap_or("normal") {
+        "normal" => Ok("normal"),
+        "reply_suggest" => Ok("reply_suggest"),
+        other => Err(anyhow!("unknown session kind: {other}")),
+    }
+}
+
 /// Any id a session may persist: a builtin or a user-defined mode.
 pub fn is_valid_mode(mode: &str) -> bool {
     crate::mode_runs::is_mode_id(mode)
@@ -1445,7 +1457,9 @@ fn attach_worktrees(db: &Database, summaries: &mut [SessionSummary]) -> Result<(
 // ---- sessions ---------------------------------------------------------------
 
 pub fn list_sessions(db: &Database) -> Result<Vec<SessionSummary>> {
-    let sql = format!("{SUMMARY_SELECT} ORDER BY s.updated_at DESC");
+    // Hidden host-managed sessions never reach a user-facing list; by-id reads
+    // (`session_summary`) stay unfiltered because the runtime drives them.
+    let sql = format!("{SUMMARY_SELECT} AND s.session_kind = 'normal' ORDER BY s.updated_at DESC");
     let mut stmt = db.conn().prepare_cached(&sql)?;
     let rows = stmt.query_map([], summary_from_row)?;
     let mut out = Vec::new();
@@ -1483,6 +1497,9 @@ pub struct SessionCreateOptions {
     pub permission_mode: Option<String>,
     /// The `/fast` switch (ADR 0334); false keeps the default service tier.
     pub fast_mode: bool,
+    /// `reply_suggest` creates a hidden host-managed session (schema v39).
+    /// Absent reads as `normal`; only Electron Main passes the hidden kind.
+    pub session_kind: Option<String>,
 }
 
 pub fn create_session_with_thinking(
@@ -1505,6 +1522,7 @@ pub fn create_session_with_thinking(
             thinking_level,
             permission_mode: None,
             fast_mode: false,
+            session_kind: None,
         },
     )
 }
@@ -1537,6 +1555,7 @@ pub fn create_session_with_mode_snapshot(
         thinking_level,
         permission_mode,
         fast_mode,
+        session_kind,
     } = options;
     let now = now_ms();
     let id = Uuid::new_v4().to_string();
@@ -1547,6 +1566,7 @@ pub fn create_session_with_mode_snapshot(
         TITLE_SOURCE_MANUAL
     };
     let mode = normalize_mode(mode.as_deref());
+    let session_kind = normalize_session_kind(session_kind.as_deref())?;
     let prepared = mode_snapshot
         .filter(|value| !value.is_null())
         .map(|value| crate::mode_runs::prepare_session_mode(db, &id, &mode, Some(value)))
@@ -1577,8 +1597,9 @@ pub fn create_session_with_mode_snapshot(
         .prepare_cached(
             "INSERT INTO sessions (
                 id, title, project_id, provider_id, model_id, mode, thinking_level,
-                permission_mode, title_source, fast_mode, created_at, updated_at, mode_snapshot_hash
-             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?11, ?12)",
+                permission_mode, title_source, fast_mode, created_at, updated_at, mode_snapshot_hash,
+                session_kind
+             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?11, ?12, ?13)",
         )?
         .execute(params![
             id,
@@ -1592,7 +1613,8 @@ pub fn create_session_with_mode_snapshot(
             title_source,
             fast_mode,
             now,
-            prepared.as_ref().and_then(|value| value.snapshot_hash())
+            prepared.as_ref().and_then(|value| value.snapshot_hash()),
+            session_kind
         ])?;
     if let Some(transaction) = transaction {
         transaction.commit()?;
@@ -4362,7 +4384,7 @@ pub fn search_messages(db: &Database, query: &str, limit: i64) -> Result<Vec<Sea
                FROM messages_fts
                JOIN messages m ON m.mid = messages_fts.rowid
                JOIN sessions s ON s.id = m.session_id
-               WHERE messages_fts MATCH ?1
+               WHERE messages_fts MATCH ?1 AND s.session_kind = 'normal'
                ORDER BY m.created_at DESC LIMIT ?2
              )
              SELECT hits.id, hits.session_id, hits.title, hits.role,
@@ -4394,7 +4416,7 @@ pub fn search_messages(db: &Database, query: &str, limit: i64) -> Result<Vec<Sea
                     substr(m.text, 1, 160)
              FROM messages m
              JOIN sessions s ON s.id = m.session_id
-             WHERE m.text LIKE '%' || ?1 || '%' ESCAPE '\\'
+             WHERE m.text LIKE '%' || ?1 || '%' ESCAPE '\\' AND s.session_kind = 'normal'
              ORDER BY m.created_at DESC LIMIT ?2",
         )?;
         let rows = stmt.query_map(params![escaped, limit], |row| {
@@ -5317,6 +5339,103 @@ mod tests {
             },
         )
         .is_err());
+    }
+
+    /// `reply_suggest` is a host-managed kind: the hidden session must stay
+    /// out of every user-facing list and search, while by-id reads still
+    /// resolve it for the runtime that drives the hidden turn.
+    #[test]
+    fn hidden_sessions_are_created_but_not_listed() {
+        let db = test_db();
+        let hidden = create_session_with_options(
+            &db,
+            SessionCreateOptions {
+                title: Some("Reply suggestion".into()),
+                mode: Some("agent".into()),
+                provider_id: None,
+                model_id: None,
+                project_path: None,
+                thinking_level: None,
+                permission_mode: None,
+                fast_mode: false,
+                session_kind: Some("reply_suggest".into()),
+            },
+        )
+        .unwrap();
+        let visible = create_session_with_options(
+            &db,
+            SessionCreateOptions {
+                title: Some("Visible".into()),
+                mode: None,
+                provider_id: None,
+                model_id: None,
+                project_path: None,
+                thinking_level: None,
+                permission_mode: None,
+                fast_mode: false,
+                session_kind: None,
+            },
+        )
+        .unwrap();
+
+        let listed = list_sessions(&db).unwrap();
+        assert!(listed.iter().all(|row| row.id != hidden.id));
+        assert!(listed.iter().any(|row| row.id == visible.id));
+        assert!(
+            session_exists(&db, &hidden.id).unwrap(),
+            "the hidden row is reachable by id"
+        );
+        assert!(session_summary(&db, &hidden.id).unwrap().is_some());
+        assert!(get_session(&db, &hidden.id).unwrap().is_some());
+
+        // Both `search_messages` branches hide it: FTS for the long query and
+        // LIKE for the short one.
+        append_message(
+            &db,
+            &hidden.id,
+            &user_msg("hidden-m1", "hidden needle", "2026-01-01T00:00:00Z"),
+            None,
+        )
+        .unwrap();
+        append_message(
+            &db,
+            &visible.id,
+            &user_msg("visible-m1", "visible needle", "2026-01-01T00:00:01Z"),
+            None,
+        )
+        .unwrap();
+        let hits = search_messages(&db, "needle", 10).unwrap();
+        assert!(hits.iter().all(|hit| hit.session_id != hidden.id));
+        assert!(hits.iter().any(|hit| hit.session_id == visible.id));
+        let short = search_messages(&db, "ne", 10).unwrap();
+        assert!(short.iter().all(|hit| hit.session_id != hidden.id));
+        assert!(short.iter().any(|hit| hit.session_id == visible.id));
+    }
+
+    #[test]
+    fn session_kind_normalization_rejects_unknown_values() {
+        assert_eq!(normalize_session_kind(None).unwrap(), "normal");
+        assert_eq!(normalize_session_kind(Some("normal")).unwrap(), "normal");
+        assert_eq!(
+            normalize_session_kind(Some("reply_suggest")).unwrap(),
+            "reply_suggest"
+        );
+        assert!(normalize_session_kind(Some("hidden")).is_err());
+        assert!(normalize_session_kind(Some("")).is_err());
+
+        let db = test_db();
+        assert!(
+            create_session_with_options(
+                &db,
+                SessionCreateOptions {
+                    session_kind: Some("unlisted".into()),
+                    ..Default::default()
+                },
+            )
+            .is_err(),
+            "an unknown kind is rejected instead of persisted"
+        );
+        assert!(list_sessions(&db).unwrap().is_empty());
     }
 
     #[test]

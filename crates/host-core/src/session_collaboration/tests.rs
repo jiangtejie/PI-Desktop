@@ -785,6 +785,31 @@ fn custom_agent_permission_sessions_are_discovered_then_complete_a_handoff() {
     );
 }
 
+/// A hidden `reply_suggest` session is host-private: it must never be offered
+/// as a collaboration peer even though its mode would otherwise qualify.
+#[test]
+fn hidden_sessions_are_not_discoverable_collaboration_peers() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = Database::open(&dir.path().join("pi.sqlite")).unwrap();
+    let visible = session(&db, "Visible");
+    let hidden = sessions::create_session_with_options(
+        &db,
+        sessions::SessionCreateOptions {
+            title: Some("Reply suggestion".into()),
+            mode: Some("agent".into()),
+            permission_mode: Some("ask".into()),
+            session_kind: Some("reply_suggest".into()),
+            ..Default::default()
+        },
+    )
+    .unwrap()
+    .id;
+
+    let ids = listed_ids(&db);
+    assert!(ids.contains(&visible));
+    assert!(!ids.contains(&hidden));
+}
+
 #[test]
 fn collaboration_list_applies_its_bound_after_the_host_policy() {
     let dir = tempfile::tempdir().unwrap();

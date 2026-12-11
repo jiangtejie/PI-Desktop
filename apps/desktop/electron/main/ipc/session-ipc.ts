@@ -94,6 +94,39 @@ function modelConfigSelectionKey(value: unknown): string | null {
   return modelConfigImportKey(source, externalId);
 }
 
+/**
+ * Read a renderer `session.create` payload. The session kind is reserved for
+ * Electron Main: hidden `reply_suggest` sessions are created by Main alone, so
+ * a renderer payload that even carries `kind` (or its camelCase twin) is
+ * rejected before it can reach the host.
+ */
+export function readCreateSessionInput(input: unknown): {
+  input: Record<string, unknown>;
+  mode: string;
+} {
+  if (!input || typeof input !== "object" || Array.isArray(input)) {
+    throw Object.assign(new Error("Invalid session creation mode"), {
+      errorCode: ErrorCodes.INVALID_ARGUMENT,
+    });
+  }
+  const record = input as Record<string, unknown>;
+  if (
+    Object.prototype.hasOwnProperty.call(record, "kind") ||
+    Object.prototype.hasOwnProperty.call(record, "sessionKind")
+  ) {
+    throw Object.assign(new Error("Session kind is reserved for host-managed sessions"), {
+      errorCode: ErrorCodes.INVALID_ARGUMENT,
+    });
+  }
+  const mode = record.mode;
+  if (mode !== undefined && (typeof mode !== "string" || !isModeId(mode))) {
+    throw Object.assign(new Error("Invalid session creation mode"), {
+      errorCode: ErrorCodes.INVALID_ARGUMENT,
+    });
+  }
+  return { input: record, mode: mode ?? "agent" };
+}
+
 export type SessionIpcDependencies = {
   registrar: IpcRegistrar;
   getHost: () => HostProcess | null;
@@ -256,17 +289,13 @@ export function registerSessionIpc({
   });
   handle(IPC.invoke.sessionCreate, async (input = {}) => {
     if (!host) throw new Error("host unavailable");
-    if (!input || typeof input !== "object" || Array.isArray(input) ||
-      (input.mode !== undefined && (typeof input.mode !== "string" || !isModeId(input.mode)))) {
-      throw Object.assign(new Error("Invalid session creation mode"), { errorCode: ErrorCodes.INVALID_ARGUMENT });
-    }
+    const { input: request, mode } = readCreateSessionInput(input);
     const currentHost = host;
-    const mode = input.mode ?? "agent";
     const modeSnapshot = await modeCatalog.snapshotFor(mode);
     const { providers, defaults } = await sessionCapabilityContext();
     const res = await currentHost.call<{ session?: (RuntimeSession & { id?: string }) | null }>(
       "session.create",
-      { ...input, mode, modeSnapshot },
+      { ...request, mode, modeSnapshot },
     );
     logger.app("session", "info", "session created", { sessionId: res.session?.id });
     if (!res.session) return res;

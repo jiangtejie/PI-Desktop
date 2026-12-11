@@ -317,14 +317,16 @@ macro_rules! list_select {
 
 const LIST_FIRST_PAGE_SQL: &str = concat!(
     list_select!(),
-    " WHERE s.deleted_at IS NULL ORDER BY s.updated_at DESC,s.id DESC LIMIT ?1",
+    " WHERE s.deleted_at IS NULL AND s.session_kind = 'normal'",
+    " ORDER BY s.updated_at DESC,s.id DESC LIMIT ?1",
 );
 
 /// After the first page, compare the full `(updated_at, id)` key so SQLite can
 /// SEARCH `idx_sessions_updated_id` instead of re-scanning the newer prefix.
 const LIST_SEEK_PAGE_SQL: &str = concat!(
     list_select!(),
-    " WHERE s.deleted_at IS NULL AND (s.updated_at, s.id) < (?1, ?2)",
+    " WHERE s.deleted_at IS NULL AND s.session_kind = 'normal'",
+    " AND (s.updated_at, s.id) < (?1, ?2)",
     " ORDER BY s.updated_at DESC,s.id DESC LIMIT ?3",
 );
 
