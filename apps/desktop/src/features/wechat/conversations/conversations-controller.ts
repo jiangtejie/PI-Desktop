@@ -169,9 +169,23 @@ export type ConversationsController = {
   /**
    * Background poll: silently re-reads the current list and the open thread's
    * current window without touching loading flags, failures, or the reading
-   * position. Skips focused threads and yields while a user read is in flight.
+   * position. Skips focused threads and yields while a user read or a send is
+   * in flight.
    */
   refreshQuiet(): Promise<void>;
+  /**
+   * Marks a guarded send as in flight for one conversation. While any send is
+   * in flight the quiet poll stays out of the way, and a poll that started
+   * before the send cannot publish its stale answer afterwards.
+   */
+  setSendInFlight(sessionId: string, inFlight: boolean): void;
+  /**
+   * Reconciles the list (same query) and, when the sent conversation is still
+   * open and not focused, its thread tail. Never moves the selection, resets
+   * the window, or paints loading/failure states; the send status owns the
+   * outcome, the next poll owns recovery.
+   */
+  refreshAfterSend(sessionId: string): Promise<void>;
   dispose(): void;
 };
 
@@ -204,6 +218,10 @@ export function createConversationsController(api: WechatDataApi): Conversations
   // A poll never overlaps itself: it publishes no loading flag, so a slow tick
   // would otherwise start a second read of the same list.
   let polling = false;
+  /** Opens currently guarded by an in-flight send (manual or later auto). */
+  const sendInFlight = new Set<string>();
+  /** Advanced when a send starts, so a poll that crossed it cannot publish. */
+  let sendEpoch = 0;
   const listeners = new Set<() => void>();
   const publish = (patch: Partial<ConversationsState>) => {
     if (disposed) return;
@@ -504,6 +522,9 @@ export function createConversationsController(api: WechatDataApi): Conversations
   };
   const refreshQuiet = async () => {
     if (disposed || polling) return;
+    // A send owns the conversation's store row until verification settles; a
+    // poll would only race the tail it is about to read.
+    if (sendInFlight.size > 0) return;
     // A user-initiated read owns every pane it touches; a poll waits for it.
     // Failures are recovered by the manual Retry, so a poll of a broken list
     // would only repeat the same failed read.
@@ -517,6 +538,7 @@ export function createConversationsController(api: WechatDataApi): Conversations
       return;
     }
     polling = true;
+    const sendToken = sendEpoch;
     const token = ++generation;
     const listToken = ++listGeneration;
     try {
@@ -532,6 +554,7 @@ export function createConversationsController(api: WechatDataApi): Conversations
         return;
       }
       if (disposed || token !== generation || listToken !== listGeneration) return;
+      if (sendToken !== sendEpoch) return;
       const active =
         state.activeSessionId === null
           ? null
@@ -555,9 +578,11 @@ export function createConversationsController(api: WechatDataApi): Conversations
       // A focused window is a bounded read around a chosen moment; a poll must
       // not silently move it. A failed thread waits for its own Retry.
       if (state.messageFocusAt !== null || state.messagesErrorCode !== null) return;
+      if (sendToken !== sendEpoch) return;
       try {
         const page = await api.messages({ sessionId: activeId, limit: state.messageLimit });
         if (disposed || token !== generation || state.activeSessionId !== activeId) return;
+        if (sendToken !== sendEpoch) return;
         publish({
           messages: page.messages,
           coverage: page.coverage ?? state.coverage,
@@ -567,6 +592,63 @@ export function createConversationsController(api: WechatDataApi): Conversations
       }
     } finally {
       polling = false;
+    }
+  };
+  const setSendInFlight = (sessionId: string, inFlight: boolean) => {
+    if (disposed) return;
+    if (inFlight) {
+      sendInFlight.add(sessionId);
+      // Fence any poll that started before this send; its page and tail belong
+      // to the pre-send store and would repaint over the verification window.
+      sendEpoch += 1;
+      return;
+    }
+    sendInFlight.delete(sessionId);
+  };
+  const refreshAfterSend = async (sessionId: string) => {
+    if (disposed) return;
+    // A user read owns the panes; it will answer with the post-send store by
+    // itself, and the next poll reconciles anything it missed.
+    if (state.sessionsLoading || state.messagesLoading || state.loadingOlder) return;
+    // Do not take a new generation: this read must lose to any user action
+    // that starts while it is pending instead of cancelling that action.
+    const token = generation;
+    const listToken = listGeneration;
+    let listPage: WechatSessionPage;
+    try {
+      listPage = await api.sessions({
+        ...(state.query.trim().length > 0 ? { query: state.query } : {}),
+        limit: SESSION_PAGE_LIMIT,
+        includeLastDirection: true,
+      });
+    } catch {
+      // The send verdict is already on screen; the next poll owns recovery.
+      return;
+    }
+    if (disposed || token !== generation || listToken !== listGeneration) return;
+    // Keep a selection the filtered page no longer contains: the user is still
+    // reading that conversation, and its summary already carries the title.
+    const active =
+      state.activeSessionId === null
+        ? null
+        : listPage.sessions.find((session) => session.id === state.activeSessionId) ??
+          state.activeSession;
+    publish({
+      sessions: listPage.sessions,
+      coverage: listPage.coverage ?? state.coverage,
+      activeSession: active,
+    });
+    if (state.activeSessionId !== sessionId) return;
+    if (state.messageFocusAt !== null || state.messagesErrorCode !== null) return;
+    try {
+      const page = await api.messages({ sessionId, limit: state.messageLimit });
+      if (disposed || token !== generation || state.activeSessionId !== sessionId) return;
+      publish({
+        messages: page.messages,
+        coverage: page.coverage ?? state.coverage,
+      });
+    } catch {
+      // Same as above: the readable thread stays, the poll retries quietly.
     }
   };
 
@@ -584,8 +666,11 @@ export function createConversationsController(api: WechatDataApi): Conversations
     clearMessageFocus,
     refresh: load,
     refreshQuiet,
+    setSendInFlight,
+    refreshAfterSend,
     dispose() {
       disposed = true;
+      sendInFlight.clear();
       listeners.clear();
       generation += 1;
     },

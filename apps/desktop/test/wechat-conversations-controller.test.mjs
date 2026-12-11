@@ -2182,3 +2182,189 @@ test("a quiet refresh opens the first conversation once one exists", async () =>
   assert.equal(state.sessionsErrorCode, null);
   assert.equal(state.messagesErrorCode, null);
 });
+
+test("a quiet refresh yields while a send is in flight", async () => {
+  let sessionReads = 0;
+  const api = {
+    ensureConnected: async () => CONNECTED,
+    sessions: async () => {
+      sessionReads += 1;
+      return { sessions: [SESSION_A], coverage: COVERAGE, nextCursor: null };
+    },
+    messages: async () => ({ messages: [MESSAGE_A], nextCursor: null }),
+  };
+  const controller = createConversationsController(api);
+  await controller.load();
+  const readsAfterLoad = sessionReads;
+
+  controller.setSendInFlight("a", true);
+  await controller.refreshQuiet();
+  assert.equal(sessionReads, readsAfterLoad, "the poll waits for the send to settle");
+
+  controller.setSendInFlight("a", false);
+  await controller.refreshQuiet();
+  assert.equal(sessionReads, readsAfterLoad + 1, "the poll resumes after the send");
+});
+
+test("a quiet refresh that started before a send drops its late answer", async () => {
+  const pollGate = deferred();
+  let sessionReads = 0;
+  const api = {
+    ensureConnected: async () => CONNECTED,
+    sessions: async () => {
+      sessionReads += 1;
+      if (sessionReads === 1) {
+        return { sessions: [SESSION_A], coverage: COVERAGE, nextCursor: null };
+      }
+      return pollGate.promise;
+    },
+    messages: async () => ({ messages: [MESSAGE_A], nextCursor: null }),
+  };
+  const controller = createConversationsController(api);
+  await controller.load();
+
+  const polling = controller.refreshQuiet();
+  controller.setSendInFlight("a", true);
+  pollGate.resolve({ sessions: [SESSION_A, SESSION_B], coverage: COVERAGE, nextCursor: null });
+  await polling;
+
+  assert.deepEqual(
+    controller.getState().sessions,
+    [SESSION_A],
+    "a poll that crossed a send start never publishes its page",
+  );
+  controller.setSendInFlight("a", false);
+});
+
+test("a send refresh keeps the query, the grown window, and the open session", async () => {
+  const sessionReads = [];
+  const messageReads = [];
+  let sessionsData = [SESSION_A];
+  let messagesData = [MESSAGE_A];
+  const api = {
+    ensureConnected: async () => CONNECTED,
+    sessions: async (query) => {
+      sessionReads.push(query);
+      return { sessions: sessionsData, coverage: COVERAGE, nextCursor: null };
+    },
+    messages: async (query) => {
+      messageReads.push(query);
+      return { messages: messagesData, nextCursor: null };
+    },
+    searchMessages: async () => ({ messages: [], nextCursor: null }),
+  };
+  const controller = createConversationsController(api);
+  await controller.load();
+  await controller.search("alpha");
+  await controller.loadOlder();
+  assert.equal(controller.getState().messageLimit, 200);
+
+  const updated = { ...SESSION_A, unread: 4, lastMessageAt: 9 };
+  const newer = { ...MESSAGE_A, id: "a:2", text: "newest", createdAt: 9 };
+  sessionsData = [updated, SESSION_B];
+  messagesData = [MESSAGE_A, newer];
+
+  await controller.refreshAfterSend("a");
+
+  const state = controller.getState();
+  assert.deepEqual(state.sessions, [updated, SESSION_B]);
+  assert.deepEqual(state.activeSession, updated);
+  assert.deepEqual(state.messages, [MESSAGE_A, newer]);
+  assert.equal(state.query, "alpha", "the send refresh keeps the typed query");
+  assert.equal(state.messageLimit, 200, "the send refresh keeps the grown window");
+  assert.equal(state.activeSessionId, "a");
+  assert.deepEqual(sessionReads.at(-1), {
+    query: "alpha",
+    limit: 100,
+    includeLastDirection: true,
+  });
+  assert.deepEqual(messageReads.at(-1), { sessionId: "a", limit: 200 });
+  assert.equal(state.sessionsLoading, false);
+  assert.equal(state.messagesLoading, false);
+  assert.equal(state.sessionsErrorCode, null);
+  assert.equal(state.messagesErrorCode, null);
+});
+
+test("a send refresh keeps the open summary when the filtered list drops its row", async () => {
+  let sessionsData = [SESSION_A, SESSION_B];
+  const api = {
+    ensureConnected: async () => CONNECTED,
+    sessions: async () => ({ sessions: sessionsData, coverage: COVERAGE, nextCursor: null }),
+    messages: async (query) => ({
+      messages: query.sessionId === "a" ? [MESSAGE_A] : [MESSAGE_B],
+      nextCursor: null,
+    }),
+    searchMessages: async () => ({ messages: [], nextCursor: null }),
+  };
+  const controller = createConversationsController(api);
+  await controller.load();
+  sessionsData = [SESSION_B];
+  await controller.search("beta");
+  assert.equal(controller.getState().activeSessionId, "a");
+
+  await controller.refreshAfterSend("a");
+
+  const state = controller.getState();
+  assert.deepEqual(state.sessions, [SESSION_B], "the filtered page is re-read");
+  assert.equal(state.activeSessionId, "a", "the sent conversation keeps the pane");
+  assert.deepEqual(state.activeSession, SESSION_A, "its summary survives the filtered page");
+});
+
+test("a send refresh never replaces a focused thread window", async () => {
+  let messageCalls = 0;
+  let sessionsData = [SESSION_A];
+  const api = {
+    ensureConnected: async () => CONNECTED,
+    sessions: async () => ({ sessions: sessionsData, coverage: COVERAGE, nextCursor: null }),
+    messages: async (query) => {
+      messageCalls += 1;
+      if (typeof query.focusAt === "number") {
+        return { messages: [MESSAGE_A], focusMessageId: "a:1", nextCursor: null };
+      }
+      return { messages: [MESSAGE_A], nextCursor: null };
+    },
+  };
+  const controller = createConversationsController(api);
+  await controller.load();
+  await controller.selectMessageHit({
+    sessionId: "a",
+    sessionTitle: "Alpha",
+    sender: "A",
+    snippet: "hello",
+    createdAt: 1,
+  });
+  const callsAtFocus = messageCalls;
+  sessionsData = [{ ...SESSION_A, unread: 5 }];
+
+  await controller.refreshAfterSend("a");
+
+  const state = controller.getState();
+  assert.equal(messageCalls, callsAtFocus, "the focused window is left alone");
+  assert.deepEqual(state.messages, [MESSAGE_A]);
+  assert.equal(state.messageFocusAt, 1);
+  assert.equal(state.focusMessageId, "a:1");
+  assert.deepEqual(state.sessions, sessionsData, "the list still refreshes");
+});
+
+test("a send refresh for an inactive conversation leaves the open thread alone", async () => {
+  let messageCalls = 0;
+  let sessionsData = [SESSION_A, SESSION_B];
+  const api = {
+    ensureConnected: async () => CONNECTED,
+    sessions: async () => ({ sessions: sessionsData, coverage: COVERAGE, nextCursor: null }),
+    messages: async () => {
+      messageCalls += 1;
+      return { messages: [MESSAGE_A], nextCursor: null };
+    },
+  };
+  const controller = createConversationsController(api);
+  await controller.load();
+  const callsAfterLoad = messageCalls;
+  sessionsData = [{ ...SESSION_A, unread: 2 }, SESSION_B];
+
+  await controller.refreshAfterSend("b");
+
+  assert.equal(messageCalls, callsAfterLoad, "only the list refreshes for another conversation");
+  assert.deepEqual(controller.getState().sessions, sessionsData);
+  assert.equal(controller.getState().activeSessionId, "a");
+});

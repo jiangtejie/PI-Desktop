@@ -34,6 +34,8 @@ export function useWechatConversations(api: WechatDataApi = wechatDataApi): {
   search: (query: string) => Promise<void>;
   refresh: () => Promise<void>;
   loadOlder: () => Promise<void>;
+  setSendInFlight: (sessionId: string, inFlight: boolean) => void;
+  refreshAfterSend: (sessionId: string) => Promise<void>;
 } {
   const controller = useMemo(() => createConversationsController(api), [api]);
   const state = useSyncExternalStore(
@@ -65,5 +67,7 @@ export function useWechatConversations(api: WechatDataApi = wechatDataApi): {
     search: controller.search,
     refresh: controller.refresh,
     loadOlder: controller.loadOlder,
+    setSendInFlight: controller.setSendInFlight,
+    refreshAfterSend: controller.refreshAfterSend,
   };
 }
