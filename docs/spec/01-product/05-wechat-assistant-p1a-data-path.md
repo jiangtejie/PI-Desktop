@@ -328,6 +328,13 @@ renderer channels, the engine-only host methods, and the
 | `wechat_search_messages` | `query` 1–200 chars; `limit` 1–20, default 10 | newest-first FTS hits + coverage + `truncated` | low | Plan/Goal readable |
 | `wechat_get_media` | `mediaId` | metadata + optional image thumbnail | medium | Plan/Goal denied |
 
+`wechat_get_messages` keeps bounded flat semantics for non-rich consumers:
+quotes prefix `[quote sender: text]`, merged forwards expose only a first-level
+`[forward N: title]` preview, app cards use `[transfer]`, `[red_packet]`,
+`[mini_program]`, `[live]`, or `[video_channel]`, and stickers use
+`[sticker]`. System events are omitted from issue extraction. Raw appmsg XML,
+remote URLs, and nested forward records never reach the tool.
+
 P1-A shipped the first three tools; `wechat_list_contacts` and
 `wechat_search_messages` joined on 2026-12-06 through the same
 host-owned provider path (see §13).

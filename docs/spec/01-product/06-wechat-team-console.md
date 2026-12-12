@@ -50,7 +50,10 @@ identity, audit, and inbox clarity.
 | Send guard limits and breaker reset | yes **[Shipped]** | no |
 | Operator directory and roles | yes | no |
 | Full audit view | yes, cross-operator reads need the unlocked admin window | own rows only |
-| Export | yes **[Planned D; placeholder today]** | no |
+| Conversation export (Markdown/JSON/CSV) | yes — requires the unlocked admin window **[Shipped P2-1a]** | no |
+| Conversation HTML archive (local media, ZIP) | yes — requires the unlocked admin window **[Shipped P3-1a]** | no |
+| Audit export (Data page, current scope) | yes — requires the unlocked admin window **[Shipped P2-1b]** | no |
+| Issue-ledger export (Data page) | yes — requires the unlocked admin window **[Shipped P2-1c]** | no |
 | WeChat connection, keys, data folder | yes **[Shipped gate — the WeChat settings page and its IPC channels require the unlocked admin window]** | no |
 | Takeover, manual send, resolve issues | yes **[Planned B]** | yes **[Planned B]** |
 | View conversation identity/audit surfaces | yes | yes |
@@ -147,9 +150,24 @@ at the latest official moment and carrying their aggregate unread count;
 opening it switches the column to the official-account sublist with a back
 action. Official-account threads are read-only and do not render the reply
 composer. A query or the Waiting filter keeps the normal rows so accounts stay
-searchable and the waiting queue stays customer-only. Outbound sending lives
-behind the guards in §5; the send row can also request an operator-reviewed
-draft (§5.4).
+searchable and the waiting queue stays customer-only. WeChat messages keep
+their rich semantics: quotes, first-level merged-forward previews, system
+events, transfer/red-packet/mini-program/live cards, and sticker labels render
+as local structured content. System events never enter the waiting queue or
+issue extraction; the AI tools receive the same bounded flat semantics. An
+analysis failure recorded on the watch row stays visible in the open
+conversation, including while issues are listed. Extraction replies may be
+wrapped in a markdown fence or prose; the wrapper is stripped before the strict
+issue/evidence validation, and every anchor/evidence id is still checked
+against the analyzed batch.
+Settings → WeChat also offers a read-only self-check of the connection, key
+coverage, image keys, key storage, the message search index, local media
+folders, and decoder availability; it never reads message content, key
+material, the data-root path, or remote media. The data-service checks are
+admin-gated booleans: Main strips the selected root and reports "not verified"
+when the service cannot answer. Outbound sending lives behind
+the guards in §5; the send row can also request an operator-reviewed draft
+(§5.4).
 
 ### 4.4 Background refresh [Shipped]
 
@@ -327,9 +345,14 @@ session operator.
   the three product destinations and the gear. There is no Monitor
   destination: the read-only issue ledger lives in the conversation side
   panel, and a dedicated Monitor surface remains deferred.
-- Conversations: All/Waiting filter with a waiting count; thread unchanged.
+- Conversations: All/Waiting filter with a waiting count; the thread head
+  offers the Markdown/JSON/CSV audit export and the media-inclusive HTML
+  archive to an on-shift administrator, with Main enforcing the unlocked
+  admin window.
 - Customers: directory unchanged (auto policy is **[Planned]**).
-- Data: operator audit list; export remains a not-ready placeholder.
+- Data: operator audit list; an administrator exports the current operator
+  filter (newest 500 rows) or the whole issue ledger with evidence as
+  Markdown/JSON/CSV.
 - Settings: Team & permissions tab (operators, roles, read-only 10/5 lock
   values, recovery note); the WeChat settings page (connection, keys, data
   folder, issue-model setup) renders only behind the unlocked admin window,
@@ -352,18 +375,101 @@ settings, Data audit page; deterministic waiting fields and filter.
 
 The WeChat settings page and its connection/key/data-folder IPC channels
 require the unlocked admin window; an on-shift operator sees the forbidden
-notice, a locked administrator sees the shared unlock card. Export remains a
-placeholder and is gated with the rest when it ships.
+notice, a locked administrator sees the shared unlock card. The conversation
+and audit-trail exports join this gate.
 
-### Phase B — send link [Implemented; client input block; export remaining]
+### Phase B — send link [Implemented; client input block]
 
 1. Guarded send + watermark verification + audit, behind a default-off flag;
    no retry beyond pre-paste failures.
 2. Quota, burst, duplicate limits, persistent breaker, global pause.
-3. Data audit detail and export of audit rows.
+3. Data audit detail and export of audit rows **[Shipped P2-1b]**.
 4. Real-account send is blocked by the WeChat 4.x input behaviour recorded in
    §5; the guarded path is not a supported operator flow on this client until
    an accepted input channel exists.
+
+### P2-1a — conversation audit export [Shipped]
+
+An unlocked administrator exports one conversation's latest bounded local
+window (≤500 messages) from the thread head as Markdown, JSON, or CSV:
+
+- Main owns the admin gate, the bounded data read, the native save dialog,
+  the UTF-8 write, and the export audit row; the renderer supplies the
+  conversation id, display title, kind, and format only. It never supplies a
+  path, operator id, or content.
+- The document keeps the parsed quote / merged-forward / app-card / system /
+  sticker semantics, turns media rows into labels, and carries no raw appmsg
+  XML, remote URL, media bytes, internal media handle, or key material.
+- A successful write appends one `wechat_audit` row (`kind=export`,
+  `reason=conversation`, operator, conversation id, format, message count);
+  message content never enters the ledger. A canceled dialog, an empty
+  conversation, or a failed write writes nothing; a failed audit reports the
+  saved file without inviting a duplicate.
+- The thread head offers the menu to an on-shift administrator; Main requires
+  the unlocked-admin window on every call and answers `WECHAT_AUTH_REQUIRED`
+  (with an unlock hint) when it has lapsed. The text exports stay text-only;
+  the P3-1a HTML archive carries local media. The Excel text format, batch
+  export, date-range/per-type media controls, and encryption remain deferred.
+
+### P2-1b — audit-trail export [Shipped]
+
+An unlocked administrator exports the Data page's current operator filter —
+all operators or one operator — as Markdown, JSON, or CSV:
+
+- The document covers the newest ≤500 ledger rows with time, kind, resolved
+  operator name (raw id fallback, `System` for no operator), status, reason,
+  and conversation id. The host list never returns the audit payload, so the
+  export cannot carry it.
+- Main owns the admin gate, the bounded host read, the save dialog, the UTF-8
+  write, and one `wechat_audit` row (`kind=export`, `reason=audit`,
+  `target=audit`, format, row count, scope operator). A cancel, an empty
+  ledger, or a failed write writes nothing; a failed audit reports the saved
+  file without inviting a duplicate.
+- The Data page offers the format controls to administrators and a forbidden
+  hint to operators. The export inherits the page's filter, so it adds no
+  second selection step, and the conversation export stays in the thread head.
+
+### P2-1c — issue-ledger export [Shipped]
+
+An unlocked administrator exports the whole read-only issue ledger (all
+conversations) as Markdown, JSON, or CSV from the Data page:
+
+- The document covers the newest ≤500 issues with status, type, severity,
+  summary, customers, follow-up/doubt flags, anchors, and the stored bounded
+  evidence snippets. It carries no raw message table, tool payload, key
+  material, or path.
+- Main owns the admin gate, the evidence-including host read, the save dialog,
+  the UTF-8 write, and one `wechat_audit` row (`kind=export`, `reason=issues`,
+  target, format, count). A cancel, an empty ledger, or a failed write writes
+  nothing; a failed audit reports the saved file without inviting a duplicate.
+- The Data page export card offers audit-trail and issue-ledger actions under
+  the shared format selector; both require the unlocked administrator window,
+  and operators see the forbidden hint.
+
+### P3-1a — conversation HTML archive [Shipped]
+
+An unlocked administrator exports one conversation from the thread head as a
+single ZIP:
+
+- `index.html` is a self-contained offline viewer (inline CSS/JS, sender/text
+  search) and `manifest.json` records resource statuses. The archive covers
+  the latest ≤500 messages and collects locally cached images, voices, videos,
+  and sender avatars best-effort; a missing, keyless, or over-budget item is
+  marked with a stable reason and rendered as a placeholder. Files keep their
+  metadata only.
+- Media is bounded to 200 MB per archive; a video larger than the remaining
+  budget is skipped without being read. A text-only quick preset skips every
+  media/avatar read and records the deliberate exclusions in the manifest.
+  The HTML carries local relative media only — no remote fetch, raw appmsg
+  XML, key material, or filesystem path. The manifest lists ids/statuses but
+  never message bodies.
+- Main owns the admin gate, the bounded data read, media/avatar collection,
+  the native save dialog, the ZIP write, and one `wechat_audit` row
+  (`kind=export`, `reason=archive`, message/asset/skipped counts). A cancel,
+  an empty conversation, or a failed write writes nothing; a failed audit
+  reports the saved file without inviting a duplicate.
+- Date ranges, per-type media toggles, file bytes, encryption, and batch
+  archives remain deferred.
 
 ### Phase B4 — smart reply suggestions [Shipped]
 
@@ -381,8 +487,8 @@ real-account acceptance has not run yet; see §10.
 
 ### Phase D — extensions [Planned]
 
-Templates/knowledge, customer profile with read-only Moments, session export
-formats, daily summary.
+Templates/knowledge, customer profile with read-only Moments, additional text
+export formats (Excel), richer archive options, daily summary.
 
 ## 9. Metrics and guardrails
 
@@ -423,8 +529,24 @@ These are accepted deferrals and must not be read as implemented:
   restore hidden content as a visible `normal` "Recovered session": the boot
   orphan restore and the append-time row recreation both insert the default
   `normal` kind. Tombstone / atomic-delete hardening is deferred.
-- Export is still a placeholder; it must join the admin-gated settings
-  surfaces when it ships.
+- Conversation export is covered synthetically (formatter, service gate,
+  audit payload, IPC fields, thread SSR, nine locales); real-account Windows
+  E2E for the native save dialog and the written file has not run.
+- Audit-trail export is covered synthetically (formatter, service gate, scope
+  filter, audit payload, IPC fields, Data page SSR, nine locales); the same
+  real-account Windows E2E has not run. HTML/Excel, encryption, and filters
+  beyond the page scope are deferred.
+- Issue-ledger export is covered synthetically (formatter, service gate,
+  evidence projection, audit payload, IPC fields, Data page SSR, nine
+  locales); real-account Windows E2E has not run.
+- The conversation HTML archive is covered synthetically (HTML escaping,
+  media/avatar collection, budget skips, text-only exclusions, manifest, ZIP
+  entries, audit, IPC, nine locales); real-account Windows E2E for the ZIP
+  write has not run. It includes cached images/voices/videos and a text-only
+  quick preset, but not file bytes, per-type toggles, date ranges, or
+  encryption yet.
+- The Markdown/JSON/CSV conversation export carries text and rich semantics
+  only; the Excel text format and batch export are deferred.
 
 ## 11. Related documents
 
