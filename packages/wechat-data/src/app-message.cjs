@@ -50,8 +50,15 @@ function appmsgType(appmsg) {
 
 function appmsgFragment(rawContent) {
   const raw = typeof rawContent === "string" ? rawContent : "";
-  if (!/<appmsg/i.test(raw)) return null;
-  return /<appmsg[\s\S]*?<\/appmsg>/i.exec(raw)?.[0] ?? raw;
+  // A quote embeds another appmsg inside its refermsg CDATA. The outer
+  // fragment therefore ends at the LAST closing tag, not the first one, or
+  // the quote parser would lose the refermsg entirely.
+  const lower = raw.toLowerCase();
+  const start = lower.indexOf("<appmsg");
+  if (start < 0) return null;
+  const end = lower.lastIndexOf("</appmsg>");
+  if (end < start) return null;
+  return raw.slice(start, end + "</appmsg>".length);
 }
 
 /**
@@ -118,10 +125,181 @@ function parseVideoDurationSec(rawContent) {
     : undefined;
 }
 
+/** Plain text from a bounded XML fragment: tags, CDATA and entities removed. */
+function stripXmlToText(value) {
+  return decodeXmlEntities(
+    String(value ?? "")
+      .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1")
+      .replace(/<br\s*\/?>/gi, "\n")
+      .replace(/<\/(?:p|div|li|h\d)>/gi, "\n")
+      .replace(/<[^>]+>/g, ""),
+  )
+    .replace(/[ \t]+\n/g, "\n")
+    .trim();
+}
+
+const QUOTE_SENDER_MAX = 100;
+const QUOTE_TEXT_MAX = 400;
+const FORWARD_TITLE_MAX = 200;
+const FORWARD_PREVIEW_ITEMS = 3;
+const FORWARD_PREVIEW_MAX = 100;
+const FORWARD_COUNT_MAX = 10_000;
+const APP_TITLE_MAX = 200;
+const APP_DESCRIPTION_MAX = 1000;
+const SYSTEM_TEXT_MAX = 1000;
+const DISPLAY_TEXT_MAX = 2000;
+
+/**
+ * A reply's quoted message. The outer appmsg title is the reply text; the
+ * `refermsg` fragment carries only the quoted side. Returns null when the
+ * message is not a quote or the quoted side has no usable sender/text.
+ */
+function parseQuote(rawContent) {
+  const appmsg = appmsgFragment(rawContent);
+  if (!appmsg) return null;
+  const refer = /<refermsg>([\s\S]*?)<\/refermsg>/i.exec(appmsg)?.[1];
+  if (!refer) return null;
+  const sender =
+    readAppXmlValue(refer, "displayname") || readAppXmlValue(refer, "fromusr");
+  const text = stripXmlToText(readAppXmlValue(refer, "content"));
+  if (!sender || !text) return null;
+  const reply = stripXmlToText(
+    readAppXmlValue(appmsg, "title") || readAppXmlValue(appmsg, "des"),
+  );
+  return {
+    quote: {
+      sender: truncate(sender, QUOTE_SENDER_MAX),
+      text: truncate(text, QUOTE_TEXT_MAX),
+    },
+    text: truncate(reply, DISPLAY_TEXT_MAX),
+  };
+}
+
+/**
+ * One merged-forward card, first level only. Nested recorditems are counted
+ * at this level but never parsed; preview entries are bounded and ordered as
+ * the sender's record lists them.
+ */
+function parseForward(rawContent) {
+  const appmsg = appmsgFragment(rawContent);
+  if (!appmsg || !/<recorditem/i.test(appmsg)) return null;
+  const record = /<recorditem[\s\S]*?<\/recorditem>/i.exec(appmsg)?.[0] ?? appmsg;
+  const title = stripXmlToText(
+    readAppXmlValue(appmsg, "title") || readAppXmlValue(record, "title"),
+  );
+  const declared = /<datalist[^>]*\bcount\s*=\s*["'](\d{1,6})["']/i.exec(record)?.[1];
+  const descriptions = [...record.matchAll(/<datadesc>([\s\S]*?)<\/datadesc>/gi)]
+    .map((match) => stripXmlToText(match[1]))
+    .filter(Boolean);
+  const count = Math.min(
+    FORWARD_COUNT_MAX,
+    Math.max(
+      declared ? Number(declared) : 0,
+      descriptions.length,
+      /<dataitem\b/gi.test(record) ? (record.match(/<dataitem\b/gi) ?? []).length : 0,
+    ),
+  );
+  if (!Number.isFinite(count) || count <= 0) return null;
+  return {
+    forward: {
+      ...(title ? { title: truncate(title, FORWARD_TITLE_MAX) } : {}),
+      count,
+      preview: descriptions
+        .slice(0, FORWARD_PREVIEW_ITEMS)
+        .map((text) => truncate(text, FORWARD_PREVIEW_MAX)),
+    },
+    text: truncate(title, DISPLAY_TEXT_MAX),
+  };
+}
+
+const APP_TYPE_LABELS = {
+  2000: "transfer",
+  2001: "red_packet",
+  2003: "red_packet",
+  33: "mini_program",
+  36: "mini_program",
+  63: "live",
+  48: "video_channel",
+};
+
+/**
+ * A transfer / red-packet / mini-program / live card. The parser keeps only
+ * local text (title, description, amount/status) and never a remote URL.
+ */
+function parseAppMessage(rawContent) {
+  const appmsg = appmsgFragment(rawContent);
+  if (!appmsg) return null;
+  const type = APP_TYPE_LABELS[Number(appmsgType(appmsg))];
+  if (!type) return null;
+  const title = stripXmlToText(readAppXmlValue(appmsg, "title"));
+  const description = stripXmlToText(
+    readAppXmlValue(appmsg, "des") ||
+      readAppXmlValue(appmsg, "feedesc") ||
+      readAppXmlValue(appmsg, "pay_memo") ||
+      readAppXmlValue(appmsg, "sendertitle"),
+  );
+  if (!title && !description) return null;
+  return {
+    app: {
+      type,
+      ...(title ? { title: truncate(title, APP_TITLE_MAX) } : {}),
+      ...(description
+        ? { description: truncate(description, APP_DESCRIPTION_MAX) }
+        : {}),
+    },
+    text: truncate(title || description, DISPLAY_TEXT_MAX),
+  };
+}
+
+/** A system event's plain text, never its XML envelope. */
+function parseSystemText(rawContent) {
+  const text = stripXmlToText(rawContent);
+  return text ? truncate(text, SYSTEM_TEXT_MAX) : null;
+}
+
+/**
+ * Compose the flat semantic line for AI tools and other non-rich consumers.
+ * Labels are protocol markers, not localized UI copy: the renderer uses the
+ * structured fields and its own catalog instead.
+ */
+function composeDisplayText(message) {
+  const text = truncate(String(message?.text ?? ""), DISPLAY_TEXT_MAX);
+  if (message?.quote) {
+    return truncate(
+      `[quote ${message.quote.sender}: ${message.quote.text}] ${text}`,
+      DISPLAY_TEXT_MAX,
+    );
+  }
+  if (message?.forward) {
+    const title = message.forward.title ? `: ${message.forward.title}` : "";
+    return truncate(
+      `[forward ${message.forward.count}${title}] ${message.forward.preview.join(" / ")}`,
+      DISPLAY_TEXT_MAX,
+    );
+  }
+  if (message?.system) {
+    return truncate(`[system] ${message.system.text}`, DISPLAY_TEXT_MAX);
+  }
+  if (message?.app) {
+    const detail = [message.app.title, message.app.description]
+      .filter(Boolean)
+      .join(" · ");
+    return truncate(`[${message.app.type}] ${detail}`, DISPLAY_TEXT_MAX);
+  }
+  if (message?.sticker) return "[sticker]";
+  return text;
+}
+
 module.exports = {
   decodeXmlEntities,
   readAppXmlValue,
   parseAppCard,
   parseFileCard,
   parseVideoDurationSec,
+  stripXmlToText,
+  parseQuote,
+  parseForward,
+  parseAppMessage,
+  parseSystemText,
+  composeDisplayText,
 };

@@ -33,6 +33,11 @@ export type WechatSessionSummary = {
   lastMessageIsSend?: boolean;
   /** Kind of the conversation's last message under the same opt-in. */
   lastMessageKind?: WechatMessageKind;
+  /**
+   * Semantic of the conversation's last message when it is system/forward/
+   * app/sticker; absent for a plain text or media reply.
+   */
+  lastMessageSemantic?: WechatMessageSemantic;
 };
 
 export type WechatKeyLayer = "passphrase" | "db-keys" | "none";
@@ -56,11 +61,100 @@ export type WechatKeyStatus = {
   coverage?: WechatKeyCoverage;
 };
 
+/**
+ * Data-service capability booleans for the admin self-check. `null` means the
+ * probe did not run or did not answer; no path, message body, or key material
+ * is part of this shape.
+ */
+export type WechatDataDiagnostics = {
+  fts: boolean | null;
+  mediaRoot: boolean | null;
+  ffmpeg: boolean | null;
+};
+
 export type WechatSessionPage = {
   sessions: WechatSessionSummary[];
   coverage?: WechatKeyCoverage;
   nextCursor: string | null;
 };
+
+/** P2-1a: the bounded text export formats. */
+export type WechatExportFormat = "markdown" | "json" | "csv";
+
+export type WechatConversationExportRequest = {
+  sessionId: string;
+  sessionTitle: string;
+  sessionKind?: WechatSessionKind;
+  format: WechatExportFormat;
+};
+
+export type WechatConversationExportResult =
+  | {
+      status: "saved";
+      format: WechatExportFormat;
+      messageCount: number;
+      fileName: string;
+      /** The file is written; the audit row could not be appended. */
+      auditFailed?: true;
+    }
+  | { status: "canceled" };
+
+/** P3-1a: a self-contained HTML archive with local media, saved as one ZIP. */
+export type WechatConversationArchiveRequest = {
+  sessionId: string;
+  sessionTitle: string;
+  sessionKind?: WechatSessionKind;
+  /** Quick export: skip every media/avatar resource; keep message metadata. */
+  textOnly?: boolean;
+};
+
+export type WechatConversationArchiveResult =
+  | {
+      status: "saved";
+      format: "html";
+      messageCount: number;
+      assetCount: number;
+      skippedCount: number;
+      /** Deliberately excluded resources (the text-only preset). */
+      excludedCount: number;
+      fileName: string;
+      /** The file is written; the audit row could not be appended. */
+      auditFailed?: true;
+    }
+  | { status: "canceled" };
+
+/** P2-1b: the Data page exports its current operator scope. */
+export type WechatAuditExportRequest = {
+  operatorId?: string;
+  format: WechatExportFormat;
+};
+
+export type WechatAuditExportResult =
+  | {
+      status: "saved";
+      format: WechatExportFormat;
+      rowCount: number;
+      fileName: string;
+      /** The file is written; the audit row could not be appended. */
+      auditFailed?: true;
+    }
+  | { status: "canceled" };
+
+/** P2-1c: the read-only issue ledger, all conversations. */
+export type WechatIssueExportRequest = {
+  format: WechatExportFormat;
+};
+
+export type WechatIssueExportResult =
+  | {
+      status: "saved";
+      format: WechatExportFormat;
+      issueCount: number;
+      fileName: string;
+      /** The file is written; the audit row could not be appended. */
+      auditFailed?: true;
+    }
+  | { status: "canceled" };
 
 /**
  * D1 contacts: bounded contact metadata for the Customers page. The summary
@@ -129,6 +223,49 @@ export type WechatMessageFile = {
   sizeBytes?: number;
 };
 
+/** The quoted message a reply points at; text is flattened, never raw XML. */
+export type WechatMessageQuote = {
+  sender: string;
+  text: string;
+};
+
+/**
+ * One merged-forward card at its first level. `preview` holds up to three
+ * bounded first-level entries; nested records are not expanded.
+ */
+export type WechatMessageForward = {
+  title?: string;
+  count: number;
+  preview: string[];
+};
+
+export type WechatMessageAppType =
+  | "transfer"
+  | "red_packet"
+  | "mini_program"
+  | "live"
+  | "video_channel";
+
+/** One local-only app card (transfer, red packet, mini program, live). */
+export type WechatMessageApp = {
+  type: WechatMessageAppType;
+  title?: string;
+  description?: string;
+};
+
+/** A system event such as revoke, pat, or a group notice. */
+export type WechatMessageSystem = {
+  text: string;
+};
+
+/** A sticker/emoji row; this batch labels it without decoding an asset. */
+export type WechatMessageSticker = {
+  animated: boolean;
+};
+
+/** The semantic kind of a conversation's last message for preview labels. */
+export type WechatMessageSemantic = "system" | "forward" | "app" | "sticker";
+
 export type WechatMessageSummary = {
   id: string;
   sessionId: string;
@@ -153,6 +290,22 @@ export type WechatMessageSummary = {
   card?: WechatMessageCard;
   /** Present for file transfers; the row renders a file card instead of text. */
   file?: WechatMessageFile;
+  /** Present when this message replies to another; the row renders it above `text`. */
+  quote?: WechatMessageQuote;
+  /** Present for a merged-forward card; nested records stay unexpanded. */
+  forward?: WechatMessageForward;
+  /** Present for a transfer/red-packet/mini-program/live card. */
+  app?: WechatMessageApp;
+  /** Present for a system event; the row renders a centered notice. */
+  system?: WechatMessageSystem;
+  /** Present for a sticker/emoji; this batch shows a label, not the asset. */
+  sticker?: WechatMessageSticker;
+  /**
+   * Flat, bounded semantic text for AI tools and other non-rich consumers:
+   * it prefixes quote/forward/app/system/sticker context and never carries
+   * raw XML. The renderer prefers the structured fields above.
+   */
+  displayText?: string;
   /** Declared video playback length in whole seconds, when the row carries one. */
   videoDurationSec?: number;
 };

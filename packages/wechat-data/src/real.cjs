@@ -256,6 +256,28 @@ async function hasMessageFts() {
   return dbSession.withState(options, (state) => Boolean(dbSession.findFtsDb(state)));
 }
 
+/**
+ * Whether any local media folder exists under the account. Mirrors the
+ * vendored media index's roots; the self-check reports one boolean, never a
+ * path.
+ */
+async function hasMediaRoot() {
+  const options = init();
+  const accountDir = path.dirname(options.dbStoragePath);
+  return [
+    path.join(accountDir, "msg", "attach"),
+    path.join(accountDir, "msg", "file"),
+    path.join(accountDir, "msg", "video"),
+    path.join(accountDir, "cache"),
+    path.join(accountDir, "FileStorage", "File"),
+  ].some((root) => fs.existsSync(root));
+}
+
+/** The vendored decoder probes once per service process; the result is cached. */
+function ffmpegAvailable() {
+  return dat.ffmpegAvailable();
+}
+
 /** Bounded message-body hits from the FTS index; no LIKE fallback here. */
 async function searchMessages(query, limit) {
   const options = init();
@@ -687,6 +709,8 @@ module.exports = {
   listMessages,
   listMessagesAround,
   hasMessageFts,
+  hasMediaRoot,
+  ffmpegAvailable,
   searchMessages,
   mediaImage,
   mediaVideo,

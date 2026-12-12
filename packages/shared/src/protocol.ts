@@ -124,6 +124,11 @@ export const IPC = {
     wechatConnectionDisconnect: "pi-desktop/wechat/connection.disconnect",
     wechatConnectionStatus: "pi-desktop/wechat/connection.status",
     /**
+     * Admin self-check: data-service capability booleans (search index, local
+     * media folders, decoder). Main strips the data root; no content or keys.
+     */
+    wechatDiagnostics: "pi-desktop/wechat/diagnostics",
+    /**
      * L1 smart issues: renderer-readable issue state (all sender-asserted).
      * Main derives the opaque account key from the connected data root; the
      * renderer never supplies it. `analyze` fails closed until the issue
@@ -159,6 +164,34 @@ export const IPC = {
      */
     wechatSuggestReply: "pi-desktop/wechat/suggest.reply",
     wechatSuggestReplyCancel: "pi-desktop/wechat/suggest.cancel",
+    /**
+     * P2 audit export: an unlocked administrator exports one conversation's
+     * bounded local window as Markdown or JSON. Main owns the admin gate, the
+     * save dialog, the file write, and the export audit row; the renderer
+     * supplies the conversation id, display title, kind, and format only.
+     */
+    wechatExportConversation: "pi-desktop/wechat/export.conversation",
+    /**
+     * P3 conversation HTML archive: an unlocked administrator exports one
+     * conversation as a self-contained HTML viewer plus local media/avatars,
+     * packaged into one ZIP. Main owns the admin gate, the bounded read, the
+     * native save dialog, the write, and the export audit row.
+     */
+    wechatExportConversationArchive:
+      "pi-desktop/wechat/export.conversationArchive",
+    /**
+     * P2 audit export: an unlocked administrator exports the Data page's
+     * current operator scope as Markdown or JSON. Main owns the gate, the
+     * bounded ledger read, the save dialog, the write, and the audit row.
+     */
+    wechatExportAudit: "pi-desktop/wechat/export.audit",
+    /**
+     * P2 issue-ledger export: an unlocked administrator exports the read-only
+     * issue ledger (all conversations, with evidence) as Markdown or JSON.
+     * Main owns the gate, the bounded host read, the save dialog, the write,
+     * and the export audit row.
+     */
+    wechatExportIssues: "pi-desktop/wechat/export.issues",
     updatesGetState: "pi-desktop/updates/getState",
     updatesCheck: "pi-desktop/updates/check",
     updatesDownload: "pi-desktop/updates/download",

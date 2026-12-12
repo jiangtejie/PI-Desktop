@@ -445,3 +445,4 @@ git history.
 | 0349 | [Host-owned WeChat tools dispatch through a shared desktop bridge](0349-host-owned-wechat-tool-provider.md) | Accepted (P1-A implementation complete; merge pending) |
 | 0350 | [WeChat video streams through a host-owned media protocol](0350-wechat-host-owned-video-streaming.md) | Accepted |
 | 0351 | [A read-only WeChat smart-issue engine is owned by host-core state and orchestrated by Main](0351-wechat-issue-engine-read-only.md) | Accepted (L1 read-only implementation complete; merge pending) |
+| 0352 | [WeChat messages keep their rich semantics at read time](0352-wechat-rich-message-semantics.md) | Accepted (Phase 1a implementation pending merge) |

@@ -12,7 +12,16 @@ enableStagedVendor();
 const path = require("node:path");
 const scope = require("./scope.cjs");
 const { normalizeKeyRing } = require("./key-ring.cjs");
-const { parseAppCard, parseFileCard, parseVideoDurationSec } = require("./app-message.cjs");
+const {
+  parseAppCard,
+  parseFileCard,
+  parseVideoDurationSec,
+  parseQuote,
+  parseForward,
+  parseAppMessage,
+  parseSystemText,
+  composeDisplayText,
+} = require("./app-message.cjs");
 const { deriveImageKeys } = require("./image-key-derive.cjs");
 
 const MAX_DATA_ROOT_LENGTH = 32 * 1024;
@@ -391,16 +400,37 @@ function createHandler({
       Number.isFinite(createTime) && createTime > 0
         ? createTime * 1000
         : Date.parse(String(row.time ?? "").replace(/\//g, "-"));
+    // A quote/forward/app card is the outer appmsg; the plain-card and file
+    // parsers only run when no richer semantic claimed the row. System events
+    // and stickers do not carry an appmsg envelope.
+    const rich =
+      parseQuote(row.rawContent) ??
+      parseForward(row.rawContent) ??
+      parseAppMessage(row.rawContent);
+    const localTypeNumber = Number(localType);
+    const systemText =
+      localTypeNumber === 10000 || localTypeNumber === 10002
+        ? parseSystemText(row.rawContent || row.content)
+        : null;
+    const sticker =
+      localTypeNumber === 47 ? { animated: true } : undefined;
     const message = {
       id: serverId && serverId !== "0" ? `srv:${serverId}` : `${sessionId}:${localId || index}`,
       sessionId,
       sender: String(row.sender ?? ""),
       kind: mapMessageKind(localType),
-      text: String(row.content ?? "").slice(0, 4000),
+      text:
+        rich?.text ||
+        (systemText ?? String(row.content ?? "").slice(0, 4000)),
       createdAt: Number.isFinite(parsedTime) ? parsedTime : 0,
       timeText: String(row.time ?? ""),
       mediaId,
       mediaKind,
+      ...(rich?.quote ? { quote: rich.quote } : {}),
+      ...(rich?.forward ? { forward: rich.forward } : {}),
+      ...(rich?.app ? { app: rich.app } : {}),
+      ...(systemText ? { system: { text: systemText } } : {}),
+      ...(sticker ? { sticker } : {}),
     };
     // The reader marks the account's own messages; a row without the flag
     // keeps the field absent instead of claiming a direction.
@@ -409,16 +439,19 @@ function createHandler({
     // names never address the avatar database.
     const senderUsername = String(row.senderRaw ?? "").trim();
     if (senderUsername) message.senderUsername = truncateText(senderUsername, TOOL_TITLE_MAX);
-    const card = parseAppCard(row.rawContent);
-    if (card) message.card = card;
-    if (message.kind === "file") {
-      const file = parseFileCard(row.rawContent);
-      if (file) message.file = file;
+    if (!rich && !systemText && !sticker) {
+      const card = parseAppCard(row.rawContent);
+      if (card) message.card = card;
+      if (message.kind === "file") {
+        const file = parseFileCard(row.rawContent);
+        if (file) message.file = file;
+      }
+      if (message.kind === "video") {
+        const durationSec = parseVideoDurationSec(row.rawContent);
+        if (durationSec !== undefined) message.videoDurationSec = durationSec;
+      }
     }
-    if (message.kind === "video") {
-      const durationSec = parseVideoDurationSec(row.rawContent);
-      if (durationSec !== undefined) message.videoDurationSec = durationSec;
-    }
+    message.displayText = composeDisplayText(message);
     return message;
   }
 
@@ -570,6 +603,10 @@ function createHandler({
         if (!last) continue;
         session.lastMessageIsSend = last.isSend === true;
         session.lastMessageKind = last.kind;
+        if (last.system) session.lastMessageSemantic = "system";
+        else if (last.forward) session.lastMessageSemantic = "forward";
+        else if (last.app) session.lastMessageSemantic = "app";
+        else if (last.sticker) session.lastMessageSemantic = "sticker";
       } catch {
         // Skipped fields are the deliberate degradation; the row stays.
       }
@@ -957,7 +994,7 @@ function createHandler({
   }
 
   function toolMessage(row) {
-    const text = String(row.text ?? "");
+    const text = String(row.displayText ?? row.text ?? "");
     return {
       message: {
         id: String(row.id ?? ""),
@@ -1332,14 +1369,49 @@ function createHandler({
       case "tools.get_media":
         return toolGetMedia(params);
       case "scope.status": {
+        let root;
         try {
+          root = scope.resolveRoot(connectedRoot);
+        } catch {
           return {
             ok: true,
-            data: { configured: true, root: scope.resolveRoot(connectedRoot), readOnly: true },
+            data: {
+              configured: false,
+              root: null,
+              readOnly: true,
+              fts: null,
+              mediaRoot: null,
+              ffmpeg: null,
+            },
           };
-        } catch {
-          return { ok: true, data: { configured: false, root: null, readOnly: true } };
         }
+        // Capability booleans only: the self-check never receives a path,
+        // message body, or key material from this call. A failing probe stays
+        // null ("not verified") instead of failing the whole status.
+        let fts = null;
+        let mediaRoot = null;
+        let ffmpeg = null;
+        if (real) {
+          try {
+            fts = await real.hasMessageFts();
+          } catch {
+            fts = null;
+          }
+          try {
+            mediaRoot = await real.hasMediaRoot();
+          } catch {
+            mediaRoot = null;
+          }
+          try {
+            ffmpeg = real.ffmpegAvailable();
+          } catch {
+            ffmpeg = null;
+          }
+        }
+        return {
+          ok: true,
+          data: { configured: true, root, readOnly: true, fts, mediaRoot, ffmpeg },
+        };
       }
       default:
         return fail("NOT_FOUND", `unknown method ${method}`);

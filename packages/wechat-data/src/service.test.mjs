@@ -3185,3 +3185,66 @@ test("fixture sessions derive the last direction from the store's latest row", a
     assert.equal(byId.get(id).lastMessageKind, "text", id);
   }
 });
+
+test("scope status reports capability booleans for the self-check", async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "wechat-scope-"));
+  try {
+    const { instance } = fakeReal({
+      hasMessageFts: async () => true,
+      hasMediaRoot: async () => false,
+      ffmpegAvailable: () => true,
+    });
+    const handler = createHandler({ realFactory: () => instance });
+    await handler.handle({
+      method: "connection.connect",
+      params: connectionPayload({ dataRoot: root }),
+    });
+
+    const result = await handler.handle({ method: "scope.status", params: {} });
+    assert.equal(result.ok, true, JSON.stringify(result));
+    assert.equal(result.data.configured, true);
+    assert.equal(result.data.fts, true);
+    assert.equal(result.data.mediaRoot, false);
+    assert.equal(result.data.ffmpeg, true);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("scope status degrades failing capability probes to not verified", async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "wechat-scope-"));
+  try {
+    const { instance } = fakeReal({
+      hasMessageFts: async () => {
+        throw new Error("fts probe failed");
+      },
+      hasMediaRoot: async () => {
+        throw new Error("media probe failed");
+      },
+      ffmpegAvailable: () => {
+        throw new Error("decoder probe failed");
+      },
+    });
+    const handler = createHandler({ realFactory: () => instance });
+    await handler.handle({
+      method: "connection.connect",
+      params: connectionPayload({ dataRoot: root }),
+    });
+
+    const result = await handler.handle({ method: "scope.status", params: {} });
+    assert.equal(result.ok, true, JSON.stringify(result));
+    assert.equal(result.data.configured, true);
+    assert.equal(result.data.fts, null);
+    assert.equal(result.data.mediaRoot, null);
+    assert.equal(result.data.ffmpeg, null);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("scope status requires a connection like every configured data read", async () => {
+  const handler = createHandler();
+  const result = await handler.handle({ method: "scope.status", params: {} });
+  assert.equal(result.ok, false);
+  assert.equal(result.error.code, "WECHAT_NOT_CONNECTED");
+});
