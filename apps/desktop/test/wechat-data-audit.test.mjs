@@ -140,6 +140,10 @@ async function withDataModules(run) {
             onScopeChange: () => undefined,
             onRefresh: () => undefined,
             onUnlock: () => undefined,
+            exporting: false,
+            onExport: () => undefined,
+            exportingIssues: false,
+            onExportIssues: () => undefined,
             ...props,
           }),
         ),
@@ -205,9 +209,40 @@ test("the empty ledger explains the page instead of a bare table", async () => {
     assert.match(html, /No audit rows yet/);
     assert.match(html, /Shift, sign-in, and operator-change records will appear here\./);
     assert.doesNotMatch(html, /<table/);
-    // The export placeholder is a stable card in every body state.
-    assert.match(html, /Export/);
-    assert.match(html, /Export is not available yet\./);
+    // The export card is a stable part of the page; an administrator keeps
+    // the scope hint and format controls even with an empty ledger.
+    assert.match(html, /<h2>Export<\/h2>/);
+    assert.match(html, /Audit trail: current operator filter, newest 500 rows\./);
+    assert.match(html, /Issue ledger: all conversations, newest 500 issues with evidence\./);
+    assert.match(html, /aria-label="Export format"/);
+    assert.match(html, />Export audit trail<\/button>/);
+    assert.match(html, />Export issues<\/button>/);
+    assert.match(html, /Both exports require the unlocked administrator window\./);
+  });
+});
+
+test("the export card offers controls to administrators and a forbidden hint to operators", async () => {
+  await withDataModules(({ renderView }) => {
+    const admin = renderView();
+    assert.match(admin, /aria-label="Export format"/);
+    assert.match(admin, /<option value="markdown"[^>]*>Markdown \(\.md\)<\/option>/);
+    assert.match(admin, /<option value="json"[^>]*>JSON \(\.json\)<\/option>/);
+    assert.match(admin, /<option value="csv"[^>]*>CSV \(\.csv\)<\/option>/);
+    assert.match(admin, />Export audit trail<\/button>/);
+    assert.match(admin, />Export issues<\/button>/);
+
+    const busy = renderView({ exporting: true });
+    assert.match(busy, />Exporting…<\/button>/);
+    assert.match(busy, /disabled/);
+
+    const issueBusy = renderView({ exportingIssues: true });
+    assert.match(issueBusy, />Exporting…<\/button>/);
+
+    const operator = renderView({ session: operatorSession });
+    assert.match(operator, /Only administrators can export\./);
+    assert.doesNotMatch(operator, /aria-label="Export format"/);
+    assert.doesNotMatch(operator, />Export audit trail<\/button>/);
+    assert.doesNotMatch(operator, />Export issues<\/button>/);
   });
 });
 

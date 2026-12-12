@@ -33,15 +33,16 @@
   },
   "dependencies": {
     "@picovoice/pvrecorder-node": "1.2.9",
-    "transcribe-cpp": "0.2.2",
-    "electron-updater": "^6.8.9"
+    "electron-updater": "^6.8.9",
+    "jszip": "3.10.2",
+    "transcribe-cpp": "0.2.2"
   },
   "devDependencies": {
     "@earendil-works/pi-ai": "1.8.0",
     "@earendil-works/pi-mcp": "1.8.0",
     "@pi-desktop/agent-host": "workspace:*",
-    "@pi-desktop/computer-use": "workspace:*",
     "@pi-desktop/agent-runtime": "workspace:*",
+    "@pi-desktop/computer-use": "workspace:*",
     "@pi-desktop/host-runtime": "workspace:*",
     "@pi-desktop/i18n": "workspace:*",
     "@pi-desktop/plugin-devkit": "workspace:*",
@@ -71,8 +72,8 @@
     "rehype-katex": "^7.0.1",
     "rehype-raw": "^7.0.0",
     "rehype-sanitize": "^6.0.0",
-    "remark-gfm": "^4.0.1",
     "remark-cjk-friendly": "^2.3.4",
+    "remark-gfm": "^4.0.1",
     "remark-math": "^6.0.0",
     "remark-parse": "^11.0.0",
     "shiki": "^4.4.3",
@@ -128,7 +129,10 @@
       "pt_BR"
     ],
     "extraResources": [
-        { "from": "resources/ps", "to": "ps" },
+      {
+        "from": "resources/ps",
+        "to": "ps"
+      },
       {
         "from": "build/icon.png",
         "to": "tray-icon.png"
@@ -183,7 +187,10 @@
         ]
       },
       "extraResources": [
-        { "from": "resources/ps", "to": "ps" },
+        {
+          "from": "resources/ps",
+          "to": "ps"
+        },
         {
           "from": "../../target/release/pi-desktop-host-core",
           "to": "bin/pi-desktop-host-core"
@@ -242,7 +249,10 @@
       ],
       "icon": "build/icon.ico",
       "extraResources": [
-        { "from": "resources/ps", "to": "ps" },
+        {
+          "from": "resources/ps",
+          "to": "ps"
+        },
         {
           "from": "resources/app-update.yml",
           "to": "app-update.yml"
@@ -296,7 +306,10 @@
       "category": "Development",
       "icon": "build/icon.png",
       "extraResources": [
-        { "from": "resources/ps", "to": "ps" },
+        {
+          "from": "resources/ps",
+          "to": "ps"
+        },
         {
           "from": "../../target/release/pi-desktop-host-core",
           "to": "bin/pi-desktop-host-core"

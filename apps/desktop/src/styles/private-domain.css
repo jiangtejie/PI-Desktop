@@ -1115,6 +1115,27 @@
   line-height: var(--leading-body);
 }
 
+.data-export-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.data-export-format {
+  width: auto;
+  min-width: 150px;
+}
+
+.data-export-hint {
+  margin-top: 12px;
+}
+
+.data-export-unlock {
+  margin-top: 8px;
+  font-size: var(--text-xs);
+}
+
 .data-table-wrap {
   border: 1px solid var(--ds-border-subtle);
   border-radius: var(--radius-lg);

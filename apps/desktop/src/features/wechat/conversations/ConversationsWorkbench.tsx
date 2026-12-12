@@ -102,6 +102,7 @@ import {
 import { ConversationList } from "./ConversationList";
 import { SESSION_PAGE_LIMIT } from "./conversations-controller";
 import { ConversationThread } from "./ConversationThread";
+import type { ConversationExportChoice } from "./ThreadExportMenu";
 import { WechatCoverageNotice } from "./WechatCoverageNotice";
 import { WorkbenchSidePanelView } from "./WorkbenchSidePanel";
 import type { SidePanelMode } from "./WorkbenchSidePanel";
@@ -111,9 +112,20 @@ import type { IssuesScope } from "../issues/IssuesPanel";
 import { useWechatIssues } from "../issues/use-wechat-issues";
 import type { WechatIssuesState } from "../issues/use-wechat-issues";
 import { useAppStore } from "../../../stores/app-store";
+import { useWechatOperator } from "../../operators/use-wechat-operator";
 import type { ConversationListFilter } from "./conversation-waiting";
 import type { WechatDataApi } from "../wechat-data-api";
 import { sendWechatMessage } from "../wechat-send-api";
+import { readWechatErrorCode } from "../wechat-api";
+import {
+  canExportWechatConversation,
+  exportErrorCopyKey,
+  exportWechatConversation,
+} from "../wechat-export-api";
+import {
+  archiveErrorCopyKey,
+  exportWechatConversationArchive,
+} from "../wechat-archive-api";
 import {
   cancelWechatReplySuggest,
   suggestWechatReply,
@@ -266,6 +278,11 @@ export type ConversationsWorkbenchViewProps = {
   /** Bumped after a send for the open conversation settles. */
   sendTick?: number;
   sendTickSessionId?: string | null;
+  /** The admin-only export menu; Main enforces the unlocked window. */
+  exportConversation?: {
+    busy: boolean;
+    onExport: (choice: ConversationExportChoice) => void;
+  };
 };
 
 export function ConversationsWorkbenchView({
@@ -297,6 +314,7 @@ export function ConversationsWorkbenchView({
   sendComposer,
   sendTick = 0,
   sendTickSessionId = null,
+  exportConversation,
 }: ConversationsWorkbenchViewProps) {
   // The list can be filtered to rows that no longer contain the open session
   // (search changes only the list), so the thread follows the state's summary,
@@ -357,6 +375,7 @@ export function ConversationsWorkbenchView({
           issueCount={threadIssueCount}
           sidePanelOpen={sidePanelOpen}
           onToggleSidePanel={onToggleSidePanel}
+          exportConversation={exportConversation}
           sendComposer={sendComposer}
           sendTick={sendTick}
           sendTickSessionId={sendTickSessionId}
@@ -395,6 +414,10 @@ export function ConversationsWorkbench({
   } = useWechatConversations(api);
   const { t } = useTranslation();
   const showToast = useAppStore((store) => store.showToast);
+  const operatorSession = useWechatOperator((store) => store.session);
+  // The menu is offered to administrators; Main re-checks the unlocked-admin
+  // window on every export and the error copy points at the unlock.
+  const [exportBusy, setExportBusy] = useState(false);
   // The guarded send row outlives a conversation switch, so its state is
   // keyed by session id and kept outside the thread component.
   const [sendSignal, setSendSignal] = useState<{
@@ -653,6 +676,81 @@ export function ConversationsWorkbench({
     if (state.activeSessionId === null) return;
     sendStore.dismissSuggestion(state.activeSessionId);
   };
+  // The conversation and choice are fixed at click time; the native save
+  // dialog, media collection, ZIP, and write all happen in Main. A canceled
+  // dialog stays quiet.
+  const handleExport = async (choice: ConversationExportChoice) => {
+    const active = state.activeSession;
+    if (active === null || exportBusy) return;
+    setExportBusy(true);
+    try {
+      const identity = {
+        sessionId: active.id,
+        sessionTitle: active.title,
+        ...(active.kind ? { sessionKind: active.kind } : {}),
+      };
+      if (choice === "archive" || choice === "archive-text") {
+        const textOnly = choice === "archive-text";
+        const result = await exportWechatConversationArchive({
+          ...identity,
+          ...(textOnly ? { textOnly: true } : {}),
+        });
+        if (result.status !== "saved") return;
+        if (result.auditFailed) {
+          showToast(
+            t("privateDomain.export.auditFailed", {
+              fileName: result.fileName,
+            }),
+            { variant: "error" },
+          );
+          return;
+        }
+        showToast(
+          textOnly
+            ? t("privateDomain.export.archiveTextSaved", {
+                fileName: result.fileName,
+              })
+            : t("privateDomain.export.archiveSaved", {
+                fileName: result.fileName,
+                assets: result.assetCount,
+                skipped: result.skippedCount,
+              }),
+          { variant: "success" },
+        );
+        return;
+      }
+      const result = await exportWechatConversation({
+        ...identity,
+        format: choice,
+      });
+      if (result.status !== "saved") return;
+      if (result.auditFailed) {
+        showToast(
+          t("privateDomain.export.auditFailed", {
+            fileName: result.fileName,
+          }),
+          { variant: "error" },
+        );
+        return;
+      }
+      showToast(
+        t("privateDomain.export.saved", { fileName: result.fileName }),
+        { variant: "success" },
+      );
+    } catch (error) {
+      const code = readWechatErrorCode(error);
+      showToast(
+        t(
+          choice === "archive" || choice === "archive-text"
+            ? archiveErrorCopyKey(code)
+            : exportErrorCopyKey(code),
+        ),
+        { variant: "error" },
+      );
+    } finally {
+      setExportBusy(false);
+    }
+  };
   return (
     <ConversationsWorkbenchView
       state={state}
@@ -680,6 +778,11 @@ export function ConversationsWorkbench({
       watchedSessionIds={watchedSessionIds}
       sidePanelOpen={sidePanelOpen}
       onToggleSidePanel={toggleSidePanel}
+      exportConversation={
+        canExportWechatConversation(operatorSession)
+          ? { busy: exportBusy, onExport: (format) => void handleExport(format) }
+          : undefined
+      }
       sendComposer={
         state.activeSessionId === null || activeWechat?.kind === "official"
           ? undefined

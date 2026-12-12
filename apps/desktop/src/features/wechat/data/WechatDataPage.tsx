@@ -6,8 +6,9 @@
  * sender-asserted `pi-desktop/wechat/audit.list` call. The page asks for the
  * 50-row page on mount, renders time (locale clock), kind, operator, status
  * and reason for each row, and resolves operator ids through the directory
- * with the raw id as the fallback. The export placeholder stays a card until
- * the export slice lands.
+ * with the raw id as the fallback. An administrator can export the current
+ * operator scope; Main owns the gate, the bounded read, the save dialog, the
+ * write, and the audit row.
  *
  * Role rules live in Main, not here: an operator's request never names a
  * ledger even when the local scope still remembers an admin filter, and a
@@ -26,11 +27,20 @@ import { useTranslation } from "react-i18next";
 import { IPC } from "@pi-desktop/shared";
 import type {
   WechatAuditRow,
+  WechatExportFormat,
   WechatOperatorSession,
   WechatOperatorSummary,
 } from "@pi-desktop/shared";
 import { IconRefresh } from "../../../components/icons";
-import { Badge, Button, Field, Input, Panel } from "../../../components/ui";
+import {
+  Badge,
+  Button,
+  Field,
+  Input,
+  Panel,
+  Select,
+} from "../../../components/ui";
+import { useAppStore } from "../../../stores/app-store";
 import {
   operatorErrorCopyKey,
   pinReady,
@@ -38,6 +48,14 @@ import {
 } from "../../operators/use-wechat-operator";
 import { wechatTimeLabel } from "../conversations/wechat-time";
 import { invokeWechat, readWechatErrorCode, wechatErrorCopyKey } from "../wechat-api";
+import {
+  auditExportErrorCopyKey,
+  exportWechatAudit,
+} from "../wechat-audit-export-api";
+import {
+  exportWechatIssues,
+  issueExportErrorCopyKey,
+} from "../wechat-issue-export-api";
 import {
   auditReadIsCurrent,
   beginAuditRead,
@@ -249,6 +267,14 @@ export type WechatDataViewProps = {
   onScopeChange: (scope: WechatDataScope) => void;
   onRefresh: () => void;
   onUnlock: (pin: string) => void;
+  /** An audit export is in flight; the export controls stay disabled. */
+  exporting: boolean;
+  /** Export the current scope as the chosen format. */
+  onExport: (format: WechatExportFormat) => void;
+  /** An issue-ledger export is in flight; the export controls stay disabled. */
+  exportingIssues: boolean;
+  /** Export the whole issue ledger as the chosen format. */
+  onExportIssues: (format: WechatExportFormat) => void;
 };
 
 /** The page's pure view: one session snapshot, one ledger state, intents. */
@@ -261,8 +287,15 @@ export function WechatDataView({
   onScopeChange,
   onRefresh,
   onUnlock,
+  exporting,
+  onExport,
+  exportingIssues,
+  onExportIssues,
 }: WechatDataViewProps) {
   const { t } = useTranslation();
+  const [exportFormat, setExportFormat] =
+    useState<WechatExportFormat>("markdown");
+  const exportBusy = exporting || exportingIssues;
   const isAdmin = session?.role === "admin";
   // The whole-ledger read of a lapsed admin window is a permission answer,
   // not a failure: the rows exist and the PIN reopens the window.
@@ -343,7 +376,63 @@ export function WechatDataView({
 
       <Panel className="data-export-card">
         <h2>{t("privateDomain.data.exportTitle")}</h2>
-        <p>{t("privateDomain.data.exportNotReady")}</p>
+        {isAdmin ? (
+          <>
+            <p>{t("privateDomain.data.exportHint")}</p>
+            <div className="data-export-controls">
+              <Select
+                className="data-export-format"
+                aria-label={t("privateDomain.data.exportFormatLabel")}
+                value={exportFormat}
+                disabled={exportBusy}
+                onChange={(event) => {
+                  const value = event.target.value;
+                  setExportFormat(
+                    value === "json" ? "json" : value === "csv" ? "csv" : "markdown",
+                  );
+                }}
+              >
+                <option value="markdown">
+                  {t("privateDomain.export.markdown")}
+                </option>
+                <option value="json">{t("privateDomain.export.json")}</option>
+                <option value="csv">{t("privateDomain.export.csv")}</option>
+              </Select>
+              <Button
+                type="button"
+                size="sm"
+                variant="secondary"
+                disabled={exportBusy}
+                onClick={() => onExport(exportFormat)}
+              >
+                {exporting
+                  ? t("privateDomain.data.exporting")
+                  : t("privateDomain.data.exportAuditAction")}
+              </Button>
+            </div>
+            <p className="data-export-hint">
+              {t("privateDomain.data.exportIssuesHint")}
+            </p>
+            <div className="data-export-controls">
+              <Button
+                type="button"
+                size="sm"
+                variant="secondary"
+                disabled={exportBusy}
+                onClick={() => onExportIssues(exportFormat)}
+              >
+                {exportingIssues
+                  ? t("privateDomain.data.exporting")
+                  : t("privateDomain.data.exportIssuesAction")}
+              </Button>
+            </div>
+            <p className="data-export-unlock">
+              {t("privateDomain.data.exportUnlockHint")}
+            </p>
+          </>
+        ) : (
+          <p>{t("privateDomain.data.exportForbidden")}</p>
+        )}
       </Panel>
 
       {body}
@@ -352,10 +441,14 @@ export function WechatDataView({
 }
 
 /**
- * The page binding: the store's session and directory, the ledger reads, and
- * the administrator unlock. The export placeholder renders for every role.
+ * The page binding: the store's session and directory, the ledger reads, the
+ * administrator unlock, and the current-scope audit export.
  */
 export function WechatDataPage() {
+  const { t } = useTranslation();
+  const showToast = useAppStore((store) => store.showToast);
+  const [exporting, setExporting] = useState(false);
+  const [exportingIssues, setExportingIssues] = useState(false);
   const session = useWechatOperator((state) => state.session);
   const operators = useWechatOperator((state) => state.operators);
   const busy = useWechatOperator((state) => state.busy);
@@ -419,6 +512,70 @@ export function WechatDataPage() {
     if (ok) await load(state.scope);
   };
 
+  // The scope and format are fixed at click time; Main owns the dialog, the
+  // write, and the export audit row. A canceled dialog stays quiet, and a
+  // successful export re-reads the same scope so its new ledger row appears.
+  const handleExport = async (format: WechatExportFormat) => {
+    if (exporting) return;
+    const scope = state.scope;
+    setExporting(true);
+    try {
+      const result = await exportWechatAudit({
+        ...(scope.kind === "operator" ? { operatorId: scope.operatorId } : {}),
+        format,
+      });
+      if (result.status !== "saved") return;
+      if (result.auditFailed) {
+        showToast(
+          t("privateDomain.export.auditFailed", { fileName: result.fileName }),
+          { variant: "error" },
+        );
+        return;
+      }
+      showToast(
+        t("privateDomain.export.saved", { fileName: result.fileName }),
+        { variant: "success" },
+      );
+      void load(scope);
+    } catch (error) {
+      showToast(t(auditExportErrorCopyKey(readWechatErrorCode(error))), {
+        variant: "error",
+      });
+    } finally {
+      setExporting(false);
+    }
+  };
+
+  // The issue ledger is account-wide; the chosen format is shared with the
+  // audit export. A successful export appends its own audit row, so the same
+  // scope is re-read afterwards.
+  const handleExportIssues = async (format: WechatExportFormat) => {
+    if (exportingIssues) return;
+    setExportingIssues(true);
+    try {
+      const result = await exportWechatIssues(format);
+      if (result.status !== "saved") return;
+      if (result.auditFailed) {
+        showToast(
+          t("privateDomain.export.auditFailed", { fileName: result.fileName }),
+          { variant: "error" },
+        );
+        return;
+      }
+      showToast(
+        t("privateDomain.export.saved", { fileName: result.fileName }),
+        { variant: "success" },
+      );
+      void load(state.scope);
+    } catch (error) {
+      showToast(t(issueExportErrorCopyKey(readWechatErrorCode(error))), {
+        variant: "error",
+      });
+    } finally {
+      setExportingIssues(false);
+    }
+  };
+
   return (
     <div className="data-surface">
       <WechatDataView
@@ -430,6 +587,10 @@ export function WechatDataPage() {
         onScopeChange={(next) => void load(next)}
         onRefresh={() => void load(state.scope)}
         onUnlock={(pin) => void unlock(pin)}
+        exporting={exporting}
+        onExport={(format) => void handleExport(format)}
+        exportingIssues={exportingIssues}
+        onExportIssues={(format) => void handleExportIssues(format)}
       />
     </div>
   );

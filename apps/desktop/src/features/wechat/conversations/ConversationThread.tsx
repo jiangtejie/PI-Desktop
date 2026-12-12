@@ -7,7 +7,10 @@ import {
   type UIEvent,
 } from "react";
 import { useTranslation } from "react-i18next";
-import type { WechatMessageSummary, WechatSessionKind } from "@pi-desktop/shared";
+import type {
+  WechatMessageSummary,
+  WechatSessionKind,
+} from "@pi-desktop/shared";
 import { Button, TooltipButton } from "../../../components/ui";
 import {
   IconChat,
@@ -17,6 +20,10 @@ import {
 } from "../../../components/icons";
 import { wechatErrorCopyKey } from "../wechat-api";
 import { WechatActionErrorNotice } from "../WechatActionErrorNotice";
+import {
+  ThreadExportMenu,
+  type ConversationExportChoice,
+} from "./ThreadExportMenu";
 import { ThreadSendComposer } from "./ThreadSendComposer";
 import { WechatMessage } from "./WechatMessage";
 import { ConversationAvatar } from "./conversation-avatar";
@@ -127,6 +134,14 @@ export type ConversationThreadProps = {
   /** Opens or closes the side panel (the last destination is remembered). */
   onToggleSidePanel?: () => void;
   /**
+   * The admin-only audit export menu. Wired for an on-shift administrator;
+   * Main re-checks the unlocked-admin window on the export call.
+   */
+  exportConversation?: {
+    busy: boolean;
+    onExport: (choice: ConversationExportChoice) => void;
+  };
+  /**
    * The guarded send row's per-conversation state and callbacks. Absent while
    * sending is not wired (tests, SSR frames) and hides the row entirely. The
    * entry carries the suggestion fields; the suggestion callbacks are
@@ -170,6 +185,7 @@ export function ConversationThread({
   issueCount = 0,
   sidePanelOpen = false,
   onToggleSidePanel,
+  exportConversation,
   sendComposer,
   sendTick = 0,
   sendTickSessionId = null,
@@ -352,6 +368,12 @@ export function ConversationThread({
           </span>
         ) : null}
         <div className="conversation-thread-actions">
+          {exportConversation ? (
+            <ThreadExportMenu
+              busy={exportConversation.busy}
+              onExport={exportConversation.onExport}
+            />
+          ) : null}
           {onSetWatch ? (
             <Button
               size="sm"

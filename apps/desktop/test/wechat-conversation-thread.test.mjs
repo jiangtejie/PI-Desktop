@@ -570,6 +570,76 @@ test("system notices render their text and an empty row falls back to the pendin
   });
 });
 
+test("quotes, forwards, app cards, stickers, and system events render as their own shapes", async () => {
+  await withThreadModules(({ render, WechatMessage }) => {
+    const quote = render(WechatMessage, {
+      message: message({
+        id: "quote-1",
+        kind: "file",
+        text: "有货，今天可以发。",
+        quote: { sender: "Li Wei", text: "这个型号还有货吗？" },
+      }),
+    });
+    assert.match(quote, /class="wechat-message-quote"/);
+    assert.match(quote, /aria-label="Quoted message"/);
+    assert.match(quote, /Li Wei/);
+    assert.match(quote, /这个型号还有货吗？/);
+    assert.match(quote, /有货，今天可以发。/);
+    assert.doesNotMatch(quote, /<appmsg/i);
+
+    const forward = render(WechatMessage, {
+      message: message({
+        id: "forward-1",
+        kind: "other",
+        text: "",
+        forward: { title: "聊天记录", count: 2, preview: ["第一条", "第二条"] },
+      }),
+    });
+    assert.match(forward, /class="wechat-message-forward"/);
+    assert.match(forward, /聊天记录/);
+    assert.match(forward, /2 messages/);
+    assert.match(forward, /第一条/);
+    assert.doesNotMatch(forward, /wechat-message-system/);
+
+    const app = render(WechatMessage, {
+      message: message({
+        id: "app-1",
+        kind: "other",
+        text: "100 元",
+        app: { type: "transfer", title: "转账", description: "请收款" },
+      }),
+    });
+    assert.match(app, /class="wechat-message-app"/);
+    assert.match(app, /Transfer/);
+    assert.match(app, /转账/);
+    assert.match(app, /请收款/);
+    assert.doesNotMatch(app, /https?:\/\//);
+
+    const sticker = render(WechatMessage, {
+      message: message({
+        id: "sticker-1",
+        kind: "other",
+        text: "",
+        sticker: { animated: true },
+      }),
+    });
+    assert.match(sticker, /class="wechat-message-sticker"/);
+    assert.match(sticker, /Animated sticker/);
+
+    const system = render(WechatMessage, {
+      message: message({
+        id: "system-1",
+        kind: "other",
+        text: "你撤回了一条消息",
+        system: { text: "你撤回了一条消息" },
+      }),
+    });
+    assert.match(system, /class="wechat-message-system"/);
+    assert.match(system, /你撤回了一条消息/);
+    assert.doesNotMatch(system, /wechat-message-avatar/);
+  });
+});
+
 test("an error keeps the stable code and Retry and never reads as an empty thread", async () => {
   await withThreadModules(({ render, ConversationThread }) => {
     const busy = render(
@@ -1083,4 +1153,33 @@ test("the thread wires the scroll threshold to the floating return control", asy
     source,
     /scrollTo\(\{ top: list\.scrollHeight, behavior: "smooth" \}\)/,
   );
+});
+
+test("the head offers the audit export menu only when the gate is wired", async () => {
+  await withThreadModules(({ render, ConversationThread }) => {
+    const without = render(ConversationThread, threadProps({ messages: [message()] }));
+    assert.doesNotMatch(without, /aria-haspopup="menu"/);
+    assert.doesNotMatch(without, />Export</);
+
+    const idle = render(
+      ConversationThread,
+      threadProps({
+        messages: [message()],
+        exportConversation: { busy: false, onExport: () => undefined },
+      }),
+    );
+    assert.match(idle, /aria-haspopup="menu"/);
+    assert.match(idle, /conversation-thread-export-trigger/);
+    assert.match(idle, />Export</);
+
+    const busy = render(
+      ConversationThread,
+      threadProps({
+        messages: [message()],
+        exportConversation: { busy: true, onExport: () => undefined },
+      }),
+    );
+    assert.match(busy, /Exporting…/);
+    assert.match(busy, /disabled/);
+  });
 });

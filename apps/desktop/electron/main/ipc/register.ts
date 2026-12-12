@@ -1,4 +1,6 @@
+import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import JSZip from "jszip";
 import { app, dialog, shell, type BrowserWindow, type IpcMain, type IpcMainInvokeEvent } from "electron";
 import {
   err,
@@ -20,14 +22,30 @@ import { registerAppIpc } from "./app-ipc";
 import { installWechatConnectionController } from "../wechat-connection";
 import { createElectronWechatConnectionController } from "../wechat-connection-electron";
 import { registerWechatIpc } from "./wechat-ipc";
-import { registerWechatDiagnosticsIpc } from "./wechat-diagnostics-ipc";
 import { registerWechatIssuesIpc } from "./wechat-issues-ipc";
 import { registerWechatOperatorsIpc } from "./wechat-operators-ipc";
+import { registerWechatConversationArchiveIpc } from "./wechat-archive-ipc";
+import { registerWechatAuditExportIpc } from "./wechat-audit-export-ipc";
+import { registerWechatDiagnosticsIpc } from "./wechat-diagnostics-ipc";
+import { registerWechatExportIpc } from "./wechat-export-ipc";
+import { registerWechatIssueExportIpc } from "./wechat-issue-export-ipc";
 import { registerWechatSendIpc } from "./wechat-send-ipc";
 import { registerWechatSuggestIpc } from "./wechat-suggest-ipc";
+import { createWechatAuditExport } from "../wechat-audit-export";
+import {
+  createWechatConversationArchive,
+  type WechatArchiveFile,
+} from "../wechat-conversation-archive";
+import { createWechatConversationExport } from "../wechat-export";
+import { createWechatIssueExport } from "../wechat-issue-export";
+import { wechatAccountKey } from "../wechat-issues-account";
+import { validateWechatVideoDescriptor } from "../wechat-media-protocol";
 import { createWechatSendService } from "../wechat-send-service";
 import { createWechatInjector } from "../wechat-injector";
 import {
+  wechatContactsAvatar,
+  wechatMediaGet,
+  wechatMediaVideo,
   wechatMessagesList,
   wechatScopeStatus,
   wechatSessionsList,
@@ -416,6 +434,167 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
     getHost,
     session: wechatOperatorSession,
     send: (request) => wechatSendService.send(request),
+  });
+  // P2 export: the unlock gate, the bounded reads, the native save dialog,
+  // the UTF-8 write, and the export audit row all live in Main. Both slices
+  // share the same save/write/audit stage.
+  const showWechatExportDialog = async (options: {
+    title: string;
+    defaultPath: string;
+    filters: { name: string; extensions: string[] }[];
+  }) => {
+    const window = getMainWindow();
+    const result = window
+      ? await dialog.showSaveDialog(window, options)
+      : await dialog.showSaveDialog(options);
+    return { canceled: result.canceled, filePath: result.filePath };
+  };
+  const appendWechatExportAudit = async (entry: Record<string, unknown>) => {
+    const host = getHost();
+    if (!host) throw new Error("host unavailable");
+    await host.call("wechat.audit.append", entry);
+  };
+  const wechatExportFileDefaults = {
+    showSaveDialog: showWechatExportDialog,
+    writeFile: (filePath: string, content: string | Uint8Array) =>
+      typeof content === "string"
+        ? writeFile(filePath, content, "utf8")
+        : writeFile(filePath, content),
+    appendAudit: appendWechatExportAudit,
+    defaultDirectory: app.getPath("downloads"),
+    appVersion: app.getVersion(),
+  };
+  const wechatConversationExport = createWechatConversationExport({
+    requireAdmin: () => wechatOperatorSession.requireAdmin(),
+    readMessages: (params) => wechatMessagesList(params),
+    ...wechatExportFileDefaults,
+  });
+  registerWechatExportIpc({
+    registrar,
+    getMainWindow,
+    exporter: wechatConversationExport,
+  });
+  const wechatAuditExport = createWechatAuditExport({
+    requireAdmin: () => wechatOperatorSession.requireAdmin(),
+    readAudit: async (params) => {
+      const host = getHost();
+      if (!host) throw new Error("host unavailable");
+      return host.call("wechat.audit.list", params);
+    },
+    readOperators: async () => (await wechatOperatorSession.list()).operators,
+    ...wechatExportFileDefaults,
+  });
+  registerWechatAuditExportIpc({
+    registrar,
+    getMainWindow,
+    exporter: wechatAuditExport,
+  });
+  const wechatIssueExport = createWechatIssueExport({
+    requireAdmin: () => wechatOperatorSession.requireAdmin(),
+    readIssues: async (params) => {
+      const status = await wechatConnectionController.get();
+      const accountKey = wechatAccountKey(status);
+      if (!accountKey) throw new Error("WeChat is not connected");
+      const host = getHost();
+      if (!host) throw new Error("host unavailable");
+      return host.call("wechat.issues.list", {
+        accountKey,
+        includeEvidence: params.includeEvidence,
+        limit: params.limit,
+      });
+    },
+    ...wechatExportFileDefaults,
+  });
+  registerWechatIssueExportIpc({
+    registrar,
+    getMainWindow,
+    exporter: wechatIssueExport,
+  });
+  const decodeArchiveMedia = (
+    value: unknown,
+    maxBytes: number,
+  ): { mime: string; bytes: Uint8Array } | null => {
+    if (!value || typeof value !== "object") return null;
+    const media = value as { mime?: unknown; dataUrl?: unknown };
+    if (typeof media.mime !== "string" || typeof media.dataUrl !== "string") {
+      return null;
+    }
+    const comma = media.dataUrl.indexOf(",");
+    if (comma < 0) return null;
+    let bytes: Buffer;
+    try {
+      bytes = Buffer.from(media.dataUrl.slice(comma + 1), "base64");
+    } catch {
+      return null;
+    }
+    if (bytes.byteLength === 0 || bytes.byteLength > maxBytes) return null;
+    return { mime: media.mime, bytes: new Uint8Array(bytes) };
+  };
+  const zipWechatArchive = async (files: WechatArchiveFile[]): Promise<Uint8Array> => {
+    const zip = new JSZip();
+    for (const file of files) zip.file(file.path, file.data);
+    const buffer = await zip.generateAsync({
+      type: "nodebuffer",
+      compression: "DEFLATE",
+      compressionOptions: { level: 6 },
+    });
+    return new Uint8Array(buffer);
+  };
+  const wechatConversationArchive = createWechatConversationArchive({
+    requireAdmin: () => wechatOperatorSession.requireAdmin(),
+    readMessages: (params) => wechatMessagesList(params),
+    readMedia: async ({ mediaId, kind, maxBytes }) => {
+      if (kind === "video") {
+        const status = await wechatConnectionController.get();
+        const dataRoot =
+          typeof status?.dataRoot === "string" ? status.dataRoot.trim() : "";
+        if (!dataRoot) return null;
+        let descriptor: unknown;
+        try {
+          descriptor = await wechatMediaVideo({ mediaId });
+        } catch {
+          return null;
+        }
+        let validated: { filePath: string; size: number; mtimeMs: number };
+        try {
+          validated = validateWechatVideoDescriptor(descriptor, dataRoot);
+        } catch {
+          return null;
+        }
+        if (validated.size > maxBytes) return null;
+        try {
+          const bytes = await readFile(validated.filePath);
+          return { mime: "video/mp4", bytes: new Uint8Array(bytes) };
+        } catch {
+          return null;
+        }
+      }
+      try {
+        const data = await wechatMediaGet({ mediaId });
+        return decodeArchiveMedia(data, maxBytes);
+      } catch {
+        return null;
+      }
+    },
+    readAvatar: async (username) => {
+      try {
+        const data = await wechatContactsAvatar({ username });
+        const avatar =
+          data && typeof data === "object"
+            ? (data as { avatar?: unknown }).avatar
+            : null;
+        return decodeArchiveMedia(avatar, 4 * 1024 * 1024);
+      } catch {
+        return null;
+      }
+    },
+    zip: zipWechatArchive,
+    ...wechatExportFileDefaults,
+  });
+  registerWechatConversationArchiveIpc({
+    registrar,
+    getMainWindow,
+    exporter: wechatConversationArchive,
   });
   // The reply-suggest pair sits next to the send channel: both are
   // main-window and on-shift-operator gated, and the renderer never supplies
