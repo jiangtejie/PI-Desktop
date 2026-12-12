@@ -5,8 +5,8 @@
  * message is inbound, it is not an official account or a system notice, and —
  * for groups — it is watched for smart issues or carries unread messages.
  * Everything reads the service's opt-in `lastMessageIsSend`/`lastMessageKind`
- * fields; a row without them (a read that did not ask, or a thread that could
- * not be read) fails closed instead of claiming a wait.
+ * and semantic fields; a row without them (a read that did not ask, or a
+ * thread that could not be read) fails closed instead of claiming a wait.
  *
  * `sortWaitingFirst` is the queue order: the longest wait first (ascending
  * `lastMessageAt`), stable on equal moments so the service's own order
@@ -25,9 +25,17 @@ export function isWaitingForReply(
   watched: ReadonlySet<string>,
 ): boolean {
   // Official accounts are never reply targets, and a system notice is not a
-  // customer message; neither ever enters the reply queue.
+  // customer message; neither ever enters the reply queue. Forwarded chats,
+  // app cards, and stickers are still customer messages, so an `other` kind
+  // with one of those semantics can wait; an unsupported `other` fails closed.
   if (session.kind === "official") return false;
-  if (session.lastMessageKind === "other") return false;
+  if (session.lastMessageSemantic === "system") return false;
+  if (
+    session.lastMessageKind === "other" &&
+    session.lastMessageSemantic === undefined
+  ) {
+    return false;
+  }
   // Fail closed: only a known inbound last message waits. `undefined` is a
   // row read without the direction flag, or a thread the service skipped.
   if (session.lastMessageIsSend !== false) return false;

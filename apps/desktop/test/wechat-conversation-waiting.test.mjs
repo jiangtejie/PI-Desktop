@@ -69,6 +69,41 @@ test("official accounts and system notices never wait", () => {
   );
 });
 
+test("customer forwards, app cards, and stickers can wait; system events cannot", () => {
+  assert.equal(
+    isWaitingForReply(
+      session({ lastMessageKind: "other", lastMessageSemantic: "forward" }),
+      NONE,
+    ),
+    true,
+    "a customer's forwarded chat is still a reply target",
+  );
+  assert.equal(
+    isWaitingForReply(
+      session({ lastMessageKind: "other", lastMessageSemantic: "app" }),
+      NONE,
+    ),
+    true,
+    "a transfer/red-packet card is a customer message",
+  );
+  assert.equal(
+    isWaitingForReply(
+      session({ lastMessageKind: "other", lastMessageSemantic: "sticker" }),
+      NONE,
+    ),
+    true,
+    "a sticker is a customer message",
+  );
+  assert.equal(
+    isWaitingForReply(
+      session({ lastMessageKind: "other", lastMessageSemantic: "system" }),
+      NONE,
+    ),
+    false,
+    "a system event never waits",
+  );
+});
+
 test("groups wait only when watched or unread", () => {
   const group = session({ id: "group-1", kind: "group", unread: 0 });
   assert.equal(isWaitingForReply(group, NONE), false, "an idle group is not a reply queue row");

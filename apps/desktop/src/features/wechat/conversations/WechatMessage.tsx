@@ -1,5 +1,9 @@
 import { useTranslation } from "react-i18next";
-import type { WechatMessageKind, WechatMessageSummary } from "@pi-desktop/shared";
+import type {
+  WechatMessageAppType,
+  WechatMessageKind,
+  WechatMessageSummary,
+} from "@pi-desktop/shared";
 import { WechatFileCard } from "./WechatFileCard";
 import { WechatMedia } from "./WechatMedia";
 import { WechatVideo } from "./WechatVideo";
@@ -48,6 +52,15 @@ const MEDIA_KINDS: ReadonlySet<WechatMessageKind> = new Set<WechatMessageKind>([
   "file",
 ]);
 
+/** Literal catalog keys per app card kind, so the parity scan sees every key. */
+const APP_LABEL_KEYS: Record<WechatMessageAppType, string> = {
+  transfer: "privateDomain.conversations.appTransfer",
+  red_packet: "privateDomain.conversations.appRedPacket",
+  mini_program: "privateDomain.conversations.appMiniProgram",
+  live: "privateDomain.conversations.appLive",
+  video_channel: "privateDomain.conversations.appVideoChannel",
+};
+
 export type WechatMessageProps = {
   message: WechatMessageSummary;
   /** A search jump landed on this row; the thread centers and tints it. */
@@ -83,10 +96,75 @@ export function WechatMessage({
   // is not a caption and must not leak into the conversation.
   const showText = hasText && !isMediaPlaceholderText(message.text, message.kind);
   // A system notice is a centered row of its own: it has no sender row to
-  // speak of and no bubble to reply into.
-  const isSystem = message.kind === "other";
+  // speak of and no bubble to reply into. A quote, forward, app card, or
+  // sticker is a customer message with its own rich body and keeps the row.
+  const hasRichSemantic =
+    message.quote !== undefined ||
+    message.forward !== undefined ||
+    message.app !== undefined ||
+    message.sticker !== undefined;
+  const isSystem =
+    message.system !== undefined ||
+    (message.kind === "other" && !hasRichSemantic);
 
-  const body = message.card ? (
+  const quoteBlock = message.quote ? (
+    <div
+      className="wechat-message-quote"
+      aria-label={t("privateDomain.conversations.quotedMessage")}
+    >
+      <span className="wechat-message-quote-sender">{message.quote.sender}</span>
+      <p className="wechat-message-quote-text">{message.quote.text}</p>
+    </div>
+  ) : null;
+
+  const body = message.quote ? (
+    <>
+      {quoteBlock}
+      {showText ? <p className="wechat-message-text">{message.text}</p> : null}
+    </>
+  ) : message.forward ? (
+    <div className="wechat-message-forward">
+      <p className="wechat-message-forward-title">
+        {message.forward.title ?? t("privateDomain.conversations.forwardedChat")}
+      </p>
+      <p className="wechat-message-forward-count">
+        {t("privateDomain.conversations.forwardCount", {
+          count: message.forward.count,
+        })}
+      </p>
+      {message.forward.preview.length === 0 ? null : (
+        <ul className="wechat-message-forward-preview">
+          {message.forward.preview.map((text, index) => (
+            <li key={`${index}:${text}`}>{text}</li>
+          ))}
+        </ul>
+      )}
+    </div>
+  ) : message.app ? (
+    <div className="wechat-message-app">
+      <span className="wechat-message-app-kind">
+        {t(APP_LABEL_KEYS[message.app.type])}
+      </span>
+      {message.app.title ? (
+        <p className="wechat-message-app-title">{message.app.title}</p>
+      ) : null}
+      {message.app.description ? (
+        <p className="wechat-message-app-description">
+          {message.app.description}
+        </p>
+      ) : null}
+    </div>
+  ) : message.sticker ? (
+    <p className="wechat-message-sticker">
+      {t(
+        message.sticker.animated
+          ? "privateDomain.conversations.animatedSticker"
+          : "privateDomain.conversations.sticker",
+      )}
+    </p>
+  ) : message.system ? (
+    <p className="wechat-message-text">{message.system.text}</p>
+  ) : message.card ? (
     <div className="wechat-message-card">
       <p className="wechat-message-card-title">{message.card.title}</p>
       {message.card.description ? (

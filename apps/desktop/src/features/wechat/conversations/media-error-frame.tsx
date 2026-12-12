@@ -19,12 +19,23 @@ export type MediaErrorFrameProps = {
 
 export function MediaErrorFrame({ code, onRetry }: MediaErrorFrameProps) {
   const { t } = useTranslation();
+  const hintKey =
+    code === "WECHAT_MEDIA_UNAVAILABLE"
+      ? "privateDomain.conversations.mediaMissingHint"
+      : code === "WECHAT_IMAGE_KEY_REQUIRED"
+        ? "privateDomain.conversations.mediaKeyHint"
+        : code === "WECHAT_KEY_INVALID" || code === "WECHAT_KEY_PARTIAL"
+          ? "privateDomain.conversations.mediaDbKeyHint"
+          : null;
   return (
     <div className="wechat-media-error" role="alert" title={code}>
       <p>{t(wechatErrorCopyKey(code))}</p>
       <Button size="sm" variant="secondary" onClick={onRetry}>
         {t("privateDomain.conversations.mediaRetry")}
       </Button>
+      {hintKey === null ? null : (
+        <p className="wechat-media-error-hint">{t(hintKey)}</p>
+      )}
     </div>
   );
 }

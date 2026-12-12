@@ -683,6 +683,29 @@
   margin-left: auto;
 }
 
+.conversation-thread-export {
+  position: relative;
+}
+
+.conversation-thread-export-menu {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  z-index: 20;
+  display: grid;
+  min-width: 160px;
+  padding: 4px;
+  border: 1px solid var(--ds-border-subtle);
+  border-radius: var(--radius-md);
+  background: var(--ds-bg-primary);
+  box-shadow: var(--ds-raised-shadow);
+}
+
+.conversation-thread-export-menu .btn {
+  justify-content: flex-start;
+  white-space: nowrap;
+}
+
 /* The watch toggle carries its state: a star plus the stored flag's label,
    tinted on the brand wash while the conversation is watched. */
 .conversation-thread-watch {
@@ -1007,6 +1030,135 @@
   font-size: var(--text-sm);
   line-height: var(--leading-body);
   white-space: pre-line;
+}
+
+/* A quoted reference above the reply: local text only, on a quiet inset. */
+.wechat-message-quote {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0 0 6px;
+  padding: 6px 8px;
+  border-left: 3px solid var(--pd-brand);
+  border-radius: var(--radius-sm);
+  background: var(--ds-tile);
+}
+
+.wechat-message-quote-sender {
+  color: var(--ds-text-muted);
+  font-size: var(--text-xs);
+  font-weight: var(--font-weight-medium);
+  line-height: var(--leading-tight);
+}
+
+.wechat-message-quote-text {
+  margin: 0;
+  overflow-wrap: anywhere;
+  color: var(--ds-text-secondary);
+  font-size: var(--text-sm);
+  line-height: var(--leading-body);
+  white-space: pre-wrap;
+}
+
+/* A merged forward: metadata and its first-level bounded preview, with no
+   expandable nested record. */
+.wechat-message-forward {
+  display: flex;
+  min-width: 0;
+  max-width: min(100%, 420px);
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 12px;
+  border: 1px solid var(--ds-border-subtle);
+  border-radius: var(--radius-md);
+  background: var(--ds-bg-inset);
+}
+
+.wechat-message-forward-title {
+  margin: 0;
+  overflow-wrap: anywhere;
+  color: var(--ds-text-primary);
+  font-size: var(--text-base-plus);
+  font-weight: var(--font-weight-medium);
+  line-height: var(--leading-body);
+}
+
+.wechat-message-forward-count {
+  margin: 0;
+  color: var(--ds-text-muted);
+  font-size: var(--text-xs);
+  line-height: var(--leading-body);
+}
+
+.wechat-message-forward-preview {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 2px;
+  margin: 2px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.wechat-message-forward-preview li {
+  overflow: hidden;
+  color: var(--ds-text-secondary);
+  font-size: var(--text-sm);
+  line-height: var(--leading-body);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* A transfer/red-packet/mini-program/live card: local text only. */
+.wechat-message-app {
+  display: flex;
+  min-width: 0;
+  max-width: min(100%, 360px);
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 12px;
+  border: 1px solid var(--ds-border-subtle);
+  border-radius: var(--radius-md);
+  background: var(--ds-bg-inset);
+}
+
+.wechat-message-app-kind {
+  align-self: flex-start;
+  padding: 1px 8px;
+  border-radius: var(--radius-full);
+  background: var(--pd-brand-soft);
+  color: var(--pd-brand);
+  font-size: var(--text-xs);
+  font-weight: var(--font-weight-medium);
+  line-height: var(--leading-tight);
+}
+
+.wechat-message-app-title {
+  margin: 0;
+  overflow-wrap: anywhere;
+  color: var(--ds-text-primary);
+  font-size: var(--text-base-plus);
+  font-weight: var(--font-weight-medium);
+  line-height: var(--leading-body);
+}
+
+.wechat-message-app-description {
+  margin: 0;
+  overflow-wrap: anywhere;
+  color: var(--ds-text-secondary);
+  font-size: var(--text-sm);
+  line-height: var(--leading-body);
+  white-space: pre-line;
+}
+
+/* A sticker stays a label until a separate asset-decoding batch exists. */
+.wechat-message-sticker {
+  margin: 0;
+  color: var(--ds-text-secondary);
+  font-size: var(--text-base-plus);
+  font-style: italic;
+  line-height: var(--leading-chat);
 }
 
 .wechat-file-card {
@@ -1418,6 +1570,7 @@
    code stays on the frame's tooltip instead of the message body. */
 .wechat-media-error {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
 }
@@ -1434,6 +1587,12 @@
 
 .wechat-media-error .btn {
   flex: none;
+}
+
+.wechat-media-error .wechat-media-error-hint {
+  flex-basis: 100%;
+  color: var(--ds-text-muted);
+  font-size: var(--text-xs);
 }
 
 .conversation-thread-empty {

@@ -1,6 +1,10 @@
 import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import type { AppSettings, ProviderPublic } from "@pi-desktop/shared";
+import type {
+  AppSettings,
+  ProviderPublic,
+  WechatDataDiagnostics,
+} from "@pi-desktop/shared";
 import { WECHAT_SEND_POLICY_DEFAULTS } from "@pi-desktop/shared";
 import { IconRefresh } from "../../components/icons";
 import { api } from "../../lib/api";
@@ -10,6 +14,8 @@ import { useWechatConnectionFlow } from "./use-wechat-connection-flow";
 import { WechatActionErrorNotice } from "./WechatActionErrorNotice";
 import { Button, Input, SettingsToggle } from "../../components/ui";
 import { WechatConnectionCard } from "./WechatConnectionCard";
+import { WechatDiagnosticsCard } from "./WechatDiagnosticsCard";
+import { readWechatDataDiagnostics } from "./wechat-diagnostics-api";
 import { WechatSettingsGateView } from "./WechatSettingsGate";
 import { useWechatOperator } from "../operators/use-wechat-operator";
 import { useWechatRoots } from "./use-wechat-roots";
@@ -140,9 +146,40 @@ function WechatSettingsContent({
   const { flow, state } = useWechatConnectionFlow();
   const roots = useWechatRoots();
   const showToast = useAppStore((store) => store.showToast);
+  const appVersion = useAppStore((store) => store.version?.version);
   const [providers, setProviders] = useState<ProviderPublic[]>([]);
   const [catalogError, setCatalogError] = useState(false);
   const [catalogAttempt, setCatalogAttempt] = useState(0);
+  const [dataChecks, setDataChecks] = useState<WechatDataDiagnostics | null>(
+    null,
+  );
+  const [diagnosticsBusy, setDiagnosticsBusy] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    setDiagnosticsBusy(true);
+    void readWechatDataDiagnostics()
+      .then((checks) => {
+        if (!cancelled) setDataChecks(checks);
+      })
+      .catch(() => {
+        if (!cancelled) setDataChecks(null);
+      })
+      .finally(() => {
+        if (!cancelled) setDiagnosticsBusy(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const refreshDiagnostics = () => {
+    setDiagnosticsBusy(true);
+    void readWechatDataDiagnostics()
+      .then((checks) => setDataChecks(checks))
+      .catch(() => setDataChecks(null))
+      .finally(() => setDiagnosticsBusy(false));
+  };
 
   useEffect(() => {
     let cancelled = false;
@@ -326,6 +363,16 @@ function WechatSettingsContent({
         onReplaceKeys={() => void flow.replace()}
         onRefresh={() => void flow.refresh()}
         onRetry={() => void flow.refresh()}
+      />
+      <WechatDiagnosticsCard
+        status={state.status}
+        appVersion={appVersion}
+        busy={busy || diagnosticsBusy}
+        dataChecks={dataChecks}
+        onRefresh={() => {
+          void flow.refresh();
+          refreshDiagnostics();
+        }}
       />
       {issueSettings}
     </div>

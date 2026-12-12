@@ -20,13 +20,18 @@ import { registerAppIpc } from "./app-ipc";
 import { installWechatConnectionController } from "../wechat-connection";
 import { createElectronWechatConnectionController } from "../wechat-connection-electron";
 import { registerWechatIpc } from "./wechat-ipc";
+import { registerWechatDiagnosticsIpc } from "./wechat-diagnostics-ipc";
 import { registerWechatIssuesIpc } from "./wechat-issues-ipc";
 import { registerWechatOperatorsIpc } from "./wechat-operators-ipc";
 import { registerWechatSendIpc } from "./wechat-send-ipc";
 import { registerWechatSuggestIpc } from "./wechat-suggest-ipc";
 import { createWechatSendService } from "../wechat-send-service";
 import { createWechatInjector } from "../wechat-injector";
-import { wechatMessagesList, wechatSessionsList } from "../wechat-service";
+import {
+  wechatMessagesList,
+  wechatScopeStatus,
+  wechatSessionsList,
+} from "../wechat-service";
 import { createWechatOperatorSession } from "../wechat-operator-session";
 import {
   getInstalledWechatReplySuggestManager,
@@ -375,6 +380,12 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
     onConnected: () => {
       void wechatReplySuggestManager.abortActive("wechat-connect");
     },
+  });
+  registerWechatDiagnosticsIpc({
+    registrar,
+    getMainWindow,
+    requireAdmin: () => wechatOperatorSession.requireAdmin(),
+    readScopeStatus: () => wechatScopeStatus(),
   });
   registerWechatIssuesIpc({
     registrar,

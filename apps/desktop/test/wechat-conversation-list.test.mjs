@@ -780,6 +780,36 @@ test("a media last message shows its kind, not the cached file name", async () =
   });
 });
 
+test("the last-message row labels system, forward, app, and sticker semantics", async () => {
+  await withListModules(({ render, ConversationList }) => {
+    const base = {
+      kind: "direct",
+      unread: 0,
+      lastMessageAt: Date.UTC(2026, 11, 5, 10, 0),
+      lastMessageIsSend: false,
+      lastMessageKind: "other",
+    };
+    const html = render(
+      ConversationList,
+      listProps({
+        sessions: [
+          { ...base, id: "system-1", title: "System chat", lastMessageSemantic: "system", lastMessagePreview: "你撤回了一条消息" },
+          { ...base, id: "forward-1", title: "Forward chat", lastMessageSemantic: "forward", lastMessagePreview: "[合并转发] 内部记录" },
+          { ...base, id: "app-1", title: "App chat", lastMessageSemantic: "app", lastMessagePreview: "[转账] 100 元" },
+          { ...base, id: "sticker-1", title: "Sticker chat", lastMessageSemantic: "sticker", lastMessagePreview: "[动画表情]" },
+        ],
+      }),
+    );
+    assert.match(html, /System message/);
+    assert.match(html, /Forwarded chat/);
+    assert.match(html, /App card/);
+    assert.match(html, /Sticker/);
+    assert.doesNotMatch(html, /你撤回了一条消息/);
+    assert.doesNotMatch(html, /\[合并转发\]/);
+    assert.doesNotMatch(html, /\[转账\]/);
+  });
+});
+
 test("an open-issue count rides the row before the unread badge", async () => {
   await withListModules(({ render, ConversationList }) => {
     const html = render(

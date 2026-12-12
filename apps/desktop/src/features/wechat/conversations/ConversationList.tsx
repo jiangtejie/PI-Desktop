@@ -2,6 +2,7 @@ import { useTranslation } from "react-i18next";
 import type {
   WechatMessageKind,
   WechatMessageSearchHit,
+  WechatMessageSemantic,
   WechatSessionKind,
   WechatSessionSummary,
 } from "@pi-desktop/shared";
@@ -150,6 +151,14 @@ const MEDIA_PREVIEW_KEYS: Partial<Record<WechatMessageKind, string>> = {
   file: "privateDomain.conversations.previewFile",
 };
 
+/** Semantic labels for the last row when its raw text is not the preview. */
+const SEMANTIC_PREVIEW_KEYS: Record<WechatMessageSemantic, string> = {
+  system: "privateDomain.conversations.systemMessage",
+  forward: "privateDomain.conversations.forwardedChat",
+  app: "privateDomain.conversations.appMessage",
+  sticker: "privateDomain.conversations.sticker",
+};
+
 const TITLE_ID = "wechat-conversation-list-title";
 const SESSIONS_SECTION_ID = "wechat-conversation-list-sessions-title";
 const MESSAGES_SECTION_ID = "wechat-conversation-list-messages-title";
@@ -272,13 +281,22 @@ export function ConversationList({
     // WeChat's media preview is `[图片] <cached name>`; the list shows the kind
     // instead, while a real caption still reads as the preview.
     const previewKind = session.lastMessageKind;
+    const semanticPreviewKey =
+      session.lastMessageSemantic === undefined
+        ? undefined
+        : SEMANTIC_PREVIEW_KEYS[session.lastMessageSemantic];
     const mediaPreviewKey =
       previewKind !== undefined &&
       rawPreview !== undefined &&
       isMediaPlaceholderText(rawPreview, previewKind)
         ? MEDIA_PREVIEW_KEYS[previewKind]
         : undefined;
-    const preview = mediaPreviewKey !== undefined ? t(mediaPreviewKey) : rawPreview;
+    const preview =
+      semanticPreviewKey !== undefined
+        ? t(semanticPreviewKey)
+        : mediaPreviewKey !== undefined
+          ? t(mediaPreviewKey)
+          : rawPreview;
     // Open smart issues from the issue hook; zero stays off the row.
     const issueCount = issueCounts?.[session.id] ?? 0;
     // The second line prefers the retained last-message preview; a group row
