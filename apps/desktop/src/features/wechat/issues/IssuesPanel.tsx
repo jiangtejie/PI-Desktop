@@ -242,6 +242,15 @@ export function IssuesPanel({
         aria-labelledby={TAB_IDS[tab]}
       >
         {errorNotice}
+        {/* The engine records the last analysis failure on the watch row.
+            It stays visible for the open conversation in every tab, because a
+            silent retry loop behind listed issues is exactly the failure the
+            operator needs to see. */}
+        {scope.kind === "session" && lastErrorCode !== null ? (
+          <p className="issues-last-error" role="status">
+            {t("privateDomain.issues.lastErrorLine")} (<code>{lastErrorCode}</code>)
+          </p>
+        ) : null}
         {groups[tab].length === 0 ? (
           <div className="issues-empty">
             {emptyGlobal ? (
@@ -265,16 +274,6 @@ export function IssuesPanel({
                     {t("privateDomain.issues.lastAnalyzed", {
                       time: lastAnalyzed,
                     })}
-                  </p>
-                )}
-                {/* The automatic pass records a stable failure code on the
-                    watch row; the empty state repeats it as a quiet line so a
-                    silent retry loop is visible. The alert stays reserved for
-                    IPC failures above. */}
-                {lastErrorCode === null ? null : (
-                  <p className="issues-last-error">
-                    {/* "Last analysis failed (CODE)"; the code keeps its own element. */}
-                    {t("privateDomain.issues.lastErrorLine")} (<code>{lastErrorCode}</code>)
                   </p>
                 )}
               </>

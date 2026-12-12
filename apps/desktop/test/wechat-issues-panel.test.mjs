@@ -170,6 +170,21 @@ test("a watched conversation with issues groups Open / Done / Stalled", async ()
   });
 });
 
+test("a recorded analysis failure stays visible while issues are listed", async () => {
+  await withPanelModules(({ renderPanel }) => {
+    const html = renderPanel({
+      scope: sessionScope,
+      state: {
+        ...stateWithIssues,
+        sessions: [{ ...watchRow, lastError: "LLM_FAILED" }],
+      },
+    });
+    assert.match(html, /Last analysis failed/);
+    assert.match(html, /<code>LLM_FAILED<\/code>/);
+    assert.match(html, /Cracked lid on delivery/, "the issues stay readable behind the notice");
+  });
+});
+
 test("doubt, follow-up and auto-done badges render", async () => {
   await withPanelModules(({ renderPanel }) => {
     const html = renderPanel({ scope: sessionScope, state: doubtFollowUpState });

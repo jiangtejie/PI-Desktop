@@ -154,6 +154,49 @@ test("a successful cycle advances the watermark; a failed batch does not", async
   });
 });
 
+test("a fenced or prose-wrapped JSON reply parses instead of failing the batch", async () => {
+  await withEngineModules(async ({ runExtractionCycle }) => {
+    const read = async () => ({
+      messages: [msg("a", "Li", false, T0, "有尺码表吗")],
+      truncated: false,
+    });
+    const replies = [
+      async () => "```json\n" + reply([draft("a")]) + "\n```",
+      async () => "Here is the extraction:\n" + reply([draft("a")]) + "\nDone.",
+    ];
+    for (const model of replies) {
+      const store = fakeStore();
+      const result = await runExtractionCycle(
+        depsFor(store, { read, model }),
+        { sessionId: "s1", sessionTitle: "S", watermarkMs: 0, watched: true },
+      );
+      assert.equal(result.errorCode, null, "a wrapper is not a model failure");
+      assert.equal(result.issuesAdded, 1);
+      assert.equal(store.state.lastMethod, "llm");
+    }
+  });
+});
+
+test("a structurally invalid fenced reply still fails closed", async () => {
+  await withEngineModules(async ({ runExtractionCycle }) => {
+    const store = fakeStore();
+    const read = async () => ({
+      messages: [msg("a", "Li", false, T0, "有尺码表吗")],
+      truncated: false,
+    });
+    const model = async () =>
+      "```json\n" +
+      JSON.stringify({ issues: [{ type: "nope" }], sameAs: [] }) +
+      "\n```";
+    const result = await runExtractionCycle(
+      depsFor(store, { read, model }),
+      { sessionId: "s1", sessionTitle: "S", watermarkMs: 0, watched: true },
+    );
+    assert.equal(result.errorCode, "LLM_FAILED");
+    assert.equal(store.state.lastMethod, "rule");
+  });
+});
+
 test("a model error keeps its stable code instead of the LLM_FAILED default", async () => {
   await withEngineModules(async ({ runExtractionCycle }) => {
     const store = fakeStore();

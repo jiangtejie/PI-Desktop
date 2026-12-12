@@ -44,6 +44,58 @@ const isType = (value: unknown): value is WechatIssueType =>
   typeof value === "string" && (WECHAT_ISSUE_TYPES as readonly string[]).includes(value);
 
 /**
+ * The model is asked for strict JSON, but providers commonly wrap it in a
+ * markdown fence or a sentence. Try the raw document, a fenced block, then
+ * the first balanced `{...}`. This only removes transport wrappers: the
+ * structural validation below still rejects any malformed extraction.
+ */
+function parseJsonDocument(text: string): unknown {
+  const trimmed = text.trim();
+  if (trimmed === "") return null;
+  const candidates: string[] = [trimmed];
+  const fenced = trimmed.match(/```(?:json)?\s*([\s\S]*?)```/i);
+  if (fenced?.[1]) candidates.push(fenced[1].trim());
+  const object = firstJsonObject(trimmed);
+  if (object !== null) candidates.push(object);
+  for (const candidate of candidates) {
+    try {
+      return JSON.parse(candidate);
+    } catch {
+      // Try the next wrapper.
+    }
+  }
+  return null;
+}
+
+/** The first balanced top-level object, respecting braces inside strings. */
+function firstJsonObject(text: string): string | null {
+  const start = text.indexOf("{");
+  if (start < 0) return null;
+  let depth = 0;
+  let inString = false;
+  let escaped = false;
+  for (let index = start; index < text.length; index += 1) {
+    const char = text[index];
+    if (inString) {
+      if (escaped) escaped = false;
+      else if (char === "\\") escaped = true;
+      else if (char === '"') inString = false;
+      continue;
+    }
+    if (char === '"') {
+      inString = true;
+      continue;
+    }
+    if (char === "{") depth += 1;
+    else if (char === "}") {
+      depth -= 1;
+      if (depth === 0) return text.slice(start, index + 1);
+    }
+  }
+  return null;
+}
+
+/**
  * Parse the model's raw reply. The whole document is validated in one pass and
  * any structural violation returns `null`, so a malformed batch is never
  * half-applied. When `batch` is supplied, `anchorMessageId` must name a batch
@@ -55,12 +107,8 @@ export function parseExtractionOutput(
   text: string,
   batch?: WechatMessageSummary[],
 ): ExtractionOutput | null {
-  let raw: unknown;
-  try {
-    raw = JSON.parse(text);
-  } catch {
-    return null;
-  }
+  const raw = parseJsonDocument(text);
+  if (raw === null) return null;
   if (typeof raw !== "object" || raw === null) return null;
   const record = raw as Record<string, unknown>;
   if (!Array.isArray(record.issues) || !Array.isArray(record.sameAs ?? [])) return null;

@@ -147,12 +147,54 @@ test("merge falls back from sameAs to title similarity to create", async () => {
   });
 });
 
+test("the extraction prompt uses flat semantics and omits system events", async () => {
+  await withModules(({ buildExtractionPrompt }) => {
+    const messages = [
+      {
+        id: "m1",
+        sessionId: "s1",
+        sender: "客户",
+        kind: "other",
+        text: "在吗",
+        createdAt: T0,
+        lastMessageIsSend: false,
+        displayText: "[quote 客服: 报价单已发] 在吗",
+      },
+      {
+        id: "m2",
+        sessionId: "s1",
+        sender: "系统",
+        kind: "other",
+        text: "你撤回了一条消息",
+        createdAt: T0 + 1,
+        system: { text: "你撤回了一条消息" },
+        displayText: "[system] 你撤回了一条消息",
+      },
+    ];
+    const prompt = buildExtractionPrompt({ messages, openIssues: [] });
+    assert.ok(prompt.user.includes("[m1] "), "each line names its message id");
+    assert.match(
+      prompt.system,
+      /message id/i,
+      "the contract tells the model where the anchor/evidence ids come from",
+    );
+    assert.ok(prompt.user.includes("[quote 客服: 报价单已发] 在吗"));
+    assert.ok(
+      prompt.system.includes("[quote]"),
+      "the system prompt names the semantic markers",
+    );
+    assert.ok(!prompt.user.includes("你撤回了一条消息"), "system events never reach extraction");
+  });
+});
+
 test("the extraction prompt keeps the newest tail and appends open issues after the messages", async () => {
   await withModules(({ buildExtractionPrompt }) => {
     const messages = [msg("a", "Li", false, T0, "第一行很长很长很长"), msg("b", "Me", true, T0 + 1000, "第二行")];
     const open = [{ id: "i1", type: "inquiry", title: "要尺码表", anchorMessageId: "a" }];
     const prompt = buildExtractionPrompt({ messages, openIssues: open });
     assert.ok(prompt.system.includes("strict JSON"));
+    assert.ok(prompt.user.includes("[a] "), "the anchor id is in the prompt");
+    assert.ok(prompt.user.includes("[b] "), "the reply id is in the prompt");
     assert.ok(prompt.user.includes("| Me (me) |"));
     assert.ok(prompt.user.endsWith("i1 | inquiry | 要尺码表 | anchor: a"));
 
